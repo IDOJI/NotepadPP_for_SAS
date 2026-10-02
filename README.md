@@ -40,7 +40,7 @@ For a non-default Notepad++ location, pass `-NotepadDirectory 'C:\Path\To\Notepa
 
 ## Single-file portable build
 
-Download the official Notepad++ 8.9.8 x64 portable ZIP and matching source ZIP, build `dist/SASOutline.dll`, then run `build-portable-single.ps1` with `-UpstreamZip` and `-SourceZip`. The resulting `release/NotepadSASPortable-2.43-x64.exe` is the only file to share. It stores the unpacked app and settings under `%LOCALAPPDATA%\SAS_Notepad_Outline`, away from the EXE directory. On first launch it opens `Welcome.sas`; later launches retain normal Notepad++ session behavior. The EXE includes the plugin source, synthetic tests, and matching Notepad++ source archive.
+Download the official Notepad++ 8.9.8 x64 portable ZIP and matching source ZIP, build `dist/SASOutline.dll`, then run `build-portable-single.ps1` with `-UpstreamZip` and `-SourceZip`. The resulting `release/NotepadSASPortable-2.44-x64.exe` is the only file to share. It stores the unpacked app and settings under `%LOCALAPPDATA%\SAS_Notepad_Outline`, away from the EXE directory. On first launch it opens `Welcome.sas`; later launches retain normal Notepad++ session behavior. The EXE includes the plugin source, synthetic tests, and matching Notepad++ source archive.
 ## Documentation
 
 See [USAGE.md](USAGE.md) for feature usage.
