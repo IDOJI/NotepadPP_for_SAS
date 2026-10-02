@@ -37,7 +37,11 @@ Close Notepad++ before installing, or stage an update while it is open:
 
 For a non-default Notepad++ location, pass `-NotepadDirectory 'C:\Path\To\Notepad++'`. The installer keeps a copy of the previous plugin under the local `backups` directory and checks the installed DLL hash.
 
-## Single-file portable build`r`n`r`nTo create a shareable self-extracting EXE from the official Notepad++ 8.9.8 x64 portable and matching source archives, build the plugin first and run `build-portable-single.ps1`. Supply `-UpstreamZip` and `-SourceZip`. The resulting `release/NotepadSASPortable-2.40-x64.exe` is the only file to share. On each PC it stores the unpacked app and settings under `%LOCALAPPDATA%\\SAS_Notepad_Outline`, away from the EXE directory. The EXE embeds plugin source, synthetic tests, and the matching Notepad++ source archive.`r`n`r`n## Documentation
+## Single-file portable build
+
+Download the official Notepad++ 8.9.8 x64 portable ZIP and its matching source ZIP, build dist/SASOutline.dll, then run uild-portable-single.ps1 with -UpstreamZip and -SourceZip. The resulting elease/NotepadSASPortable-2.40-x64.exe is the only file to share. It stores its unpacked app and settings under %LOCALAPPDATA%\SAS_Notepad_Outline, away from the EXE directory. The EXE includes the plugin source, synthetic tests, and matching Notepad++ source archive.
+
+## Documentation
 
 See [USAGE.md](USAGE.md) for feature usage.
 
