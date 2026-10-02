@@ -7,9 +7,11 @@ $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $taskRoot=$PSScriptRoot
 $launcher=Join-Path $taskRoot 'portable\PortableLauncher.cs'
+$icon=Join-Path $taskRoot 'portable\SASOutline.ico'
 $plugin=Join-Path $taskRoot 'dist\SASOutline.dll'
 if(!(Test-Path -LiteralPath $plugin)){throw 'Build dist\SASOutline.dll before building the launcher.'}
 if(!(Test-Path -LiteralPath $launcher)){throw 'portable\PortableLauncher.cs is missing.'}
+if(!(Test-Path -LiteralPath $icon)){throw 'portable\SASOutline.ico is missing.'}
 $runRoot=Join-Path $taskRoot ('portable-build\single-' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
 $officialRoot=Join-Path $runRoot 'official'
 $stageRoot=Join-Path $runRoot 'NotepadSASPortable'
@@ -21,10 +23,13 @@ foreach($folder in @('autoCompletion','functionList','localization','themes','us
     Copy-Item -LiteralPath (Join-Path $officialRoot $folder) -Destination $stageRoot -Recurse
 }
 $pluginRoot=Join-Path $stageRoot 'plugins\SASOutline'
+$examplesRoot=Join-Path $SourceRepository 'examples'
 $configRoot=Join-Path $stageRoot 'plugins\config'
 $sourceRoot=Join-Path $stageRoot 'sources\SAS_Notepad_Outline'
 New-Item -ItemType Directory -Path $pluginRoot,$configRoot,$sourceRoot -Force|Out-Null
 Copy-Item -LiteralPath $plugin -Destination $pluginRoot
+Copy-Item -LiteralPath $icon -Destination (Join-Path $stageRoot 'SASOutline.ico')
+Copy-Item -LiteralPath (Join-Path $examplesRoot 'Welcome.sas') -Destination (Join-Path $stageRoot 'Welcome.sas')
 $ini="[Outline]`r`nFontSize=14`r`nSectionMinEquals=4`r`nSubsectionMinStars=4`r`nExpandLimitLevel=0`r`n"
 [IO.File]::WriteAllText((Join-Path $configRoot 'SASOutline.ini'),$ini,[Text.UTF8Encoding]::new($false))
 $config=@'
@@ -42,14 +47,15 @@ $config=@'
 '@
 Set-Content -LiteralPath (Join-Path $stageRoot 'config.xml') -Value $config -Encoding UTF8
 $guide=@'
-Notepad++ SAS Outline Portable 2.40 (x64)
+Notepad++ SAS Outline Portable 2.41 (x64)
 
-Share this single EXE: NotepadSASPortable-2.40-x64.exe.
+Share this single EXE: NotepadSASPortable-2.41-x64.exe.
 It creates no application folder beside the EXE. First launch unpacks into:
-%LOCALAPPDATA%\SAS_Notepad_Outline\NotepadSASPortable-8.9.8-2.40-data
+%LOCALAPPDATA%\SAS_Notepad_Outline\NotepadSASPortable-8.9.8-2.41-data
 That local folder holds the program and this Windows account's settings.
 Copy the EXE to another computer to create a separate local copy there.
 The launcher never deletes files. Drop a .sas file on the EXE to open it.
+The first launch opens Welcome.sas with a safe SASHELP.CLASS example.
 The unpacked sources folder includes plugin source and matching Notepad++ source.
 '@
 Set-Content -LiteralPath (Join-Path $stageRoot 'README-Portable.txt') -Value $guide -Encoding UTF8
@@ -82,9 +88,9 @@ Copy-Item -LiteralPath $SourceZip -Destination (Join-Path $stageRoot 'sources\no
 $payload=Join-Path $runRoot 'payload.zip'
 [IO.Compression.ZipFile]::CreateFromDirectory($stageRoot,$payload,[IO.Compression.CompressionLevel]::Optimal,$false)
 $framework=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
-$exe=Join-Path $releaseRoot 'NotepadSASPortable-2.40-x64.exe'
+$exe=Join-Path $releaseRoot 'NotepadSASPortable-2.41-x64.exe'
 if(Test-Path -LiteralPath $exe){throw 'Versioned EXE already exists; choose a new output name instead of overwriting it.'}
-& (Join-Path $framework 'csc.exe') /nologo /target:winexe /platform:x64 /optimize+ "/out:$exe" "/resource:$payload,payload.zip" /reference:System.Windows.Forms.dll /reference:System.IO.Compression.dll $launcher
+& (Join-Path $framework 'csc.exe') /nologo /target:winexe /platform:x64 /optimize+ "/out:$exe" "/win32icon:$icon" "/resource:$payload,payload.zip" /reference:System.Windows.Forms.dll /reference:System.IO.Compression.dll $launcher
 if($LASTEXITCODE -ne 0){throw 'Portable launcher compilation failed.'}
 $manifest=[ordered]@{file=(Split-Path -Leaf $exe);bytes=(Get-Item -LiteralPath $exe).Length;sha256=(Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash}
 $manifest|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $runRoot 'build-result.json') -Encoding UTF8
