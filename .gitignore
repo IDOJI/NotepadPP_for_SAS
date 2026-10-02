@@ -1,0 +1,15 @@
+# Build outputs and local installation state
+/dist/
+/tests/*.exe
+/tests/*-fixture-*/
+/backups/
+/release/
+/portable-build/
+/installation.json
+/build-*.log
+/SMART_EDITING.md
+/PERFORMANCE.md
+*.user
+*.suo
+.DS_Store
+Thumbs.db

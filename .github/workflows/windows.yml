@@ -1,0 +1,12 @@
+name: Windows build
+on:
+  push:
+  pull_request:
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build plugin and run checks
+        shell: pwsh
+        run: .\build.ps1

@@ -1,0 +1,1663 @@
+/* SAS Outline 2.40 - copy section code including descendants. */
+#define UNICODE
+#define _UNICODE
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <commctrl.h>
+#include <stdlib.h>
+#include <string.h>
+#include <wchar.h>
+#include "npp_api.h"
+#include "sas_outline_parser.h"
+#include "sas_assist.h"
+#include "sas_shortcuts.h"
+
+#define REFRESH_TIMER 1
+#define OUTLINE_IDLE_MS 750
+#define TAB_IDLE_MS 180
+#define TREE_ID 100
+#define FONT_SIZE_ID 101
+#define SECTION_MIN_ID 102
+#define SUBSECTION_MIN_ID 103
+#define DOCK_BUTTON_ID 104
+#define RENAME_SECTION_ID 106
+#define DELETE_SECTION_ID 107
+#define SEARCH_ID 108
+#define COLLAPSE_ID 109
+#define EXPAND_ID 110
+#define EXPAND_CURRENT_ID 112
+#define EXCLUDE_EXPAND_ID 113
+#define EXPAND_LIMIT_ID 114
+#define COPY_SECTION_ID 115
+#define SEARCH_TIMER 43
+#define REVEAL_MESSAGE (WM_APP + 35)
+static HHOOK reveal_hook;
+static HWND search_box, collapse_button, expand_button, expand_current_button;
+static HWND expand_limit_combo;
+static int expand_limit_level;
+static WNDPROC original_search_proc;
+static size_t search_next;
+static int *pending_folds;
+static size_t pending_fold_count;
+static LRESULT pending_fold_buffer;
+static int collapse_new_items;
+/* Per-open-document preferences; never written into the SAS source. */
+typedef struct ExpandExclusion {
+    LRESULT buffer; char *title; int level; size_t occurrence;
+    struct ExpandExclusion *next;
+} ExpandExclusion;
+static ExpandExclusion *expand_exclusions;
+static void clear_expand_exclusions(LRESULT buffer) {
+    ExpandExclusion **link=&expand_exclusions;
+    while(*link) {
+        ExpandExclusion *p=*link;
+        if(!buffer || p->buffer==buffer) { *link=p->next;free(p->title);free(p); }
+        else link=&p->next;
+    }
+}
+static int renaming;
+static size_t rename_index;
+#define CLICK_JUMP_MESSAGE (WM_APP + 31)
+#define DRAG_SCROLL_TIMER (WM_APP + 32)
+#define MAX_TEXT_BYTES (64 * 1024 * 1024)
+static HINSTANCE instance;
+static NppData npp;
+static HWND panel, tree, status_label;
+static HWND font_label, section_label, subsection_label;
+static HWND font_size_control, section_min_control, subsection_min_control;
+static HWND dock_button;
+static HFONT ui_font, outline_font;
+static HWND marker_column;
+static int marker_width=18;
+static WNDPROC original_tree_proc;
+static int font_size = 11;
+static SASOutlineOptions parse_options = {4, 4};
+static wchar_t settings_path[32768];
+static int settings_loaded;
+static SASOutline outline;
+static HTREEITEM *items;
+static HTREEITEM current_item;
+static HWND parsed_view;
+static LRESULT parsed_buffer;
+static char *last_text;
+static size_t last_length;
+static UINT last_codepage;
+static int rebuilding, dirty = 1, shutting_down;
+static DWORD outline_last_edit;
+static int outline_edit_pending;
+static int tab_pending;
+static DWORD tab_activated;
+static int high_contrast;
+
+static int title_at_count(const char *title) {
+    int count=0;
+    for(;*title && count<5;++title) if(*title=='@') ++count;
+    return count;
+}
+static COLORREF at_highlight_color(int count) {
+    static const COLORREF colors[]={RGB(200,40,40),RGB(53,224,208),RGB(186,255,70),RGB(255,112,189),RGB(194,154,255)};
+    return colors[count>5 ? 4 : count-1];
+}
+
+static COLORREF hierarchy_text_color(int level, COLORREF background) {
+    static const COLORREF light[] = {RGB(24,32,20), RGB(0,80,160), RGB(0,110,85),
+        RGB(120,50,160), RGB(155,75,0), RGB(85,100,120)};
+    static const COLORREF dark[] = {RGB(24,32,20), RGB(110,185,255), RGB(95,220,180),
+        RGB(210,155,255), RGB(255,185,95), RGB(190,205,225)};
+    int luminance = GetRValue(background) * 299 + GetGValue(background) * 587 + GetBValue(background) * 114;
+    if (level < 1 || level > 6) level = 1;
+    return luminance < 128000 ? dark[level - 1] : light[level - 1];
+}
+#define COMMAND_COUNT 21
+static FuncItem commands[COMMAND_COUNT];
+static ShortcutKey deeper_shortcut = {1, 0, 1, VK_OEM_PLUS};
+static ShortcutKey shallower_shortcut = {1, 0, 1, VK_OEM_MINUS};
+static ShortcutKey select_section_shortcut = {1, 1, 1, VK_DOWN};
+static ShortcutKey reveal_shortcut = {1, 0, 1, 'S'};
+static ShortcutKey comment_shortcut = {1, 0, 1, 'C'};
+static ShortcutKey complete_shortcut = {1, 1, 0, VK_SPACE};
+static ShortcutKey definition_shortcut = {1, 1, 0, 'D'};
+static ShortcutKey references_shortcut = {1, 1, 0, 'R'};
+static DockData dock_data;
+static HMENU added_view_parent, added_view_popup;
+static void __cdecl restore_dock(void);
+static void __cdecl hide_outline(void);
+static void update_current_item(void);
+static void refresh_outline(int force);
+static void layout_panel(HWND hwnd);
+static void __cdecl expand_all(void);
+static void expand_current_section(void);
+static void __cdecl collapse_all(void);
+static void search_sections(int next);
+static void __cdecl reveal_current_section(void);
+static HWND active_view(void);
+static HTREEITEM pressed_item, drop_item;
+static POINT pressed_point;
+static LPARAM drag_mouse_position;
+static DWORD drag_scroll_tick;
+static int dragging, drop_after;
+static HTREEITEM shown_insert, shown_drop;
+static int shown_after;
+static void show_drag_target(HTREEITEM insert, int after, HTREEITEM drop) {
+    if (insert != shown_insert || (insert && after != shown_after)) {
+        SendMessageW(tree, TVM_SETINSERTMARK, after, (LPARAM)insert);
+        shown_insert = insert; shown_after = after;
+    }
+    if (drop != shown_drop) {
+        SendMessageW(tree, TVM_SELECTITEM, TVGN_DROPHILITE, (LPARAM)drop);
+        shown_drop = drop;
+    }
+}
+static HWND drag_view;
+static LRESULT drag_buffer;
+static void finish_tree_drag(int commit);
+
+static void cancel_tree_drag(void) {
+    pressed_item = NULL; drop_item = NULL; dragging = 0;
+    if (tree) {
+        KillTimer(tree, DRAG_SCROLL_TIMER); show_drag_target(NULL, 0, NULL);
+    }
+    if (GetCapture() == tree) ReleaseCapture();
+}
+
+/* Locate View by a stable built-in command, independent of UI language/order. */
+static HMENU find_view_menu(HMENU main_menu) {
+    int i;
+    for (i = 0; main_menu && i < GetMenuItemCount(main_menu); ++i) {
+        HMENU submenu = GetSubMenu(main_menu, i);
+        if (submenu && GetMenuState(submenu, 44084, MF_BYCOMMAND) != (UINT)-1) return submenu;
+    }
+    return NULL;
+}
+
+static void remove_view_menu(void) {
+    int i;
+    if (IsMenu(added_view_parent) && added_view_popup) {
+        for (i = GetMenuItemCount(added_view_parent) - 1; i >= 0; --i) {
+            if (GetSubMenu(added_view_parent, i) == added_view_popup) {
+                RemoveMenu(added_view_parent, (UINT)i, MF_BYPOSITION);
+                break;
+            }
+        }
+    }
+    if (IsMenu(added_view_popup)) DestroyMenu(added_view_popup);
+    added_view_parent = NULL; added_view_popup = NULL;
+}
+
+static void add_view_menu(void) {
+    HMENU main_menu, view, popup;
+    int position;
+    if (shutting_down || commands[0].command_id <= 0 || commands[3].command_id <= 0) return;
+    main_menu = (HMENU)SendMessageW(npp.npp, NPPM_GETMENUHANDLE, 1, 0);
+    view = find_view_menu(main_menu);
+    if (!view) return;
+    if (view == added_view_parent && IsMenu(added_view_popup)) return;
+    remove_view_menu();
+    popup = CreatePopupMenu();
+    if (!popup) return;
+    AppendMenuW(popup, MF_STRING, commands[0].command_id, L"Show SAS Outline");
+    AppendMenuW(popup, MF_STRING, commands[3].command_id, L"Dock to editor");
+    AppendMenuW(popup, MF_STRING, commands[4].command_id, L"Hide SAS Outline");
+    for (position = 0; position < GetMenuItemCount(view); ++position)
+        if (GetMenuItemID(view, position) == 44084) break;
+    /* Keep it beside Function List, where users look for outline panels. */
+    if (!InsertMenuW(view, (UINT)position, MF_BYPOSITION | MF_POPUP, (UINT_PTR)popup, L"SAS Outline")) {
+        DestroyMenu(popup); return;
+    }
+    added_view_parent = view; added_view_popup = popup;
+    DrawMenuBar(npp.npp);
+}
+
+static int clamp_int(int value, int minimum, int maximum) {
+    return value < minimum ? minimum : (value > maximum ? maximum : value);
+}
+
+static void load_settings(void) {
+    LRESULT length;
+    wchar_t directory[32768];
+    if (settings_loaded) return;
+    settings_loaded = 1;
+    length = SendMessageW(npp.npp, NPPM_GETPLUGINSCONFIGDIR, 0, 0);
+    if (length <= 0 || length > 32740) return;
+    directory[0] = 0;
+    if (!SendMessageW(npp.npp, NPPM_GETPLUGINSCONFIGDIR, length + 1, (LPARAM)directory)) return;
+    directory[length] = 0;
+    lstrcpyW(settings_path, directory);
+    if (settings_path[length - 1] != L'\\') lstrcatW(settings_path, L"\\");
+    lstrcatW(settings_path, L"SASOutline.ini");
+    font_size = clamp_int((int)GetPrivateProfileIntW(L"Outline", L"FontSize", 11, settings_path), 8, 28);
+    parse_options.section_min_equals = clamp_int((int)GetPrivateProfileIntW(L"Outline", L"SectionMinEquals", 4, settings_path), 3, 30);
+    parse_options.subsection_min_stars = clamp_int((int)GetPrivateProfileIntW(L"Outline", L"SubsectionMinStars", 4, settings_path), 2, 30);
+    expand_limit_level = clamp_int((int)GetPrivateProfileIntW(L"Outline", L"ExpandLimitLevel", 0, settings_path), 0, 6);
+}
+
+static void save_settings(void) {
+    wchar_t value[24], directory[32768], *slash;
+    int success = 1;
+    if (!settings_path[0]) {
+        SetWindowTextW(status_label, L"Settings apply now; no settings folder is available.");
+        return;
+    }
+    lstrcpyW(directory, settings_path);
+    slash = wcsrchr(directory, L'\\');
+    if (slash) { *slash = 0; CreateDirectoryW(directory, NULL); }
+    wsprintfW(value, L"%d", font_size);
+    success &= WritePrivateProfileStringW(L"Outline", L"FontSize", value, settings_path);
+    wsprintfW(value, L"%d", parse_options.section_min_equals);
+    success &= WritePrivateProfileStringW(L"Outline", L"SectionMinEquals", value, settings_path);
+    wsprintfW(value, L"%d", parse_options.subsection_min_stars);
+    success &= WritePrivateProfileStringW(L"Outline", L"SubsectionMinStars", value, settings_path);
+    wsprintfW(value,L"%d",expand_limit_level);
+    success &= WritePrivateProfileStringW(L"Outline",L"ExpandLimitLevel",value,settings_path);
+    if (!success) SetWindowTextW(status_label, L"Settings apply now, but could not be saved.");
+}
+
+static HFONT make_font(HWND hwnd, int points) {
+    HDC dc = GetDC(hwnd);
+    int dpi = dc ? GetDeviceCaps(dc, LOGPIXELSY) : 96;
+    if (dc) ReleaseDC(hwnd, dc);
+    return CreateFontW(-MulDiv(points, dpi, 72), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+        DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+        DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+}
+
+static void paint_marker_column(HDC dc) {
+    RECT bounds,row,visible; COLORREF background; HBRUSH brush; HGDIOBJ old_brush,old_pen;
+    GetClientRect(marker_column,&bounds);
+    background=(COLORREF)SendMessageW(tree,TVM_GETBKCOLOR,0,0);
+    if(background==CLR_NONE || background==CLR_DEFAULT) background=GetSysColor(COLOR_WINDOW);
+    brush=CreateSolidBrush(background);FillRect(dc,&bounds,brush);DeleteObject(brush);
+    if(!current_item || !tree) return;
+    *(HTREEITEM *)&row=current_item;
+    if(!SendMessageW(tree,TVM_GETITEMRECT,FALSE,(LPARAM)&row)) return;
+    GetClientRect(tree,&visible);MapWindowPoints(tree,marker_column,(POINT *)&row,2);
+    MapWindowPoints(tree,marker_column,(POINT *)&visible,2);
+    if(row.bottom<=visible.top || row.top>=visible.bottom) return;
+    {
+        int saved=SaveDC(dc),size=marker_width*3/5,x=(bounds.right-size)/2,y=(row.top+row.bottom-size)/2;
+        IntersectClipRect(dc,0,visible.top,bounds.right,visible.bottom);
+        brush=CreateSolidBrush(RGB(220,35,45));old_brush=SelectObject(dc,brush);old_pen=SelectObject(dc,GetStockObject(NULL_PEN));
+        Ellipse(dc,x,y,x+size,y+size);
+        SelectObject(dc,old_pen);SelectObject(dc,old_brush);DeleteObject(brush);RestoreDC(dc,saved);
+    }
+}
+static LRESULT CALLBACK marker_column_proc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
+    if(msg==WM_PAINT) {PAINTSTRUCT paint;HDC dc=BeginPaint(hwnd,&paint);paint_marker_column(dc);EndPaint(hwnd,&paint);return 0;}
+    if(msg==WM_PRINTCLIENT) {paint_marker_column((HDC)wp);return 0;}
+    if(msg==WM_ERASEBKGND) return 1;
+    return DefWindowProcW(hwnd,msg,wp,lp);
+}
+
+static void apply_outline_font(void) {
+    HFONT next = make_font(panel ? panel : tree, font_size);
+    HFONT previous;
+    if (!next) return;
+    previous = outline_font;
+    outline_font = next;
+    SendMessageW(tree, WM_SETFONT, (WPARAM)outline_font, TRUE);
+    { HDC dc=GetDC(tree);TEXTMETRICW metrics={0};HGDIOBJ old=SelectObject(dc,outline_font);
+      GetTextMetricsW(dc,&metrics);SelectObject(dc,old);ReleaseDC(tree,dc);
+      marker_width=metrics.tmHeight>12 ? metrics.tmHeight : 12; }
+    if(panel) layout_panel(panel);
+    sa_assist_font(outline_font);
+    /* Recompute row height so larger glyphs do not clip. */
+    SendMessageW(tree, TVM_SETITEMHEIGHT, (WPARAM)-1, 0);
+    if (previous) DeleteObject(previous);
+    InvalidateRect(tree, NULL, TRUE);
+}
+
+static HWND number_combo(HWND owner, int id, int minimum, int maximum, int selected) {
+    HWND control;
+    int value;
+    wchar_t label[16];
+    control = CreateWindowExW(0, L"COMBOBOX", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP |
+        CBS_DROPDOWNLIST | WS_VSCROLL, 180, 0, 64, 250, owner, (HMENU)(INT_PTR)id, instance, NULL);
+    SendMessageW(control, WM_SETFONT, (WPARAM)ui_font, TRUE);
+    for (value = minimum; value <= maximum; ++value) {
+        wsprintfW(label, L"%d", value);
+        SendMessageW(control, CB_ADDSTRING, 0, (LPARAM)label);
+    }
+    SendMessageW(control, CB_SETCURSEL, selected - minimum, 0);
+    return control;
+}
+
+static void layout_panel(HWND hwnd) {
+    RECT rect;
+    HDC dc;
+    int dpi, width, height, margin, row, controls_top, tree_top, combo_width, combo_x;
+    GetClientRect(hwnd, &rect);
+    dc = GetDC(hwnd); dpi = dc ? GetDeviceCaps(dc, LOGPIXELSY) : 96;
+    if (dc) ReleaseDC(hwnd, dc);
+    width = rect.right; height = rect.bottom;
+    margin = MulDiv(6, dpi, 96); row = MulDiv(28, dpi, 96);
+    controls_top = MulDiv(44, dpi, 96);
+    combo_width = MulDiv(64, dpi, 96);
+    combo_x = width - combo_width - margin;
+    if (combo_x < margin) combo_x = margin;
+    tree_top = controls_top + row * 4 + margin * 2;
+    MoveWindow(status_label, margin, margin, width > margin * 2 ? width - margin * 2 : 1, controls_top - margin, TRUE);
+    MoveWindow(font_label, margin, controls_top + 3, combo_x - margin > 0 ? combo_x - margin : 1, row, TRUE);
+    MoveWindow(section_label, margin, controls_top + row + 3, combo_x - margin > 0 ? combo_x - margin : 1, row, TRUE);
+    MoveWindow(subsection_label, margin, controls_top + row * 2 + 3, combo_x - margin > 0 ? combo_x - margin : 1, row, TRUE);
+    MoveWindow(font_size_control, combo_x, controls_top, combo_width, row * 9, TRUE);
+    MoveWindow(section_min_control, combo_x, controls_top + row, combo_width, row * 9, TRUE);
+    MoveWindow(subsection_min_control, combo_x, controls_top + row * 2, combo_width, row * 9, TRUE);
+    MoveWindow(dock_button, margin, controls_top + row * 3 + margin,
+        width > margin * 2 ? width - margin * 2 : 1, row, TRUE);
+    tree_top += sa_assist_layout(width, height, tree_top, margin);
+    if(width>=MulDiv(450,dpi,96)) {
+        int button_width=(width-margin*4)/3;
+        MoveWindow(collapse_button,margin,tree_top,button_width,row,TRUE);
+        MoveWindow(expand_button,margin*2+button_width,tree_top,button_width,row,TRUE);
+        MoveWindow(expand_current_button,margin*3+button_width*2,tree_top,button_width,row,TRUE);
+        tree_top+=row+margin;
+    } else {
+        MoveWindow(collapse_button,margin,tree_top,(width-margin*3)/2,row,TRUE);
+        MoveWindow(expand_button,(width+margin)/2,tree_top,(width-margin*3)/2,row,TRUE);
+        tree_top+=row+margin;
+        MoveWindow(expand_current_button,margin,tree_top,width>margin*2 ? width-margin*2 : 1,row,TRUE);
+        tree_top+=row+margin;
+    }
+    MoveWindow(expand_limit_combo,margin,tree_top,width>margin*2 ? width-margin*2 : 1,row*9,TRUE);
+    tree_top+=row+margin;
+    MoveWindow(search_box,margin,tree_top,width>margin*2 ? width-margin*2 : 1,row,TRUE);
+    tree_top+=row+margin;
+    MoveWindow(tree, margin+marker_width, tree_top, width > margin * 2+marker_width ? width - margin * 2-marker_width : 1,
+        height > tree_top + margin ? height - tree_top - margin : 1, TRUE);
+    { RECT actual;GetWindowRect(tree,&actual);
+      MoveWindow(marker_column,margin,tree_top,marker_width,actual.bottom-actual.top,TRUE); }
+}
+
+static LRESULT tree_action(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    WNDPROC previous = original_tree_proc;
+    if (msg == TVM_EXPAND) {
+        LRESULT result = CallWindowProcW(previous, hwnd, msg, wp, lp);
+        /* Repeated programmatic expand/collapse can omit TVN_ITEMEXPANDED. */
+        update_current_item();
+        return result;
+    }
+    if (msg == WM_LBUTTONDOWN && !rebuilding) {
+        TVHITTESTINFO hit;
+        if (dirty) refresh_outline(1);
+        memset(&hit, 0, sizeof(hit));
+        hit.pt.x = (short)LOWORD(lp); hit.pt.y = (short)HIWORD(lp);
+        SendMessageW(hwnd, TVM_HITTEST, 0, (LPARAM)&hit);
+        if (hit.hItem && (hit.flags & (TVHT_ONITEMLABEL | TVHT_ONITEMICON))) {
+            pressed_item = hit.hItem; pressed_point = hit.pt;
+            drag_view = active_view();
+            drag_buffer = SendMessageW(npp.npp, NPPM_GETCURRENTBUFFERID, 0, 0);
+            dragging = 0; drop_item = NULL;
+            drag_scroll_tick = GetTickCount();
+            SetFocus(hwnd); SetCapture(hwnd);
+            SendMessageW(hwnd, TVM_SELECTITEM, TVGN_CARET, (LPARAM)pressed_item);
+            return 0;
+        }
+    }
+    if (msg == WM_MOUSEMOVE && pressed_item) {
+        TVHITTESTINFO hit = {0}; RECT row, client; int into_section = 0;
+        drag_mouse_position = lp;
+        hit.pt.x = (short)LOWORD(lp); hit.pt.y = (short)HIWORD(lp);
+        if (!dragging && (abs(hit.pt.x - pressed_point.x) >= GetSystemMetrics(SM_CXDRAG) ||
+            abs(hit.pt.y - pressed_point.y) >= GetSystemMetrics(SM_CYDRAG))) {
+            dragging = 1; SetTimer(hwnd, DRAG_SCROLL_TIMER, 50, NULL);
+        }
+        if (dragging) {
+            GetClientRect(hwnd, &client);
+            drop_item = NULL;
+            if (PtInRect(&client, hit.pt)) {
+                if (GetTickCount() - drag_scroll_tick >= 50 &&
+                    (hit.pt.y < 20 || hit.pt.y > client.bottom - 20)) {
+                    SendMessageW(hwnd, WM_VSCROLL, hit.pt.y < 20 ? SB_LINEUP : SB_LINEDOWN, 0);
+                    drag_scroll_tick = GetTickCount();
+                }
+                SendMessageW(hwnd, TVM_HITTEST, 0, (LPARAM)&hit);
+                if (hit.hItem) {
+                    TVITEMW src = {0}, dst = {0};
+                    src.mask = dst.mask = TVIF_PARAM; src.hItem = pressed_item; dst.hItem = hit.hItem;
+                    *(HTREEITEM *)&row = hit.hItem;
+                    if (SendMessageW(hwnd, TVM_GETITEMW, 0, (LPARAM)&src) &&
+                        SendMessageW(hwnd, TVM_GETITEMW, 0, (LPARAM)&dst) &&
+                        (size_t)src.lParam < outline.count && (size_t)dst.lParam < outline.count &&
+                        src.lParam != dst.lParam &&
+                        (outline.entries[src.lParam].hash_heading || outline.entries[src.lParam].kind == SAS_OUTLINE_SUBSECTION ||
+                         outline.entries[dst.lParam].kind == SAS_OUTLINE_SECTION) &&
+                        SendMessageW(hwnd, TVM_GETITEMRECT, TRUE, (LPARAM)&row)) {
+                        drop_item = hit.hItem; drop_after = hit.pt.y >= (row.top + row.bottom) / 2;
+                        into_section = outline.entries[src.lParam].level > outline.entries[dst.lParam].level;
+                    }
+                }
+            }
+            show_drag_target(into_section ? NULL : drop_item, drop_after, into_section ? drop_item : NULL);
+        }
+        return 0;
+    }
+    if (msg == WM_TIMER && wp == DRAG_SCROLL_TIMER) {
+        if (pressed_item && dragging) tree_action(hwnd, WM_MOUSEMOVE, MK_LBUTTON, drag_mouse_position);
+        return 0;
+    }
+    if (msg == WM_LBUTTONUP && pressed_item) {
+        HTREEITEM clicked = pressed_item; LRESULT buffer = drag_buffer;
+        if (dragging) { tree_action(hwnd, WM_MOUSEMOVE, 0, lp); finish_tree_drag(1); }
+        else { cancel_tree_drag(); PostMessageW(panel, CLICK_JUMP_MESSAGE, (WPARAM)clicked, (LPARAM)buffer); }
+        return 0;
+    }
+    if (pressed_item && ((msg == WM_KEYDOWN && wp == VK_ESCAPE) ||
+        msg == WM_CANCELMODE || msg == WM_CAPTURECHANGED || msg == WM_KILLFOCUS)) {
+        cancel_tree_drag();
+        if (msg == WM_KEYDOWN) return 0;
+    }
+    return CallWindowProcW(previous, hwnd, msg, wp, lp);
+}
+
+static LRESULT CALLBACK tree_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    /* Native selection/EnsureVisible can reveal a long label horizontally,
+       including a delayed mouse-selection timer. Keep the user's offset;
+       direct scrollbar and horizontal-wheel messages remain native. */
+    int preserve = msg == TVM_ENSUREVISIBLE || msg == TVM_SELECTITEM ||
+        msg == TVM_EXPAND || msg == WM_LBUTTONDOWN || msg == WM_LBUTTONUP ||
+        msg == WM_LBUTTONDBLCLK || msg == WM_KEYDOWN || msg == WM_CHAR ||
+        msg == WM_TIMER || msg == WM_SETFOCUS || msg == WM_KILLFOCUS || msg == WM_MOUSEMOVE || msg == WM_RBUTTONDOWN || msg == WM_CONTEXTMENU;
+    int offset = preserve ? GetScrollPos(hwnd, SB_HORZ) : 0;
+    LRESULT result = tree_action(hwnd, msg, wp, lp);
+    if(marker_column && (msg==WM_PAINT || msg==WM_VSCROLL || msg==WM_HSCROLL || msg==WM_MOUSEWHEEL ||
+        msg==WM_SIZE || msg==TVM_ENSUREVISIBLE || msg==TVM_EXPAND || msg==TVM_DELETEITEM || msg==TVM_SETBKCOLOR))
+        InvalidateRect(marker_column,NULL,FALSE);
+    if (preserve && !renaming && IsWindow(hwnd) && GetScrollPos(hwnd, SB_HORZ) != offset)
+        CallWindowProcW(original_tree_proc, hwnd, WM_HSCROLL,
+            MAKEWPARAM(SB_THUMBPOSITION, offset), 0);
+    return result;
+}
+
+static HWND active_view(void) {
+    int view = 0;
+    SendMessageW(npp.npp, NPPM_GETCURRENTSCINTILLA, 0, (LPARAM)&view);
+    return view == 1 ? npp.second_view : npp.main_view;
+}
+
+static void highlight_item(HTREEITEM item) {
+
+    if (current_item == item) return;
+
+    current_item = item;
+    if(marker_column) InvalidateRect(marker_column,NULL,FALSE);
+    if (tree) {
+        if (item) SendMessageW(tree, TVM_ENSUREVISIBLE, 0, (LPARAM)item);
+        InvalidateRect(tree, NULL, FALSE);
+    }
+}
+
+/* Track the editor caret independently of the tree's keyboard selection.
+   This never selects text, moves the editor caret, or takes keyboard focus. */
+static void update_current_item(void) {
+    HWND view;
+    LRESULT position, line, buffer;
+    size_t low = 0, high, index;
+    HTREEITEM item = NULL;
+    if (!panel || !tree || shutting_down || rebuilding || pressed_item) return;
+    if (!items || !outline.count) { highlight_item(NULL); sa_assist_section(NULL); return; }
+    view = active_view();
+    buffer = SendMessageW(npp.npp, NPPM_GETCURRENTBUFFERID, 0, 0);
+    if (view != parsed_view || buffer != parsed_buffer) {
+        if (!dirty) SetTimer(panel, REFRESH_TIMER, 30, NULL);
+        dirty = 1;
+        highlight_item(NULL); sa_assist_section(NULL); return;
+    }
+    /* Keep the last known highlight during a burst; no document read is
+       needed until the quiet-period refresh updates the heading positions. */
+    if (dirty) return;
+    position = SendMessageW(view, SCI_GETCURRENTPOS, 0, 0);
+    line = position < 0 ? -1 : SendMessageW(view, SCI_LINEFROMPOSITION, (WPARAM)position, 0);
+    /* Heading start includes a separate banner border when one exists. */
+    high = outline.count;
+    while (low < high) {
+        size_t middle = low + (high - low) / 2;
+        SASOutlineEntry *entry = &outline.entries[middle];
+        int start = entry->start_line;
+        if (start <= line) low = middle + 1; else high = middle;
+    }
+    if (low) {
+        TVITEMW parent;
+        index = low - 1;
+        sa_assist_section(outline.entries[index].title);
+        item = items[index];
+        { int ancestor = outline.entries[index].parent_index;
+        while (ancestor >= 0) {
+            memset(&parent, 0, sizeof(parent));
+            parent.mask = TVIF_STATE; parent.stateMask = TVIS_EXPANDED;
+            parent.hItem = items[ancestor];
+            if (SendMessageW(tree, TVM_GETITEMW, 0, (LPARAM)&parent) && !(parent.state & TVIS_EXPANDED))
+                item = parent.hItem;
+            ancestor = outline.entries[ancestor].parent_index;
+        }
+        }
+    }
+    if (!low) sa_assist_section(NULL);
+    highlight_item(item);
+}
+
+static int is_sas(void) {
+    int language = 0;
+    wchar_t filename[32768];
+    const wchar_t *ext;
+    SendMessageW(npp.npp, NPPM_GETCURRENTLANGTYPE, 0, (LPARAM)&language);
+    if (language == SAS_LANGUAGE_ID) return 1;
+    filename[0] = 0;
+    SendMessageW(npp.npp, NPPM_GETFILENAME, 32768, (LPARAM)filename);
+    filename[32767] = 0;
+    ext = wcsrchr(filename, L'.');
+    return ext && lstrcmpiW(ext, L".sas") == 0;
+}
+
+static void clear_outline(void) {
+    rebuilding = 1;
+    current_item = NULL;
+    if (tree) SendMessageW(tree, TVM_DELETEITEM, 0, (LPARAM)TVI_ROOT);
+    sas_outline_free(&outline);
+    free(items); items = NULL;
+    free(last_text); last_text = NULL; last_length = 0;
+    parsed_view = NULL; parsed_buffer = 0;
+    rebuilding = 0;
+}
+
+static wchar_t *wide_title(const char *title, UINT codepage) {
+    int length;
+    wchar_t *result;
+    if (!codepage) codepage = CP_ACP;
+    length = MultiByteToWideChar(codepage, 0, title, -1, NULL, 0);
+    if (!length) return NULL;
+    result = (wchar_t *)malloc((size_t)length * sizeof(wchar_t));
+    if (result) {
+        int read,write=0,space=0;
+        MultiByteToWideChar(codepage, 0, title, -1, result, length);
+        for(read=0;result[read];++read) {
+            wchar_t c=result[read];
+            if(c==L'@') continue;
+            if(c==L' ' || c==L'\t') {if(write) space=1;continue;}
+            if(space) result[write++]=L' ';
+            result[write++]=c;space=0;
+        }
+        result[write]=0;
+    }
+    return result;
+}
+
+static size_t entry_span(size_t index) {
+    size_t end=index+1;
+    while(end<outline.count && outline.entries[end].level>outline.entries[index].level) ++end;
+    return end;
+}
+
+static size_t heading_occurrence(size_t index) {
+    size_t i,n=0;
+    for(i=0;i<index;++i) if(outline.entries[i].level==outline.entries[index].level &&
+        !strcmp(outline.entries[i].title,outline.entries[index].title)) ++n;
+    return n;
+}
+static ExpandExclusion *expand_exclusion(size_t index) {
+    ExpandExclusion *p;
+    if(index>=outline.count) return NULL;
+    for(p=expand_exclusions;p;p=p->next) if(p->buffer==parsed_buffer &&
+        p->level==outline.entries[index].level && !strcmp(p->title,outline.entries[index].title) &&
+        p->occurrence==heading_occurrence(index)) return p;
+    return NULL;
+}
+static void toggle_expand_exclusion(size_t index) {
+    ExpandExclusion *p=expand_exclusion(index),**link=&expand_exclusions;
+    if(index>=outline.count) return;
+    if(p) {
+        while(*link && *link!=p) link=&(*link)->next;
+        if(*link) *link=p->next;
+        free(p->title);free(p);
+    } else {
+        p=(ExpandExclusion *)calloc(1,sizeof(*p));if(!p) return;
+        p->title=(char *)malloc(strlen(outline.entries[index].title)+1);
+        if(!p->title) {free(p);return;}
+        strcpy(p->title,outline.entries[index].title);p->buffer=parsed_buffer;
+        p->level=outline.entries[index].level;p->occurrence=heading_occurrence(index);
+        p->next=expand_exclusions;expand_exclusions=p;
+        SendMessageW(tree,TVM_EXPAND,TVE_COLLAPSE,(LPARAM)items[index]);
+    }
+    InvalidateRect(marker_column,NULL,FALSE);
+}
+
+/* Carry state by the exact entry permutation, including duplicate titles. */
+static void remember_folds(size_t from, size_t to, int after, int children, int deleting) {
+    size_t i,end=deleting || children ? entry_span(from) : from+1, dest=0, used=0;
+    int *old=(int *)malloc(outline.count*sizeof(int));
+    free(pending_folds); pending_folds=NULL; pending_fold_count=0;
+    if(!old) return;
+    pending_folds=(int *)malloc(outline.count*sizeof(int));
+    if(!pending_folds) {free(old);return;}
+    for(i=0;i<outline.count;++i) {
+        TVITEMW item={0}; item.mask=TVIF_STATE; item.stateMask=TVIS_EXPANDED; item.hItem=items[i];
+        SendMessageW(tree,TVM_GETITEMW,0,(LPARAM)&item);
+        old[i]=(item.state&TVIS_EXPANDED)!=0;
+    }
+    if(!deleting) dest=(after || outline.entries[from].level>outline.entries[to].level) ? entry_span(to) : to;
+    for(i=0;i<=outline.count;++i) {
+        size_t j;
+        if(!deleting && i==dest) for(j=from;j<end;++j) pending_folds[used++]=old[j];
+        if(i<outline.count && (i<from || i>=end)) pending_folds[used++]=old[i];
+    }
+    pending_fold_count=used; pending_fold_buffer=parsed_buffer; free(old);
+}
+
+static void restore_folds(void) {
+    size_t i; int was_rebuilding=rebuilding;
+    if(!pending_folds) return;
+    rebuilding=1;
+    if(pending_fold_buffer==parsed_buffer && pending_fold_count==outline.count)
+        for(i=0;i<outline.count;++i) SendMessageW(tree,TVM_EXPAND,pending_folds[i] ? TVE_EXPAND : TVE_COLLAPSE,(LPARAM)items[i]);
+    free(pending_folds);pending_folds=NULL;pending_fold_count=0;
+    rebuilding=was_rebuilding;
+}
+
+static size_t *heading_offsets(const char *text,size_t length,const SASOutline *model) {
+    size_t *positions=(size_t *)malloc((model->count+1)*sizeof(size_t)), offset=0,i=0; int line=0;
+    if(!positions) return NULL;
+    if(length>=3 && (unsigned char)text[0]==0xef && (unsigned char)text[1]==0xbb && (unsigned char)text[2]==0xbf) offset=3;
+    while(i<model->count) {
+        while(i<model->count && model->entries[i].start_line==line) positions[i++]=offset;
+        if(offset>=length) break;
+        while(offset<length && text[offset]!='\r' && text[offset]!='\n') ++offset;
+        if(offset<length && text[offset]=='\r') ++offset;
+        if(offset<length && text[offset]=='\n') ++offset;
+        ++line;
+    }
+    if(i!=model->count) {free(positions);return NULL;}
+    return positions;
+}
+
+/* Preserve unchanged headings on either side of a direct editor change.
+   Byte anchors distinguish repeated titles and avoid quadratic title matching. */
+static void remember_editor_folds(const SASOutline *fresh,const char *text,size_t length) {
+    size_t prefix=0,suffix=0,i; size_t *oldpos,*newpos;
+    int any_parent=0,any_expanded=0;
+    if(pending_folds || !last_text || !items) return;
+    oldpos=heading_offsets(last_text,last_length,&outline);
+    newpos=heading_offsets(text,length,fresh);
+    if(!oldpos || !newpos) {free(oldpos);free(newpos);return;}
+    while(prefix<length && prefix<last_length && text[prefix]==last_text[prefix]) ++prefix;
+    while(suffix<length-prefix && suffix<last_length-prefix && text[length-suffix-1]==last_text[last_length-suffix-1]) ++suffix;
+    for(i=0;i<outline.count;++i) if(i+1<outline.count && outline.entries[i+1].parent_index==(int)i) {
+        TVITEMW item={0};item.mask=TVIF_STATE;item.stateMask=TVIS_EXPANDED;item.hItem=items[i];
+        SendMessageW(tree,TVM_GETITEMW,0,(LPARAM)&item);any_parent=1;
+        if(item.state&TVIS_EXPANDED) any_expanded=1;
+    }
+    pending_folds=(int *)malloc((fresh->count+1)*sizeof(int));
+    if(pending_folds) {
+        pending_fold_count=fresh->count;pending_fold_buffer=parsed_buffer;
+        for(i=0;i<fresh->count;++i) {
+            size_t position=newpos[i],mapped=(size_t)-1,low=0,high=outline.count,row_end=position;
+            pending_folds[i]=!(collapse_new_items || (any_parent && !any_expanded));
+            while(row_end<length && text[row_end]!='\r' && text[row_end]!='\n') ++row_end;
+            /* A deletion often shares the next heading's opening '/* # '.
+               Prefer its surviving suffix identity over that shared prefix. */
+            if(suffix && row_end>length-suffix && last_length>=length-position) {
+                size_t candidate=last_length-(length-position);
+                if(row_end-position<=last_length-candidate && !memcmp(text+position,last_text+candidate,row_end-position)) mapped=candidate;
+            }
+            if(mapped==(size_t)-1 && position<prefix) mapped=position;
+            while(low<high) {size_t middle=low+(high-low)/2;if(oldpos[middle]<mapped)low=middle+1;else high=middle;}
+            if(low<outline.count && oldpos[low]==mapped) {
+                TVITEMW item={0};item.mask=TVIF_STATE;item.stateMask=TVIS_EXPANDED;item.hItem=items[low];
+                SendMessageW(tree,TVM_GETITEMW,0,(LPARAM)&item);
+                pending_folds[i]=(item.state&TVIS_EXPANDED)!=0;
+            }
+        }
+    }
+    free(oldpos);free(newpos);
+}
+
+static int same_heading_structure(const SASOutline *fresh) {
+    size_t i;
+    if (fresh->count != outline.count) return 0;
+    for (i = 0; i < fresh->count; ++i)
+        if (fresh->entries[i].level != outline.entries[i].level ||
+            fresh->entries[i].parent_index != outline.entries[i].parent_index) return 0;
+    return 1;
+}
+
+static void refresh_outline(int force) {
+    HWND view;
+    LRESULT buffer, length;
+    char *text;
+    SASOutline fresh;
+    size_t i, sections = 0, subsections = 0;
+    wchar_t status[160];
+    UINT codepage;
+    if (!panel || shutting_down || rebuilding || renaming) return;
+    if (pressed_item) { SetTimer(panel, REFRESH_TIMER, OUTLINE_IDLE_MS, NULL); return; }
+    if (!force && tab_pending) {
+        DWORD elapsed = GetTickCount() - tab_activated;
+        if ((GetKeyState(VK_CONTROL) & 0x8000) || elapsed < TAB_IDLE_MS) {
+            SetTimer(panel, REFRESH_TIMER, 60, NULL); return;
+        }
+    }
+    if (!force && outline_edit_pending) {
+        DWORD elapsed = GetTickCount() - outline_last_edit;
+        if (elapsed < OUTLINE_IDLE_MS) { SetTimer(panel, REFRESH_TIMER, OUTLINE_IDLE_MS - elapsed, NULL); return; }
+    }
+    KillTimer(panel, REFRESH_TIMER);
+    if (!force && !IsWindowVisible(panel)) return;
+    outline_edit_pending = 0;
+    tab_pending = 0;
+    dirty = 0;
+    view = active_view();
+    buffer = SendMessageW(npp.npp, NPPM_GETCURRENTBUFFERID, 0, 0);
+    if (!is_sas()) {
+        clear_outline();
+        SetWindowTextW(status_label, L"Open a .sas file or select SAS language.");
+        return;
+    }
+    length = SendMessageW(view, SCI_GETLENGTH, 0, 0);
+    if (length < 0 || length > MAX_TEXT_BYTES) {
+        clear_outline();
+        SetWindowTextW(status_label, L"Outline supports files up to 64 MB.");
+        return;
+    }
+    text = (char *)malloc((size_t)length + 1);
+    if (!text) {
+        clear_outline();
+        SetWindowTextW(status_label, L"Not enough memory to refresh."); return;
+    }
+    SendMessageW(view, SCI_GETTEXT, (WPARAM)length + 1, (LPARAM)text);
+    text[length] = 0;
+    codepage = (UINT)SendMessageW(view, SCI_GETCODEPAGE, 0, 0);
+    if (last_text && parsed_buffer == buffer && parsed_view == view && last_codepage == codepage &&
+        last_length == (size_t)length && !memcmp(last_text, text, (size_t)length)) {
+        free(text); restore_folds(); update_current_item(); return;
+    }
+    if (!sas_outline_parse_with_options(text, (size_t)length, &parse_options, &fresh)) {
+        free(text);
+        clear_outline();
+        SetWindowTextW(status_label, L"Could not parse the outline.");
+        return;
+    }
+    /* A renamed title does not require destroying and rebuilding the tree. */
+    if (parsed_buffer == buffer && parsed_view == view && last_codepage == codepage && same_heading_structure(&fresh)) {
+        int horizontal = GetScrollPos(tree, SB_HORZ);
+        ExpandExclusion *p;
+        if(!pending_folds) for(p=expand_exclusions;p;p=p->next) if(p->buffer==parsed_buffer) {
+            size_t j,n=0;
+            for(j=0;j<outline.count;++j) if(outline.entries[j].level==p->level && !strcmp(outline.entries[j].title,p->title)) {
+                if(n++==p->occurrence) {
+                    if(strcmp(p->title,fresh.entries[j].title)) {
+                        char *title=(char *)malloc(strlen(fresh.entries[j].title)+1);
+                        if(title) {strcpy(title,fresh.entries[j].title);free(p->title);p->title=title;}
+                    }
+                    break;
+                }
+            }
+        }
+        rebuilding = 1;
+        SendMessageW(tree, WM_SETREDRAW, FALSE, 0);
+        for (i = 0; i < fresh.count; ++i) if (strcmp(fresh.entries[i].title, outline.entries[i].title)) {
+            TVITEMW item = {0}; wchar_t *title = wide_title(fresh.entries[i].title, codepage);
+            if (title) { item.mask = TVIF_TEXT; item.hItem = items[i]; item.pszText = title;
+                SendMessageW(tree, TVM_SETITEMW, 0, (LPARAM)&item); free(title); }
+        }
+        sas_outline_free(&outline);
+        outline = fresh;
+        free(last_text); last_text = text; last_length = (size_t)length;
+        SendMessageW(tree, WM_SETREDRAW, TRUE, 0);
+        SendMessageW(tree, WM_HSCROLL, MAKEWPARAM(SB_THUMBPOSITION, horizontal), 0);
+        InvalidateRect(tree, NULL, FALSE); rebuilding = 0;
+        restore_folds(); update_current_item();
+        return;
+    }
+    if(parsed_buffer==buffer && parsed_view==view && last_codepage==codepage)
+        remember_editor_folds(&fresh,text,(size_t)length);
+    else collapse_new_items=0;
+    SendMessageW(tree, WM_SETREDRAW, FALSE, 0);
+    clear_outline();
+    outline = fresh;
+    last_text = text; last_length = (size_t)length;
+    parsed_view = view; parsed_buffer = buffer;
+    items = (HTREEITEM *)calloc(outline.count ? outline.count : 1, sizeof(HTREEITEM));
+    if (!items) {
+        clear_outline();
+        SendMessageW(tree, WM_SETREDRAW, TRUE, 0);
+        SetWindowTextW(status_label, L"Not enough memory to display the outline.");
+        return;
+    }
+    last_codepage = codepage;
+    rebuilding = 1;
+    SendMessageW(tree, WM_SETREDRAW, FALSE, 0);
+    for (i = 0; i < outline.count; ++i) {
+        SASOutlineEntry *entry = &outline.entries[i];
+        TVINSERTSTRUCTW insert;
+        wchar_t *title = wide_title(entry->title, codepage);
+        memset(&insert, 0, sizeof(insert));
+        insert.hParent = entry->parent_index >= 0 ? items[entry->parent_index] : TVI_ROOT;
+        insert.hInsertAfter = TVI_LAST;
+        insert.item.mask = TVIF_TEXT | TVIF_PARAM | TVIF_STATE;
+        insert.item.pszText = title ? title : L"(title unavailable)";
+        insert.item.lParam = (LPARAM)i;
+        insert.item.stateMask = TVIS_BOLD;
+        insert.item.state = entry->kind == SAS_OUTLINE_SECTION ? TVIS_BOLD : 0;
+        items[i] = (HTREEITEM)SendMessageW(tree, TVM_INSERTITEMW, 0, (LPARAM)&insert);
+        free(title);
+        if (entry->kind == SAS_OUTLINE_SECTION) ++sections; else ++subsections;
+    }
+    for (i = 0; i < outline.count; ++i)
+        if (i + 1 < outline.count && outline.entries[i + 1].parent_index == (int)i)
+            SendMessageW(tree, TVM_EXPAND, TVE_EXPAND, (LPARAM)items[i]);
+    restore_folds();
+    SendMessageW(tree, WM_SETREDRAW, TRUE, 0);
+    InvalidateRect(tree, NULL, TRUE);
+    rebuilding = 0;
+    if (outline.count) {
+        wsprintfW(status, L"Sections %u | Subs %u\nClick to jump; drag to reorder", (unsigned)sections, (unsigned)subsections);
+        SetWindowTextW(status_label, status);
+    } else {
+        SetWindowTextW(status_label, L"No section comments found.\nCheck the minimum counts below.");
+    }
+    update_current_item();
+}
+
+static void finish_tree_drag(int commit) {
+    TVITEMW source_item = {0}, target_item = {0};
+    HWND view = drag_view;
+    LRESULT buffer = drag_buffer, length;
+    char *snapshot = NULL, *replacement = NULL;
+    size_t start, end, caret;
+    int after = drop_after, valid;
+    source_item.mask = target_item.mask = TVIF_PARAM;
+    source_item.hItem = pressed_item; target_item.hItem = drop_item;
+    valid = commit && source_item.hItem && target_item.hItem &&
+        SendMessageW(tree, TVM_GETITEMW, 0, (LPARAM)&source_item) &&
+        SendMessageW(tree, TVM_GETITEMW, 0, (LPARAM)&target_item);
+    cancel_tree_drag();
+    if (!valid || dirty || !last_text || view != active_view() || view != parsed_view ||
+        buffer != parsed_buffer || buffer != SendMessageW(npp.npp, NPPM_GETCURRENTBUFFERID, 0, 0) ||
+        SendMessageW(view, SCI_GETREADONLY, 0, 0) ||
+        SendMessageW(view, SCI_GETSELECTIONS, 0, 0) != 1 ||
+        SendMessageW(view, SCI_SELECTIONISRECTANGLE, 0, 0)) return;
+    length = SendMessageW(view, SCI_GETLENGTH, 0, 0);
+    if (length < 0 || (size_t)length != last_length) return;
+    snapshot = (char *)malloc(last_length + 1);
+    if (!snapshot) return;
+    SendMessageW(view, SCI_GETTEXT, last_length + 1, (LPARAM)snapshot);
+    snapshot[last_length] = 0;
+    if (memcmp(snapshot, last_text, last_length) ||
+        !sas_outline_move_parsed_ex(snapshot, last_length, &outline,
+                          (size_t)source_item.lParam, (size_t)target_item.lParam, after,
+                          SendDlgItemMessageW(panel,205,BM_GETCHECK,0,0)==BST_CHECKED,
+                          &replacement, &start, &end, &caret)) {
+        free(snapshot); return;
+    }
+    remember_folds((size_t)source_item.lParam,(size_t)target_item.lParam,after,
+        SendDlgItemMessageW(panel,205,BM_GETCHECK,0,0)==BST_CHECKED,0);
+    SendMessageW(view, WM_SETREDRAW, FALSE, 0);
+    SendMessageW(view, SCI_BEGINUNDOACTION, 0, 0);
+    SendMessageW(view, SCI_SETSEL, start, end);
+    SendMessageW(view, SCI_REPLACESEL, 0, (LPARAM)replacement);
+    SendMessageW(view, SCI_ENDUNDOACTION, 0, 0);
+    SendMessageW(view, SCI_SETSEL, caret, caret);
+    SendMessageW(view, WM_SETREDRAW, TRUE, 0);
+    InvalidateRect(view, NULL, FALSE);
+    free(replacement); free(snapshot);
+    dirty = 1; refresh_outline(1);
+    SendMessageW(view, SCI_ENSUREVISIBLE,
+        SendMessageW(view, SCI_LINEFROMPOSITION, caret, 0), 0);
+    update_current_item();
+}
+
+static void jump_selected(void) {
+    TVITEMW selected;
+    size_t index;
+    HWND target_view;
+    int title_line;
+    if (rebuilding || !tree) return;
+    /* Never use stale positions after a document edit or tab switch. */
+    if (dirty) { refresh_outline(1); }
+    if (parsed_view != active_view() || parsed_buffer != SendMessageW(npp.npp, NPPM_GETCURRENTBUFFERID, 0, 0)) {
+        refresh_outline(1); return;
+    }
+    memset(&selected, 0, sizeof(selected));
+    selected.mask = TVIF_PARAM;
+    selected.hItem = (HTREEITEM)SendMessageW(tree, TVM_GETNEXTITEM, TVGN_CARET, 0);
+    if (!selected.hItem || !SendMessageW(tree, TVM_GETITEMW, 0, (LPARAM)&selected)) return;
+    index = (size_t)selected.lParam;
+    if (index >= outline.count) return;
+    target_view = parsed_view;
+    title_line = outline.entries[index].line;
+    SendMessageW(target_view, SCI_ENSUREVISIBLE, (WPARAM)title_line, 0);
+    SendMessageW(target_view, SCI_GOTOLINE, (WPARAM)title_line, 0);
+    SetFocus(target_view);
+    /* Permit the last title to reach the top even in a short file. This
+       changes the view's scroll range, not the document or saved settings. */
+    SendMessageW(target_view, SCI_SETENDATLASTLINE, FALSE, 0);
+    /* Run after caret/focus scrolling. Use the document line and subline 0
+       so folding, annotations and pending word wrapping are handled by
+       Scintilla, including reapplying the top position after wrapping. */
+    SendMessageW(target_view, SCI_SCROLLVERTICAL, (WPARAM)title_line, 0);
+    update_current_item();
+}
+
+static int section_editable(void) {
+    return !dirty && last_text && parsed_view==active_view() &&
+        parsed_buffer==SendMessageW(npp.npp,NPPM_GETCURRENTBUFFERID,0,0) &&
+        !SendMessageW(parsed_view,SCI_GETREADONLY,0,0) &&
+        SendMessageW(parsed_view,SCI_GETSELECTIONS,0,0)==1 &&
+        !SendMessageW(parsed_view,SCI_SELECTIONISRECTANGLE,0,0);
+}
+
+/* Both context actions validate the exact document snapshot before writing. */
+static int edit_section(size_t index, const wchar_t *name) {
+    size_t start,end,n=0; char *snapshot=NULL,*replacement=NULL; int result=0;
+    if(!section_editable() || !sas_outline_range(last_text,last_length,&outline,index,name!=NULL,&start,&end)) return 0;
+    if((size_t)SendMessageW(parsed_view,SCI_GETLENGTH,0,0)!=last_length) return 0;
+    snapshot=(char *)malloc(last_length+1); if(!snapshot) return 0;
+    SendMessageW(parsed_view,SCI_GETTEXT,last_length+1,(LPARAM)snapshot);
+    if(memcmp(snapshot,last_text,last_length)) goto done;
+    if(name) {
+        BOOL used_default=FALSE; int bytes;
+        UINT cp=last_codepage ? last_codepage : CP_ACP;
+        const wchar_t *p=name; size_t len,tags=0,k;
+        if(!wcschr(name,L'@')) for(k=0;outline.entries[index].title[k];++k)
+            if(outline.entries[index].title[k]=='@') ++tags;
+        while(*p==L' ' || *p==L'\t') ++p;
+        len=wcslen(p);
+        while(len && (p[len-1]==L' ' || p[len-1]==L'\t')) --len;
+        if(!len || len>32767 || wcschr(p,L'\n') || wcschr(p,L'\r') || wcsstr(p,L"/*") || wcsstr(p,L"*/") || wcschr(p,L';')) goto done;
+        bytes=WideCharToMultiByte(cp,cp==CP_UTF8 ? 0 : WC_NO_BEST_FIT_CHARS,p,(int)len,NULL,0,NULL,cp==CP_UTF8 ? NULL : &used_default);
+        if(bytes<=0 || used_default) goto done;
+        replacement=(char *)malloc((size_t)bytes+tags+2); if(!replacement) goto done;
+        if(!WideCharToMultiByte(cp,cp==CP_UTF8 ? 0 : WC_NO_BEST_FIT_CHARS,p,(int)len,replacement,bytes,NULL,cp==CP_UTF8 ? NULL : &used_default) || used_default) goto done;
+        n=(size_t)bytes;
+        if(tags) {replacement[n++]=' ';memset(replacement+n,'@',tags);n+=tags;}
+        replacement[n]=0;
+        {
+            SASOutline check={0}; char *candidate=(char *)malloc(last_length-(end-start)+n+1); int valid;
+            if(!candidate) goto done;
+            memcpy(candidate,snapshot,start); memcpy(candidate+start,replacement,n);
+            memcpy(candidate+start+n,snapshot+end,last_length-end); candidate[last_length-(end-start)+n]=0;
+            valid=sas_outline_parse_with_options(candidate,last_length-(end-start)+n,&parse_options,&check) &&
+                check.count==outline.count && index<check.count && check.entries[index].level==outline.entries[index].level &&
+                !strcmp(check.entries[index].title,replacement);
+            sas_outline_free(&check); free(candidate); if(!valid) goto done;
+        }
+        if(n==end-start && !memcmp(snapshot+start,replacement,n)) { result=1; goto done; }
+    }
+    if(!name) remember_folds(index,0,0,1,1);
+    SendMessageW(parsed_view,SCI_BEGINUNDOACTION,0,0);
+    SendMessageW(parsed_view,SCI_SETSEL,start,end);
+    SendMessageW(parsed_view,SCI_REPLACESEL,0,(LPARAM)(replacement ? replacement : ""));
+    SendMessageW(parsed_view,SCI_ENDUNDOACTION,0,0);
+    SendMessageW(parsed_view,SCI_SETSEL,start+n,start+n);
+    dirty=1; SetTimer(panel,REFRESH_TIMER,30,NULL); result=1;
+done:
+    free(snapshot); free(replacement); return result;
+}
+
+static int copy_section(size_t index) {
+    size_t start,end;char *snapshot;int matches;
+    if(dirty || !last_text || parsed_view!=active_view() ||
+        parsed_buffer!=SendMessageW(npp.npp,NPPM_GETCURRENTBUFFERID,0,0) ||
+        !sas_outline_range(last_text,last_length,&outline,index,0,&start,&end) ||
+        (size_t)SendMessageW(parsed_view,SCI_GETLENGTH,0,0)!=last_length) return 0;
+    snapshot=(char *)malloc(last_length+1);if(!snapshot) return 0;
+    SendMessageW(parsed_view,SCI_GETTEXT,last_length+1,(LPARAM)snapshot);
+    matches=!memcmp(snapshot,last_text,last_length);free(snapshot);
+    if(!matches) return 0;
+    /* Scintilla owns encoding conversion and clipboard formats. Selection,
+       caret, scroll position and source text are not changed by COPYRANGE. */
+    SendMessageW(parsed_view,SCI_COPYRANGE,start,(LPARAM)end);
+    return 1;
+}
+
+static void section_context_menu(LPARAM lp) {
+    POINT pt; TVHITTESTINFO hit={0}; TVITEMW item={0}; HMENU menu; UINT command;
+    cancel_tree_drag();
+    if(dirty) refresh_outline(1);
+    if(!items || !outline.count) return;
+    pt.x=(short)LOWORD(lp); pt.y=(short)HIWORD(lp);
+    if(pt.x==-1 && pt.y==-1) {
+        RECT r; hit.hItem=(HTREEITEM)SendMessageW(tree,TVM_GETNEXTITEM,TVGN_CARET,0);
+        if(!hit.hItem) return;
+        *(HTREEITEM *)&r=hit.hItem;
+        if(!SendMessageW(tree,TVM_GETITEMRECT,TRUE,(LPARAM)&r)) return;
+        pt.x=r.left; pt.y=r.bottom; ClientToScreen(tree,&pt);
+    } else {
+        hit.pt=pt; ScreenToClient(tree,&hit.pt); SendMessageW(tree,TVM_HITTEST,0,(LPARAM)&hit);
+        if(!(hit.flags & TVHT_ONITEM)) return;
+    }
+    item.mask=TVIF_PARAM; item.hItem=hit.hItem;
+    if(!item.hItem || !SendMessageW(tree,TVM_GETITEMW,0,(LPARAM)&item)) return;
+    SendMessageW(tree,TVM_SELECTITEM,TVGN_CARET,(LPARAM)item.hItem);
+    menu=CreatePopupMenu(); if(!menu) return;
+    AppendMenuW(menu,MF_STRING,COPY_SECTION_ID,L"코드 복사 (하위 섹션 포함)");
+    AppendMenuW(menu,MF_SEPARATOR,0,NULL);
+    AppendMenuW(menu,MF_STRING | (section_editable()?0:MF_GRAYED),RENAME_SECTION_ID,L"이름 변경");
+    AppendMenuW(menu,MF_STRING | (section_editable()?0:MF_GRAYED),DELETE_SECTION_ID,L"섹션 삭제 (하위 섹션 포함)");
+    AppendMenuW(menu,MF_SEPARATOR,0,NULL);
+    AppendMenuW(menu,MF_STRING | (expand_exclusion((size_t)item.lParam)?MF_CHECKED:0),EXCLUDE_EXPAND_ID,L"전체 펼치기에서 제외");
+    /* Freeze the model while the popup's nested message loop is running. */
+    renaming=1;
+    command=TrackPopupMenu(menu,TPM_RETURNCMD | TPM_RIGHTBUTTON,pt.x,pt.y,0,panel,NULL);
+    renaming=0; DestroyMenu(menu);
+    if(command!=EXCLUDE_EXPAND_ID && command!=COPY_SECTION_ID && !section_editable()) return;
+    if(command) SendMessageW(panel,WM_COMMAND,command,0);
+}
+
+static void reveal_index(size_t index) {
+    int ancestor;
+    if(index>=outline.count || !items) return;
+    ancestor=outline.entries[index].parent_index;
+    while(ancestor>=0) { SendMessageW(tree,TVM_EXPAND,TVE_EXPAND,(LPARAM)items[ancestor]); ancestor=outline.entries[ancestor].parent_index; }
+    SendMessageW(tree,TVM_SELECTITEM,TVGN_CARET,(LPARAM)items[index]);
+    SendMessageW(tree,TVM_ENSUREVISIBLE,0,(LPARAM)items[index]);
+}
+
+static void search_sections(int next) {
+    wchar_t query[256]; size_t i,begin;
+    KillTimer(panel,SEARCH_TIMER);
+    GetWindowTextW(search_box,query,256);
+    if(!query[0]) { search_next=0; return; }
+    if(dirty) refresh_outline(1);
+    CharLowerBuffW(query,(DWORD)wcslen(query));
+    begin=next && outline.count ? search_next%outline.count : 0;
+    for(i=0;i<outline.count;++i) {
+        size_t index=(begin+i)%outline.count;
+        wchar_t *title=wide_title(outline.entries[index].title,last_codepage); int match;
+        if(!title) continue;
+        CharLowerBuffW(title,(DWORD)wcslen(title)); match=wcsstr(title,query)!=NULL; free(title);
+        if(match) { reveal_index(index); search_next=index+1; SetWindowTextW(status_label,L"검색 결과 선택됨 · Enter: 다음 결과 · Esc: 검색 지우기"); return; }
+    }
+    SetWindowTextW(status_label,L"일치하는 섹션이 없습니다.");
+}
+
+static LRESULT CALLBACK search_proc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
+    if(msg==WM_GETDLGCODE && (wp==VK_RETURN || wp==VK_ESCAPE)) return DLGC_WANTALLKEYS;
+    if(msg==WM_KEYDOWN && wp==VK_RETURN) { search_sections(1); return 0; }
+    if(msg==WM_KEYDOWN && wp==VK_ESCAPE) { SetWindowTextW(hwnd,L""); return 0; }
+    if(msg==WM_CHAR && (wp==VK_RETURN || wp==VK_ESCAPE)) return 0;
+    return CallWindowProcW(original_search_proc,hwnd,msg,wp,lp);
+}
+
+static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    switch (msg) {
+    case WM_INITDIALOG: {
+        WNDCLASSW marker_class={0};
+        marker_class.lpfnWndProc=marker_column_proc;marker_class.hInstance=instance;marker_class.lpszClassName=L"SASOutlineCurrentColumn";
+        marker_class.hCursor=LoadCursor(NULL,IDC_ARROW);RegisterClassW(&marker_class);
+        marker_column=CreateWindowExW(0,marker_class.lpszClassName,L"",WS_CHILD|WS_VISIBLE,0,0,18,100,hwnd,(HMENU)111,instance,NULL);
+        ui_font = make_font(hwnd, 10);
+        status_label = CreateWindowExW(0, L"STATIC", L"SAS Outline", WS_CHILD | WS_VISIBLE,
+            8, 6, 230, 38, hwnd, NULL, instance, NULL);
+        font_label = CreateWindowExW(0, L"STATIC", L"Font (pt)", WS_CHILD | WS_VISIBLE,
+            8, 44, 180, 28, hwnd, NULL, instance, NULL);
+        section_label = CreateWindowExW(0, L"STATIC", L"Section = \x2265", WS_CHILD | WS_VISIBLE,
+            8, 72, 180, 28, hwnd, NULL, instance, NULL);
+        subsection_label = CreateWindowExW(0, L"STATIC", L"Sub * \x2265", WS_CHILD | WS_VISIBLE,
+            8, 100, 180, 28, hwnd, NULL, instance, NULL);
+        font_size_control = number_combo(hwnd, FONT_SIZE_ID, 8, 28, font_size);
+        section_min_control = number_combo(hwnd, SECTION_MIN_ID, 3, 30, parse_options.section_min_equals);
+        subsection_min_control = number_combo(hwnd, SUBSECTION_MIN_ID, 2, 30, parse_options.subsection_min_stars);
+        dock_button = CreateWindowExW(0, L"BUTTON", L"Dock to editor", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
+            8, 128, 220, 28, hwnd, (HMENU)DOCK_BUTTON_ID, instance, NULL);
+        SendMessageW(dock_button, WM_SETFONT, (WPARAM)ui_font, TRUE);
+        collapse_button=CreateWindowExW(0,L"BUTTON",L"전체 접기",WS_CHILD|WS_VISIBLE|WS_TABSTOP,0,0,100,28,hwnd,(HMENU)COLLAPSE_ID,instance,NULL);
+        expand_button=CreateWindowExW(0,L"BUTTON",L"전체 펼치기",WS_CHILD|WS_VISIBLE|WS_TABSTOP,0,0,100,28,hwnd,(HMENU)EXPAND_ID,instance,NULL);
+        expand_current_button=CreateWindowExW(0,L"BUTTON",L"현재 섹션 펼치기",WS_CHILD|WS_VISIBLE|WS_TABSTOP,0,0,140,28,hwnd,(HMENU)EXPAND_CURRENT_ID,instance,NULL);
+        expand_limit_combo=CreateWindowExW(0,L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|WS_VSCROLL|CBS_DROPDOWNLIST,0,0,250,252,hwnd,(HMENU)EXPAND_LIMIT_ID,instance,NULL);
+        {
+            int level;
+            const wchar_t *choices[]={L"전체 펼치기 제한: 없음",L"# (1단계)부터 접기",L"## (2단계)부터 접기",L"### (3단계)부터 접기",L"#### (4단계)부터 접기",L"##### (5단계)부터 접기",L"###### (6단계)부터 접기"};
+            for(level=0;level<=6;++level) SendMessageW(expand_limit_combo,CB_ADDSTRING,0,(LPARAM)choices[level]);
+            SendMessageW(expand_limit_combo,CB_SETCURSEL,expand_limit_level,0);
+            SendMessageW(expand_limit_combo,WM_SETFONT,(WPARAM)ui_font,TRUE);
+        }
+        search_box=CreateWindowExW(WS_EX_CLIENTEDGE,L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|ES_AUTOHSCROLL,0,0,200,28,hwnd,(HMENU)SEARCH_ID,instance,NULL);
+        SendMessageW(search_box,EM_SETLIMITTEXT,255,0);
+        SendMessageW(search_box,0x1501 /* EM_SETCUEBANNER */,TRUE,(LPARAM)L"섹션 제목 검색 · Enter: 다음 결과");
+        SendMessageW(search_box,WM_SETFONT,(WPARAM)ui_font,TRUE);
+        SendMessageW(collapse_button,WM_SETFONT,(WPARAM)ui_font,TRUE);
+        SendMessageW(expand_button,WM_SETFONT,(WPARAM)ui_font,TRUE);
+        SendMessageW(expand_current_button,WM_SETFONT,(WPARAM)ui_font,TRUE);
+        original_search_proc=(WNDPROC)SetWindowLongPtrW(search_box,GWLP_WNDPROC,(LONG_PTR)search_proc);
+        tree = CreateWindowExW(WS_EX_CLIENTEDGE, WC_TREEVIEWW, L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP |
+            TVS_HASLINES | TVS_LINESATROOT | TVS_HASBUTTONS | TVS_SHOWSELALWAYS | TVS_DISABLEDRAGDROP | TVS_EDITLABELS,
+            4, 48, 240, 400, hwnd, (HMENU)TREE_ID, instance, NULL);
+        SendMessageW(status_label, WM_SETFONT, (WPARAM)(ui_font ? ui_font : GetStockObject(DEFAULT_GUI_FONT)), TRUE);
+        SendMessageW(font_label, WM_SETFONT, (WPARAM)ui_font, TRUE);
+        SendMessageW(section_label, WM_SETFONT, (WPARAM)ui_font, TRUE);
+        SendMessageW(subsection_label, WM_SETFONT, (WPARAM)ui_font, TRUE);
+        original_tree_proc = (WNDPROC)SetWindowLongPtrW(tree, GWLP_WNDPROC, (LONG_PTR)tree_proc);
+        SendMessageW(tree,TVM_SETUNICODEFORMAT,TRUE,0);
+        sa_assist_init(npp, instance, hwnd, tree, settings_path);
+        apply_outline_font();
+        layout_panel(hwnd);
+        return TRUE;
+    }
+    case WM_SIZE:
+        layout_panel(hwnd);
+        return TRUE;
+    case REVEAL_MESSAGE:
+        if((LRESULT)lp==SendMessageW(npp.npp,NPPM_GETCURRENTBUFFERID,0,0)) reveal_current_section();
+        return TRUE;
+    case WM_CONTEXTMENU:
+        if((HWND)wp==tree) { section_context_menu(lp); return TRUE; }
+        break;
+    case CLICK_JUMP_MESSAGE:
+        if ((HTREEITEM)wp == (HTREEITEM)SendMessageW(tree, TVM_GETNEXTITEM, TVGN_CARET, 0) &&
+            (LRESULT)lp == SendMessageW(npp.npp, NPPM_GETCURRENTBUFFERID, 0, 0)) jump_selected();
+        return TRUE;
+    case WM_SHOWWINDOW:
+        if (wp && !shutting_down) SetTimer(hwnd, REFRESH_TIMER, 30, NULL);
+        return FALSE;
+    case WM_TIMER:
+        if(wp==SEARCH_TIMER) search_sections(0);
+        if (wp == REFRESH_TIMER) refresh_outline(0);
+        if (wp == 42 && !pressed_item && !renaming) sa_assist_tick();
+        return TRUE;
+    case WM_NOTIFY: {
+        NMHDR *header = (NMHDR *)lp;
+        if (header->hwndFrom == tree) {
+            if(header->code==TVN_BEGINLABELEDITW) {
+                NMTVDISPINFOW *info=(NMTVDISPINFOW *)lp;
+                int allowed=section_editable() && (size_t)info->item.lParam<outline.count;
+                renaming=allowed; rename_index=(size_t)info->item.lParam;
+                SetWindowLongPtrW(hwnd,DWLP_MSGRESULT,!allowed); return TRUE;
+            }
+            if(header->code==TVN_ENDLABELEDITW) {
+                NMTVDISPINFOW *info=(NMTVDISPINFOW *)lp;
+                if(renaming && info->item.pszText && !edit_section(rename_index,info->item.pszText))
+                    SetWindowTextW(status_label,L"이름 변경 실패: 문서 변경 여부와 주석에 사용할 수 있는 제목인지 확인하세요.");
+                renaming=0; SetTimer(hwnd,REFRESH_TIMER,30,NULL);
+                SetWindowLongPtrW(hwnd,DWLP_MSGRESULT,FALSE); return TRUE;
+            }
+            if (header->code == NM_CUSTOMDRAW) {
+                NMTVCUSTOMDRAW *draw = (NMTVCUSTOMDRAW *)lp;
+                LRESULT result = CDRF_DODEFAULT;
+                if (draw->nmcd.dwDrawStage == CDDS_PREPAINT) {
+                    HIGHCONTRASTW contrast = {0}; contrast.cbSize = sizeof(contrast);
+                    high_contrast = SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0) &&
+                        (contrast.dwFlags & HCF_HIGHCONTRASTON);
+                    result = CDRF_NOTIFYITEMDRAW;
+                }
+                else if (draw->nmcd.dwDrawStage == CDDS_ITEMPREPAINT) {
+                    TVITEMW painted = {0}; int native_selection;
+                    painted.mask = TVIF_PARAM | TVIF_STATE;
+                    painted.stateMask = TVIS_DROPHILITED;
+                    painted.hItem = (HTREEITEM)draw->nmcd.dwItemSpec;
+                    SendMessageW(tree, TVM_GETITEMW, 0, (LPARAM)&painted);
+                    native_selection = (painted.state & TVIS_DROPHILITED) ||
+                        ((draw->nmcd.uItemState & CDIS_SELECTED) && (GetFocus() == tree || GetFocus() == search_box));
+                    if (native_selection && (HTREEITEM)draw->nmcd.dwItemSpec != current_item) {
+                        draw->clrText = GetSysColor(COLOR_HIGHLIGHTTEXT);
+                        draw->clrTextBk = GetSysColor(COLOR_HIGHLIGHT);
+                        result = CDRF_NEWFONT;
+                    } else {
+                        /* A previous click must not look like the current
+                           section while the editor caret has moved elsewhere. */
+                        draw->nmcd.uItemState &= ~(CDIS_SELECTED | CDIS_FOCUS | CDIS_HOT);
+                        if (!high_contrast && (size_t)painted.lParam < outline.count) {
+                            COLORREF background = (COLORREF)SendMessageW(tree, TVM_GETBKCOLOR, 0, 0);
+                            int level = outline.entries[painted.lParam].level;
+                            if (background == CLR_NONE || background == CLR_DEFAULT) background = GetSysColor(COLOR_WINDOW);
+                            draw->clrText = hierarchy_text_color(level, background);
+                            draw->clrTextBk = level == 1 ? RGB(235,255,80) : background;
+                            int at_count=title_at_count(outline.entries[painted.lParam].title);
+                            if (at_count) {
+                                draw->clrText = at_count==1 ? RGB(255,255,255) : RGB(24,24,40);
+                                draw->clrTextBk = at_highlight_color(at_count);
+                            }
+                            draw->nmcd.uItemState &= ~CDIS_HOT;
+                            result = CDRF_NEWFONT;
+                        }
+                    }
+                }
+                SetWindowLongPtrW(hwnd, DWLP_MSGRESULT, result);
+                return TRUE;
+            }
+            if (header->code == TVN_ITEMEXPANDEDW || header->code == TVN_ITEMEXPANDEDA) {
+                update_current_item(); return TRUE;
+            }
+            if (header->code == NM_DBLCLK) { jump_selected(); return TRUE; }
+            if (header->code == TVN_KEYDOWN && ((NMTVKEYDOWN *)lp)->wVKey == VK_RETURN) {
+                jump_selected(); return TRUE;
+            }
+        }
+        return FALSE;
+    }
+    case WM_COMMAND:
+        if(LOWORD(wp)==200 && HIWORD(wp)==CBN_SELCHANGE) {
+            int visible=SendDlgItemMessageW(hwnd,200,CB_GETCURSEL,0,0)==0 ? SW_SHOW : SW_HIDE;
+            ShowWindow(search_box,visible); ShowWindow(collapse_button,visible); ShowWindow(expand_button,visible);
+            ShowWindow(expand_current_button,visible);
+            ShowWindow(expand_limit_combo,visible);
+            ShowWindow(marker_column,visible);
+        }
+        if(LOWORD(wp)==SEARCH_ID && HIWORD(wp)==EN_CHANGE) { search_next=0; SetTimer(hwnd,SEARCH_TIMER,200,NULL); return TRUE; }
+        if(LOWORD(wp)==COLLAPSE_ID) { collapse_all(); return TRUE; }
+        if(LOWORD(wp)==EXPAND_ID) { expand_all(); return TRUE; }
+        if(LOWORD(wp)==EXPAND_CURRENT_ID) { expand_current_section(); return TRUE; }
+        if(LOWORD(wp)==COPY_SECTION_ID) {
+            TVITEMW item={0};item.mask=TVIF_PARAM;
+            item.hItem=(HTREEITEM)SendMessageW(tree,TVM_GETNEXTITEM,TVGN_CARET,0);
+            if(item.hItem && SendMessageW(tree,TVM_GETITEMW,0,(LPARAM)&item) && !copy_section((size_t)item.lParam))
+                SetWindowTextW(status_label,L"코드가 변경되었습니다. 아웃라인 갱신 후 다시 복사하세요.");
+            return TRUE;
+        }
+        if(LOWORD(wp)==EXPAND_LIMIT_ID && HIWORD(wp)==CBN_SELCHANGE) {
+            int level=(int)SendMessageW(expand_limit_combo,CB_GETCURSEL,0,0);
+            if(level>=0 && level<=6) {expand_limit_level=level;save_settings();}
+            return TRUE;
+        }
+        if(LOWORD(wp)==EXCLUDE_EXPAND_ID) {
+            TVITEMW item={0};item.mask=TVIF_PARAM;
+            item.hItem=(HTREEITEM)SendMessageW(tree,TVM_GETNEXTITEM,TVGN_CARET,0);
+            if(!dirty && item.hItem && SendMessageW(tree,TVM_GETITEMW,0,(LPARAM)&item))
+                toggle_expand_exclusion((size_t)item.lParam);
+            return TRUE;
+        }
+        if(LOWORD(wp)==RENAME_SECTION_ID || LOWORD(wp)==DELETE_SECTION_ID) {
+            TVITEMW item={0}; item.mask=TVIF_PARAM;
+            item.hItem=(HTREEITEM)SendMessageW(tree,TVM_GETNEXTITEM,TVGN_CARET,0);
+            if(section_editable() && item.hItem && SendMessageW(tree,TVM_GETITEMW,0,(LPARAM)&item)) {
+                if(LOWORD(wp)==RENAME_SECTION_ID) SendMessageW(tree,TVM_EDITLABELW,0,(LPARAM)item.hItem);
+                else { edit_section((size_t)item.lParam,NULL); refresh_outline(1); }
+            }
+            return TRUE;
+        }
+        if (sa_assist_command(wp, lp)) return TRUE;
+        if (LOWORD(wp) == DOCK_BUTTON_ID && HIWORD(wp) == BN_CLICKED) {
+            restore_dock(); return TRUE;
+        }
+        if (HIWORD(wp) == CBN_SELCHANGE) {
+            int choice = (int)SendMessageW((HWND)lp, CB_GETCURSEL, 0, 0);
+            if (choice < 0) return TRUE;
+            if (LOWORD(wp) == FONT_SIZE_ID) {
+                font_size = clamp_int(choice + 8, 8, 28);
+                apply_outline_font();
+            } else if (LOWORD(wp) == SECTION_MIN_ID || LOWORD(wp) == SUBSECTION_MIN_ID) {
+                if (LOWORD(wp) == SECTION_MIN_ID) parse_options.section_min_equals = clamp_int(choice + 3, 3, 30);
+                else parse_options.subsection_min_stars = clamp_int(choice + 2, 2, 30);
+                free(last_text); last_text = NULL;
+                dirty = 1;
+                refresh_outline(1);
+            } else return FALSE;
+            save_settings();
+            return TRUE;
+        }
+        if (LOWORD(wp) == IDOK) {
+            jump_selected(); return TRUE;
+        }
+        if (LOWORD(wp) == IDCANCEL) {
+            SendMessageW(npp.npp, NPPM_DMMHIDE, 0, (LPARAM)hwnd); return TRUE;
+        }
+        break;
+    case WM_CLOSE:
+        SendMessageW(npp.npp, NPPM_DMMHIDE, 0, (LPARAM)hwnd); return TRUE;
+    case WM_DESTROY:
+        if(marker_column) {DestroyWindow(marker_column);marker_column=NULL;}
+        UnregisterClassW(L"SASOutlineCurrentColumn",instance);
+        KillTimer(hwnd,SEARCH_TIMER); free(pending_folds);pending_folds=NULL;
+        cancel_tree_drag();
+        KillTimer(hwnd, REFRESH_TIMER);
+        if (ui_font) { DeleteObject(ui_font); ui_font = NULL; }
+        if (outline_font) { DeleteObject(outline_font); outline_font = NULL; }
+        panel = NULL; tree = NULL; status_label = NULL;
+        return TRUE;
+    }
+    return FALSE;
+}
+
+static void create_panel(void) {
+    union { DLGTEMPLATE align; unsigned char bytes[128]; } template_storage;
+    DLGTEMPLATE *dialog = (DLGTEMPLATE *)template_storage.bytes;
+    INITCOMMONCONTROLSEX controls;
+    if (panel || shutting_down) return;
+    load_settings();
+    controls.dwSize = sizeof(controls); controls.dwICC = ICC_TREEVIEW_CLASSES;
+    InitCommonControlsEx(&controls);
+    memset(&template_storage, 0, sizeof(template_storage));
+    dialog->style = WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS | DS_CONTROL;
+    dialog->dwExtendedStyle = WS_EX_CONTROLPARENT;
+    dialog->cx = 180; dialog->cy = 400;
+    panel = CreateDialogIndirectParamW(instance, dialog, npp.npp, panel_proc, 0);
+    if (!panel || !tree) return;
+    memset(&dock_data, 0, sizeof(dock_data));
+    dock_data.client = panel;
+    dock_data.name = L"SAS Outline";
+    dock_data.dialog_id = 0;
+    dock_data.mask = 0x10000000;
+    dock_data.module_name = L"SASOutline.dll";
+    SendMessageW(npp.npp, NPPM_MODELESSDIALOG, 0, (LPARAM)panel);
+    SendMessageW(npp.npp, NPPM_DMMREGASDCKDLG, 0, (LPARAM)&dock_data);
+}
+
+static void __cdecl show_outline(void) {
+    create_panel();
+    if (!panel) return;
+    SendMessageW(npp.npp, NPPM_DMMSHOW, 0, (LPARAM)panel);
+    refresh_outline(1);
+}
+static void __cdecl hide_outline(void) {
+    if (panel && !shutting_down) SendMessageW(npp.npp, NPPM_DMMHIDE, 0, (LPARAM)panel);
+}
+static void __cdecl restore_dock(void) {
+    HWND client, container, tab;
+    wchar_t class_name[64];
+    show_outline();
+    if (!panel || shutting_down) return;
+    client = GetParent(panel);
+    container = client ? GetParent(client) : NULL;
+    /* 8.9.8 attaches a dock panel beneath IDC_CLIENT_TAB (1028). */
+    if (!container || GetDlgCtrlID(client) != 1028) return;
+    if (!(GetWindowLongPtrW(container, GWL_STYLE) & WS_POPUP)) return;
+    tab = GetDlgItem(container, 1027);
+    if (!tab || !GetClassNameW(tab, class_name, 64) || lstrcmpiW(class_name, WC_TABCONTROLW)) {
+        SetWindowTextW(status_label, L"Double-click the floating window title to dock.");
+        return;
+    }
+    /* Use the native active-tab dock action; it moves only this panel, and
+       preserves the previous dock location (right by default). No private
+       C++ object layouts or docking-data fields are read or modified. */
+    SendMessageW(tab, WM_LBUTTONDBLCLK, MK_LBUTTON, 0);
+    if (GetParent(panel) == client)
+        SetWindowTextW(status_label, L"Double-click the floating window title to dock.");
+}
+static void __cdecl expand_all(void) {
+    size_t i; show_outline();
+    collapse_new_items=0;
+    rebuilding=1; SendMessageW(tree,WM_SETREDRAW,FALSE,0);
+    for (i = 0; i < outline.count; ++i) {
+        if(expand_limit_level && outline.entries[i].level>=expand_limit_level) {
+            SendMessageW(tree,TVM_EXPAND,TVE_COLLAPSE,(LPARAM)items[i]);
+        } else if(expand_exclusion(i)) {
+            SendMessageW(tree,TVM_EXPAND,TVE_COLLAPSE,(LPARAM)items[i]);
+            i=entry_span(i)-1;
+        } else SendMessageW(tree, TVM_EXPAND, TVE_EXPAND, (LPARAM)items[i]);
+    }
+    rebuilding=0; SendMessageW(tree,WM_SETREDRAW,TRUE,0); InvalidateRect(tree,NULL,FALSE); update_current_item();
+}
+static void __cdecl collapse_all(void) {
+    size_t i; show_outline();
+    collapse_new_items=1;
+    rebuilding=1; SendMessageW(tree,WM_SETREDRAW,FALSE,0);
+    for (i = 0; i < outline.count; ++i)
+        SendMessageW(tree, TVM_EXPAND, TVE_COLLAPSE, (LPARAM)items[i]);
+    rebuilding=0; SendMessageW(tree,WM_SETREDRAW,TRUE,0); InvalidateRect(tree,NULL,FALSE); update_current_item();
+}
+static void expand_current_section(void) {
+    HWND view=active_view();LRESULT line;size_t i,index=0,end;int found=0;
+    refresh_outline(1);
+    if(!is_sas() || !items || !outline.count || parsed_view!=view) return;
+    line=SendMessageW(view,SCI_LINEFROMPOSITION,SendMessageW(view,SCI_GETCURRENTPOS,0,0),0);
+    for(i=0;i<outline.count && outline.entries[i].start_line<=line;++i) {index=i;found=1;}
+    if(!found) return;
+    end=entry_span(index);
+    rebuilding=1;SendMessageW(tree,WM_SETREDRAW,FALSE,0);
+    for(i=index;i<end;++i) SendMessageW(tree,TVM_EXPAND,TVE_EXPAND,(LPARAM)items[i]);
+    reveal_index(index);
+    rebuilding=0;SendMessageW(tree,WM_SETREDRAW,TRUE,0);InvalidateRect(tree,NULL,FALSE);
+    update_current_item();
+}
+
+static void __cdecl reveal_current_section(void) {
+    LRESULT line; size_t i,index=0; int found=0;
+    show_outline();
+    SendDlgItemMessageW(panel,200,CB_SETCURSEL,0,0);
+    SendMessageW(panel,WM_COMMAND,MAKEWPARAM(200,CBN_SELCHANGE),(LPARAM)GetDlgItem(panel,200));
+    refresh_outline(1);
+    if(!is_sas() || !items || !outline.count) return;
+    line=SendMessageW(active_view(),SCI_LINEFROMPOSITION,SendMessageW(active_view(),SCI_GETCURRENTPOS,0,0),0);
+    for(i=0;i<outline.count && outline.entries[i].start_line<=line;++i) {index=i;found=1;}
+    if(found) { SetWindowTextW(search_box,L""); reveal_index(index); SetFocus(tree); update_current_item(); }
+}
+
+/* Honor the live shortcut in the SAS editor before competing accelerators.
+   Alt combinations arrive as WM_SYSKEYDOWN. Other app threads, other
+   documents and menu commands remain untouched. */
+static LRESULT CALLBACK reveal_key_hook(int code,WPARAM wp,LPARAM lp) {
+    if(code==HC_ACTION && wp==PM_REMOVE && !shutting_down && panel) {
+        MSG *msg=(MSG *)lp;
+        if((msg->message==WM_KEYDOWN || msg->message==WM_SYSKEYDOWN) &&
+            (msg->hwnd==npp.main_view || msg->hwnd==npp.second_view) &&
+            msg->wParam>0 && msg->wParam<=255) {
+            ShortcutKey key={0};
+            if(SendMessageW(npp.npp,NPPM_GETSHORTCUTBYCMDID,commands[20].command_id,(LPARAM)&key) &&
+                key.key && key.key==msg->wParam &&
+                !!key.ctrl==!!(GetKeyState(VK_CONTROL)&0x8000) &&
+                !!key.shift==!!(GetKeyState(VK_SHIFT)&0x8000) &&
+                !!key.alt==!!(GetKeyState(VK_MENU)&0x8000) && is_sas()) {
+                if(!(msg->lParam & (1L<<30))) PostMessageW(panel,REVEAL_MESSAGE,0,SendMessageW(npp.npp,NPPM_GETCURRENTBUFFERID,0,0));
+                msg->message=WM_NULL; msg->wParam=0; msg->lParam=0;
+            }
+        }
+    }
+    return CallNextHookEx(reveal_hook,code,wp,lp);
+}
+
+static void __cdecl toggle_sas_comment(void) {
+    HWND view;
+    LRESULT anchor, caret, length;
+    size_t start, end, restored_caret = 0, replacement_length = 0;
+    char *text, *replacement = NULL;
+    int result, current_line;
+    if (shutting_down) return;
+    view = active_view();
+    if (!is_sas()) { SetWindowTextW(status_label, L"Comment shortcut is available for SAS files."); return; }
+    if (SendMessageW(view, SCI_GETREADONLY, 0, 0)) {
+        SetWindowTextW(status_label, L"This document is read-only."); return;
+    }
+    if (SendMessageW(view, SCI_GETSELECTIONS, 0, 0) != 1 ||
+        SendMessageW(view, SCI_SELECTIONISRECTANGLE, 0, 0)) {
+        SetWindowTextW(status_label, L"Select one continuous range of SAS code."); return;
+    }
+    anchor = SendMessageW(view, SCI_GETANCHOR, 0, 0);
+    caret = SendMessageW(view, SCI_GETCURRENTPOS, 0, 0);
+    current_line = anchor == caret;
+    length = SendMessageW(view, SCI_GETLENGTH, 0, 0);
+    if (length < 0 || length > MAX_TEXT_BYTES || anchor < 0 || caret < 0 || anchor > length || caret > length) return;
+    start = (size_t)(anchor < caret ? anchor : caret);
+    end = (size_t)(anchor > caret ? anchor : caret);
+    text = (char *)malloc((size_t)length + 1);
+    if (!text) return;
+    SendMessageW(view, SCI_GETTEXT, (WPARAM)length + 1, (LPARAM)text);
+    text[length] = 0;
+    if (current_line) {
+        /* Use the logical line, excluding its line ending and outer indentation.
+           Byte offsets preserve the document's original encoding. */
+        while (start && text[start - 1] != '\r' && text[start - 1] != '\n') --start;
+        while (end < (size_t)length && text[end] != '\r' && text[end] != '\n') ++end;
+        if (start == 0 && end >= 3 && (unsigned char)text[0] == 0xef &&
+            (unsigned char)text[1] == 0xbb && (unsigned char)text[2] == 0xbf) start = 3;
+        while (start < end && (text[start] == ' ' || text[start] == '\t')) ++start;
+        while (end > start && (text[end - 1] == ' ' || text[end - 1] == '\t')) --end;
+        if (start == end) { free(text); SetWindowTextW(status_label, L"The current line is empty."); return; }
+    }
+    result = sas_comment_toggle(text, (size_t)length, start, end, &replacement, &replacement_length);
+    if (result <= 0) {
+        free(text);
+        SetWindowTextW(status_label, result == SAS_COMMENT_CONTEXT ?
+            L"Select complete code and comments, outside strings or inline data." :
+            result == SAS_COMMENT_NESTED ? L"Cannot wrap literal or invalid /* or */ pairs. Check the selected code." :
+            L"Could not prepare the comment.");
+        return;
+    }
+    if (current_line) {
+        /* Keep a collapsed caret at the same original character. Positions in
+           delimiters being removed are clamped to the surviving code. */
+        restored_caret = (size_t)caret;
+        if (restored_caret >= start) {
+            if (result == SAS_COMMENT_FLATTENED) {
+                size_t i;
+                if (restored_caret > end) restored_caret = start + replacement_length + (restored_caret - end);
+                else {
+                    restored_caret += 2;
+                    /* Validation guarantees every original delimiter pair in
+                       this range was removed, so map byte positions directly. */
+                    for (i = start; i + 1 < end && i < (size_t)caret; ++i) {
+                        if ((text[i] == '/' && text[i + 1] == '*') || (text[i] == '*' && text[i + 1] == '/')) {
+                            restored_caret -= (size_t)caret - i < 2 ? 1 : 2;
+                            ++i;
+                        }
+                    }
+                }
+            } else if (result == SAS_COMMENT_ADDED) restored_caret += restored_caret > end ? 4 : 2;
+            else if (restored_caret > end) restored_caret -= 4;
+            else if (restored_caret < start + 2) restored_caret = start;
+            else if (restored_caret > end - 2) restored_caret = end - 4;
+            else restored_caret -= 2;
+        }
+    }
+    free(text);
+    SendMessageW(view, SCI_BEGINUNDOACTION, 0, 0);
+    if (current_line) SendMessageW(view, SCI_SETSEL, (WPARAM)start, (LPARAM)end);
+    SendMessageW(view, SCI_REPLACESEL, 0, (LPARAM)replacement);
+    if (current_line) SendMessageW(view, SCI_SETSEL, (WPARAM)restored_caret, (LPARAM)restored_caret);
+    else {
+        /* Existing selections retain their full result and original direction. */
+        SendMessageW(view, SCI_SETSEL, (WPARAM)(anchor > caret ? start + replacement_length : start),
+            (LPARAM)(anchor > caret ? start : start + replacement_length));
+    }
+    SendMessageW(view, SCI_ENDUNDOACTION, 0, 0);
+    free(replacement);
+    dirty = 1;
+    refresh_outline(1);
+    SetWindowTextW(status_label, result == SAS_COMMENT_FLATTENED ?
+        L"Commented; inner comment markers removed. Undo restores the original inner comments." : current_line ? (result == SAS_COMMENT_ADDED ?
+        L"Current line commented. Run this command again to uncomment." : L"Current line uncommented. Use Undo to restore.") :
+        (result == SAS_COMMENT_ADDED ? L"Selection commented. Run this command again to uncomment." : L"Selection uncommented. Use Undo to restore."));
+    SetFocus(view);
+}
+
+static void shift_heading_levels(int delta) {
+    HWND view; LRESULT anchor, caret, length; size_t start, end, replacement_length;
+    char *text, *replacement = NULL; int result;
+    if (shutting_down) return;
+    view = active_view();
+    if (!is_sas() || SendMessageW(view, SCI_GETREADONLY, 0, 0) ||
+        SendMessageW(view, SCI_GETSELECTIONS, 0, 0) != 1 || SendMessageW(view, SCI_SELECTIONISRECTANGLE, 0, 0)) return;
+    anchor = SendMessageW(view, SCI_GETANCHOR, 0, 0); caret = SendMessageW(view, SCI_GETCURRENTPOS, 0, 0);
+    length = SendMessageW(view, SCI_GETLENGTH, 0, 0);
+    if (anchor == caret) { SetWindowTextW(status_label,L"Select heading lines to change their levels together."); return; }
+    if (length < 0 || length > MAX_TEXT_BYTES || anchor < 0 || caret < 0 || anchor > length || caret > length) return;
+    start = (size_t)(anchor < caret ? anchor : caret); end = (size_t)(anchor > caret ? anchor : caret);
+    text = (char *)malloc((size_t)length + 1); if (!text) return;
+    SendMessageW(view, SCI_GETTEXT, (WPARAM)length + 1, (LPARAM)text); text[length] = 0;
+    /* Act on every touched line; an endpoint at the next line's start
+       excludes that line. Keep the resulting lines selected for repetition. */
+    while (start && text[start - 1] != '\r' && text[start - 1] != '\n') --start;
+    if (end && text[end - 1] != '\r' && text[end - 1] != '\n')
+        while (end < (size_t)length && text[end] != '\r' && text[end] != '\n') ++end;
+    result = sas_outline_shift_levels(text, (size_t)length, start, end, delta, &replacement, &replacement_length);
+    free(text);
+    if (result != 1) {
+        SetWindowTextW(status_label,result == -2 ? L"Level limit reached (1-6). The selected hierarchy is unchanged." :
+            L"Select SAS hash heading comments, such as /* ## Title */."); return;
+    }
+    SendMessageW(view, WM_SETREDRAW, FALSE, 0);
+    SendMessageW(view, SCI_BEGINUNDOACTION, 0, 0);
+    SendMessageW(view, SCI_SETSEL, start, end);
+    SendMessageW(view, SCI_REPLACESEL, 0, (LPARAM)replacement);
+    SendMessageW(view, SCI_SETSEL, anchor > caret ? start + replacement_length : start,
+        anchor > caret ? start : start + replacement_length);
+    SendMessageW(view, SCI_ENDUNDOACTION, 0, 0);
+    SendMessageW(view, WM_SETREDRAW, TRUE, 0); InvalidateRect(view,NULL,FALSE);
+    free(replacement); dirty = 1; refresh_outline(1); SetFocus(view);
+}
+static void __cdecl increase_heading_levels(void) { shift_heading_levels(1); }
+static void __cdecl decrease_heading_levels(void) { shift_heading_levels(-1); }
+static void __cdecl select_section_code(void) {
+    HWND view; LRESULT caret,length; char *text; size_t start,end;
+    if(shutting_down) return;
+    view=active_view();
+    if(!is_sas() || SendMessageW(view,SCI_GETSELECTIONS,0,0)!=1 ||
+        SendMessageW(view,SCI_SELECTIONISRECTANGLE,0,0)) return;
+    caret=SendMessageW(view,SCI_GETCURRENTPOS,0,0); length=SendMessageW(view,SCI_GETLENGTH,0,0);
+    if(caret<0 || length<0 || length>MAX_TEXT_BYTES || caret>length) return;
+    text=(char *)malloc((size_t)length+1); if(!text) return;
+    SendMessageW(view,SCI_GETTEXT,(WPARAM)length+1,(LPARAM)text); text[length]=0;
+    if(sas_outline_select_section(text,(size_t)length,&parse_options,(size_t)caret,&start,&end)) {
+        SendMessageW(view,SCI_ENSUREVISIBLE,SendMessageW(view,SCI_LINEFROMPOSITION,end,0),0);
+        SendMessageW(view,SCI_SETSEL,start,end); SetFocus(view);
+        SendMessageW(view,SCI_SCROLLCARET,0,0);
+    }
+    free(text);
+}
+
+BOOL WINAPI DllMain(HINSTANCE dll, DWORD reason, LPVOID reserved) {
+    (void)reserved;
+    if (reason == DLL_PROCESS_ATTACH) { instance = dll; DisableThreadLibraryCalls(dll); }
+    return TRUE;
+}
+__declspec(dllexport) BOOL __cdecl isUnicode(void) { return TRUE; }
+__declspec(dllexport) const wchar_t *__cdecl getName(void) { return L"SAS Outline"; }
+__declspec(dllexport) void __cdecl setInfo(NppData data) { npp = data; }
+__declspec(dllexport) FuncItem *__cdecl getFuncsArray(int *count) {
+    if (!commands[0].function) {
+        lstrcpyW(commands[0].name, L"Show SAS Outline"); commands[0].function = show_outline;
+        lstrcpyW(commands[1].name, L"Expand all sections"); commands[1].function = expand_all;
+        lstrcpyW(commands[2].name, L"Collapse all sections"); commands[2].function = collapse_all;
+        lstrcpyW(commands[3].name, L"Dock to editor"); commands[3].function = restore_dock;
+        lstrcpyW(commands[4].name, L"Hide SAS Outline"); commands[4].function = hide_outline;
+        lstrcpyW(commands[5].name, L"Toggle SAS comment (selection / line)");
+        commands[5].function = toggle_sas_comment; commands[5].shortcut = &comment_shortcut;
+        lstrcpyW(commands[6].name, L"SASOutline Settings"); commands[6].function = sa_assist_settings;
+        lstrcpyW(commands[7].name, L"Complete SAS code / macro"); commands[7].function = sa_assist_complete; commands[7].shortcut = &complete_shortcut;
+        lstrcpyW(commands[8].name, L"Go to SAS definition"); commands[8].function = sa_assist_definition; commands[8].shortcut = &definition_shortcut;
+        lstrcpyW(commands[9].name, L"Find SAS references"); commands[9].function = sa_assist_references; commands[9].shortcut = &references_shortcut;
+        lstrcpyW(commands[10].name, L"Show SAS structures"); commands[10].function = sa_assist_structure;
+        lstrcpyW(commands[11].name, L"Show SAS diagnostics"); commands[11].function = sa_assist_diagnostics;
+        lstrcpyW(commands[12].name, L"Format SAS selection (indentation)"); commands[12].function = sa_assist_format_selection;
+        lstrcpyW(commands[13].name, L"Format SAS block (indentation)"); commands[13].function = sa_assist_format_block;
+        lstrcpyW(commands[14].name, L"Format SAS document (indentation)"); commands[14].function = sa_assist_format_document;
+        lstrcpyW(commands[15].name, L"Rescan SAS macro library"); commands[15].function = sa_assist_rescan;
+        lstrcpyW(commands[16].name, L"SASOutline Shortcuts"); commands[16].function = sa_shortcuts_show;
+        lstrcpyW(commands[17].name, L"Increase selected heading levels (#)"); commands[17].function = increase_heading_levels; commands[17].shortcut = &deeper_shortcut;
+        lstrcpyW(commands[18].name, L"Decrease selected heading levels (#)"); commands[18].function = decrease_heading_levels; commands[18].shortcut = &shallower_shortcut;
+        lstrcpyW(commands[19].name,L"Select section to next same/higher heading"); commands[19].function=select_section_code; commands[19].shortcut=&select_section_shortcut;
+        lstrcpyW(commands[20].name,L"Reveal current section in outline"); commands[20].function=reveal_current_section; commands[20].shortcut=&reveal_shortcut;
+    }
+    *count = COMMAND_COUNT; return commands;
+}
+__declspec(dllexport) LRESULT __cdecl messageProc(UINT msg, WPARAM wp, LPARAM lp) {
+    (void)msg; (void)wp; (void)lp; return TRUE;
+}
+__declspec(dllexport) void __cdecl beNotified(NotificationPrefix *event) {
+    if (!event || shutting_down) return;
+    if(event->header.code==1005) clear_expand_exclusions((LRESULT)event->header.idFrom); /* NPPN_FILECLOSED */
+    sa_assist_notify(event);
+    sa_shortcuts_notify(event);
+    if (event->header.code == NPPN_READY) { sa_shortcuts_init(npp, instance, commands, COMMAND_COUNT); add_view_menu(); show_outline();
+        if(!reveal_hook) reveal_hook=SetWindowsHookExW(WH_GETMESSAGE,reveal_key_hook,NULL,GetWindowThreadProcessId(npp.npp,NULL)); return; }
+    if (event->header.code == NPPN_NATIVELANGCHANGED) { add_view_menu(); return; }
+    if (event->header.code == SCN_UPDATEUI || event->header.code == SCN_FOCUSIN) {
+        if (panel && event->header.hwndFrom == active_view()) update_current_item();
+        return;
+    }
+    if (event->header.code == NPPN_SHUTDOWN) {
+        shutting_down = 1;
+        clear_expand_exclusions(0);
+        if(reveal_hook) { UnhookWindowsHookEx(reveal_hook); reveal_hook=NULL; }
+        sa_assist_shutdown();
+        sa_shortcuts_shutdown();
+        remove_view_menu();
+        if (panel) {
+            SendMessageW(npp.npp, NPPM_MODELESSDIALOG, 1, (LPARAM)panel);
+            KillTimer(panel, REFRESH_TIMER);
+            clear_outline();
+            DestroyWindow(panel);
+        }
+        return;
+    }
+    if (event->header.code == NPPN_BUFFERACTIVATED || event->header.code == NPPN_LANGCHANGED || event->header.code == NPPN_FILESAVED ||
+        (event->header.code == SCN_MODIFIED &&
+         (event->modification_type & (SC_MOD_INSERTTEXT | SC_MOD_DELETETEXT)))) {
+        dirty = 1;
+        if (event->header.code == NPPN_BUFFERACTIVATED || event->header.code == NPPN_LANGCHANGED) {
+            tab_pending = 1; tab_activated = GetTickCount();
+        }
+        outline_edit_pending = event->header.code == SCN_MODIFIED;
+        if (outline_edit_pending) outline_last_edit = GetTickCount();
+        if (event->header.code == NPPN_BUFFERACTIVATED || event->header.code == NPPN_LANGCHANGED) highlight_item(NULL);
+        if (panel && IsWindowVisible(panel)) SetTimer(panel, REFRESH_TIMER,
+            event->header.code == SCN_MODIFIED ? OUTLINE_IDLE_MS : tab_pending ? TAB_IDLE_MS : 30, NULL);
+    }
+}

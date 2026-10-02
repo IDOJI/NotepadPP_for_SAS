@@ -1,0 +1,12 @@
+LIBRARY COMCTL32.DLL
+EXPORTS
+InitCommonControlsEx
+SetWindowSubclass
+RemoveWindowSubclass
+DefSubclassProc
+ImageList_Create
+ImageList_AddMasked
+ImageList_Destroy
+ImageList_GetIconSize
+ImageList_Draw
+ImageList_SetBkColor
