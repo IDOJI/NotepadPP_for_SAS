@@ -1,0 +1,91 @@
+param(
+    [Parameter(Mandatory=$true)][string]$UpstreamZip,
+    [Parameter(Mandatory=$true)][string]$SourceZip,
+    [string]$SourceRepository = $PSScriptRoot
+)
+$ErrorActionPreference='Stop'
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$taskRoot=$PSScriptRoot
+$launcher=Join-Path $taskRoot 'portable\PortableLauncher.cs'
+$plugin=Join-Path $taskRoot 'dist\SASOutline.dll'
+if(!(Test-Path -LiteralPath $plugin)){throw 'Build dist\SASOutline.dll before building the launcher.'}
+if(!(Test-Path -LiteralPath $launcher)){throw 'portable\PortableLauncher.cs is missing.'}
+$runRoot=Join-Path $taskRoot ('portable-build\single-' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
+$officialRoot=Join-Path $runRoot 'official'
+$stageRoot=Join-Path $runRoot 'NotepadSASPortable'
+$releaseRoot=Join-Path $taskRoot 'release'
+New-Item -ItemType Directory -Path $stageRoot,$releaseRoot -Force|Out-Null
+Expand-Archive -LiteralPath $UpstreamZip -DestinationPath $officialRoot
+Get-ChildItem -LiteralPath $officialRoot -File|ForEach-Object{Copy-Item -LiteralPath $_.FullName -Destination $stageRoot}
+foreach($folder in @('autoCompletion','functionList','localization','themes','userDefineLangs')){
+    Copy-Item -LiteralPath (Join-Path $officialRoot $folder) -Destination $stageRoot -Recurse
+}
+$pluginRoot=Join-Path $stageRoot 'plugins\SASOutline'
+$configRoot=Join-Path $stageRoot 'plugins\config'
+$sourceRoot=Join-Path $stageRoot 'sources\SAS_Notepad_Outline'
+New-Item -ItemType Directory -Path $pluginRoot,$configRoot,$sourceRoot -Force|Out-Null
+Copy-Item -LiteralPath $plugin -Destination $pluginRoot
+$ini="[Outline]`r`nFontSize=14`r`nSectionMinEquals=4`r`nSubsectionMinStars=4`r`nExpandLimitLevel=0`r`n"
+[IO.File]::WriteAllText((Join-Path $configRoot 'SASOutline.ini'),$ini,[Text.UTF8Encoding]::new($false))
+$config=@'
+<?xml version="1.0" encoding="UTF-8"?>
+<NotepadPlus>
+  <History nbMaxFile="10" inSubMenu="no" customLength="-1" />
+  <GUIConfigs>
+    <GUIConfig name="RememberLastSession">yes</GUIConfig>
+    <GUIConfig name="NewDocDefaultSettings" format="0" encoding="4" lang="93" codepage="-1" openAnsiAsUTF8="yes" />
+    <GUIConfig name="DockingManager" leftWidth="200" rightWidth="420" topHeight="200" bottomHeight="200">
+      <PluginDlg pluginName="SASOutline.dll" id="0" curr="1" prev="1" isVisible="yes" />
+    </GUIConfig>
+  </GUIConfigs>
+</NotepadPlus>
+'@
+Set-Content -LiteralPath (Join-Path $stageRoot 'config.xml') -Value $config -Encoding UTF8
+$guide=@'
+Notepad++ SAS Outline Portable 2.40 (x64)
+
+Share this single EXE: NotepadSASPortable-2.40-x64.exe.
+It creates no application folder beside the EXE. First launch unpacks into:
+%LOCALAPPDATA%\SAS_Notepad_Outline\NotepadSASPortable-8.9.8-2.40-data
+That local folder holds the program and this Windows account's settings.
+Copy the EXE to another computer to create a separate local copy there.
+The launcher never deletes files. Drop a .sas file on the EXE to open it.
+The unpacked sources folder includes plugin source and matching Notepad++ source.
+'@
+Set-Content -LiteralPath (Join-Path $stageRoot 'README-Portable.txt') -Value $guide -Encoding UTF8
+$sourceNote=@'
+SAS Outline 2.40 and PortableLauncher.cs are distributed under GNU GPL version 3.
+This folder includes the plugin source, build scripts, and synthetic tests.
+notepad-plus-plus-8.9.8-source.zip is the matching source for the unmodified official Notepad++ binary.
+TinyCC and winapi-full retain the notices inside their included archives.
+'@
+Set-Content -LiteralPath (Join-Path $sourceRoot 'BUILD-AND-NOTICES.txt') -Value $sourceNote -Encoding UTF8
+$repoFiles=@(& git -C $SourceRepository ls-files)
+if($LASTEXITCODE -ne 0 -or !$repoFiles.Count){throw 'Could not read the selected public source repository.'}
+foreach($relative in $repoFiles){
+    if($relative -match '(^|/)\.git(/|$)|\.exe$|\.dll$|\.log$|installation\.json$|(^|/)release/|(^|/)backups/'){continue}
+    $from=Join-Path $SourceRepository ($relative -replace '/', '\')
+    if(!(Test-Path -LiteralPath $from -PathType Leaf)){continue}
+    $to=Join-Path $sourceRoot ($relative -replace '/', '\')
+    New-Item -ItemType Directory -Path (Split-Path -Parent $to) -Force|Out-Null
+    Copy-Item -LiteralPath $from -Destination $to
+}
+New-Item -ItemType Directory -Path (Join-Path $sourceRoot 'portable') -Force|Out-Null
+Copy-Item -LiteralPath $launcher -Destination (Join-Path $sourceRoot 'portable\PortableLauncher.cs')
+$archive=[IO.Compression.ZipFile]::OpenRead($SourceZip)
+try{
+    $license=$archive.GetEntry('notepad-plus-plus-8.9.8/LICENSE')
+    if(!$license){throw 'Expected upstream GPL license was not found.'}
+    [IO.Compression.ZipFileExtensions]::ExtractToFile($license,(Join-Path $sourceRoot 'NOTEPADPP-GPL-LICENSE.txt'),$true)
+}finally{$archive.Dispose()}
+Copy-Item -LiteralPath $SourceZip -Destination (Join-Path $stageRoot 'sources\notepad-plus-plus-8.9.8-source.zip')
+$payload=Join-Path $runRoot 'payload.zip'
+[IO.Compression.ZipFile]::CreateFromDirectory($stageRoot,$payload,[IO.Compression.CompressionLevel]::Optimal,$false)
+$framework=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
+$exe=Join-Path $releaseRoot 'NotepadSASPortable-2.40-x64.exe'
+if(Test-Path -LiteralPath $exe){throw 'Versioned EXE already exists; choose a new output name instead of overwriting it.'}
+& (Join-Path $framework 'csc.exe') /nologo /target:winexe /platform:x64 /optimize+ "/out:$exe" "/resource:$payload,payload.zip" /reference:System.Windows.Forms.dll /reference:System.IO.Compression.dll $launcher
+if($LASTEXITCODE -ne 0){throw 'Portable launcher compilation failed.'}
+$manifest=[ordered]@{file=(Split-Path -Leaf $exe);bytes=(Get-Item -LiteralPath $exe).Length;sha256=(Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash}
+$manifest|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $runRoot 'build-result.json') -Encoding UTF8
+$manifest|ConvertTo-Json
