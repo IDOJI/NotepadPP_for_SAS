@@ -54,7 +54,13 @@
 /* # 5. 편집 설정과 단축키 */
 /* Settings에서 매크로 폴더를 한 줄에 하나씩(최대 8개) 지정하고 Apply and rescan을 누릅니다. */
 /* 라이브러리 갱신 중에도 이미 읽은 매크로는 사용할 수 있고, Macro library 보기에서 찾을 수 있습니다. */
-/* 자동완성, 괄호/따옴표 닫기, DO/MACRO 블록, 들여쓰기, 구조 경고, 코드 접기 등을 설정합니다. */
+/* Watch macro folders automatically를 켜면 매크로 폴더 변경을 감시합니다. */
+/* 자동완성에는 SAS 키워드/PROC/함수, 현재 문서 기호, 매크로 라이브러리가 포함됩니다. */
+/* 괄호·따옴표 닫기, DO/%DO/%MACRO 블록 완성, 자동 들여쓰기, 매크로 매개변수 골격도 설정할 수 있습니다. */
+/* 스니펫 매개변수 이동은 Tab / Shift+Tab입니다. 완성 중 Esc를 누르면 매개변수 이동을 끝냅니다. */
+/* Smart semicolon은 Off, Safe, Aggressive 중 선택합니다. Aggressive는 LET/PUT/SET/MERGE 등도 처리합니다. */
+/* Format SAS selection / block / document 명령으로 선택 영역, 현재 블록, 문서 전체의 들여쓰기를 정리합니다. */
+/* Parser folding 옵션은 SAS 기본 접기 레벨을 대체하므로 필요할 때만 켭니다. */
 /* 구조 경고는 정적 참고 정보이며 SAS 프로그램이나 매크로를 실행하지 않습니다. */
 /* Shortcuts 버튼에서 현재 키를 확인합니다. Current shortcut 또는 Not assigned 셀을 더블 클릭하고 */
 /* 키 조합을 누른 뒤 놓으면 등록됩니다. 기존 Notepad++ 단축키와 겹치면 등록되지 않을 수 있습니다. */
