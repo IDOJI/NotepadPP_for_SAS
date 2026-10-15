@@ -4,6 +4,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <commctrl.h>
+#include <commdlg.h>
 #include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
@@ -108,7 +109,7 @@ static COLORREF hierarchy_text_color(int level, COLORREF background) {
     if (level < 1 || level > 6) level = 1;
     return luminance < 128000 ? dark[level - 1] : light[level - 1];
 }
-#define COMMAND_COUNT 21
+#define COMMAND_COUNT 22
 static FuncItem commands[COMMAND_COUNT];
 static ShortcutKey deeper_shortcut = {1, 0, 1, VK_OEM_PLUS};
 static ShortcutKey shallower_shortcut = {1, 0, 1, VK_OEM_MINUS};
@@ -128,6 +129,59 @@ static void layout_panel(HWND hwnd);
 static void __cdecl expand_all(void);
 static void expand_current_section(void);
 static void __cdecl collapse_all(void);
+static int ensure_sas_extension(wchar_t *path, size_t capacity) {
+    wchar_t *base=path, *slash=wcsrchr(path,L'\\'), *forward=wcsrchr(path,L'/'), *dot;
+    size_t length;
+    if(forward && (!slash || forward>slash)) slash=forward;
+    if(slash) base=slash+1;
+    dot=wcsrchr(base,L'.');
+    if(!dot || dot==base) {
+        length=wcslen(path);
+        if(length+4>=capacity) return 0;
+        wcscat(path,L".sas");
+    } else if(_wcsicmp(dot,L".sas")) {
+        wcscpy(dot,L".sas");
+    }
+    return 1;
+}
+static void __cdecl new_sas_file(void) {
+    wchar_t path[MAX_PATH+16]=L"Untitled.sas";
+    static const wchar_t filters[]=L"SAS files (*.sas)\0*.sas\0All files (*.*)\0*.*\0\0";
+    OPENFILENAMEW dialog;
+    HANDLE file;
+    if(!npp.npp) return;
+    memset(&dialog,0,sizeof(dialog));
+    dialog.lStructSize=sizeof(dialog);
+    dialog.hwndOwner=npp.npp;
+    dialog.lpstrFilter=filters;
+    dialog.lpstrFile=path;
+    dialog.nMaxFile=(DWORD)(sizeof(path)/sizeof(path[0]));
+    dialog.lpstrDefExt=L"sas";
+    dialog.lpstrTitle=L"Create new SAS file";
+    dialog.Flags=OFN_EXPLORER|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR|OFN_HIDEREADONLY;
+    if(!GetSaveFileNameW(&dialog)) return;
+    if(!ensure_sas_extension(path,sizeof(path)/sizeof(path[0]))) {
+        MessageBoxW(npp.npp,L"The selected file name is too long.",L"SAS Outline",MB_OK|MB_ICONWARNING);
+        return;
+    }
+    file=CreateFileW(path,GENERIC_WRITE,0,NULL,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,NULL);
+    if(file==INVALID_HANDLE_VALUE) {
+        DWORD error=GetLastError();
+        MessageBoxW(npp.npp,
+            error==ERROR_FILE_EXISTS || error==ERROR_ALREADY_EXISTS ?
+                L"That file already exists. Choose a new name; existing files are never overwritten." :
+                L"Could not create the file. Check the folder and choose another name.",
+            L"SAS Outline",MB_OK|MB_ICONWARNING);
+        return;
+    }
+    CloseHandle(file);
+    if(!SendMessageW(npp.npp,NPPM_DOOPEN,0,(LPARAM)path)) {
+        MessageBoxW(npp.npp,L"The SAS file was created, but Notepad++ could not open it.",L"SAS Outline",MB_OK|MB_ICONWARNING);
+        return;
+    }
+    SendMessageW(npp.npp,NPPM_SETBUFFERLANGTYPE,
+        (WPARAM)SendMessageW(npp.npp,NPPM_GETCURRENTBUFFERID,0,0),SAS_LANGUAGE_ID);
+}
 static void search_sections(int next);
 static void __cdecl reveal_current_section(void);
 static HWND active_view(void);
@@ -1614,6 +1668,7 @@ __declspec(dllexport) FuncItem *__cdecl getFuncsArray(int *count) {
         lstrcpyW(commands[18].name, L"Decrease selected heading levels (#)"); commands[18].function = decrease_heading_levels; commands[18].shortcut = &shallower_shortcut;
         lstrcpyW(commands[19].name,L"Select section to next same/higher heading"); commands[19].function=select_section_code; commands[19].shortcut=&select_section_shortcut;
         lstrcpyW(commands[20].name,L"Reveal current section in outline"); commands[20].function=reveal_current_section; commands[20].shortcut=&reveal_shortcut;
+        lstrcpyW(commands[21].name,L"New SAS file..."); commands[21].function=new_sas_file;
     }
     *count = COMMAND_COUNT; return commands;
 }

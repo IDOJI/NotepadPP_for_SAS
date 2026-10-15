@@ -6,4 +6,6 @@ Use the panel controls to search headings, change outline font size and recognit
 
 The plugin also offers optional editing aids. Open **Settings** in the panel for macro completion, snippets, comment toggling, indentation, structural completion, and related controls. The **Shortcuts** button shows current assignments and accepts new key combinations by double-clicking a shortcut cell.
 
+To create a named SAS source file, choose **Plugins > SAS Outline > New SAS file...**, select a folder and name, and the plugin creates and opens it with a `.sas` extension. It refuses to overwrite an existing file.
+
 See [README.md](README.md) for building and installing the plugin.

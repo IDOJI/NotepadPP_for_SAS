@@ -8,6 +8,7 @@ SAS Outline is a 64-bit Notepad++ plugin for navigating and editing SAS source. 
 - Click-to-jump, search, current-section marker, fold controls, level-limited expand-all, per-section expand exclusion, drag reorder, rename/delete, and copy section code including descendants.
 - Pop-color highlights keyed by `@` count; the markers remain in source and are hidden in outline titles.
 - SAS editing assistance for comment toggling, macro library lookup/completion, snippets, indentation, structural pairs, diagnostics, and shortcut configuration.
+- Choose **Plugins > SAS Outline > New SAS file...** to create and open a new `.sas` file; an existing file is never overwritten.
 - The single-file launcher uses a SAS code-editor icon. Its first launch opens a Welcome SAS tab with a runnable `SASHELP.CLASS` example and a tutorial covering outline syntax, navigation, folding, code-block reordering/copying, settings, macro tools, shortcuts, hyphen separators, and `@` colors.
 - This repository contains plugin source, tests, docs, and build tools. It does not contain the bundled Notepad++ application or a prebuilt portable executable.
 
@@ -40,7 +41,7 @@ For a non-default Notepad++ location, pass `-NotepadDirectory 'C:\Path\To\Notepa
 
 ## Single-file portable build
 
-Download the official Notepad++ 8.9.8 x64 portable ZIP and matching source ZIP, build `dist/SASOutline.dll`, then run `build-portable-single.ps1` with `-UpstreamZip` and `-SourceZip`. The resulting `release/NotepadSASPortable-2.46-x64.exe` is the only file to share. It stores the unpacked app and settings under `%LOCALAPPDATA%\SAS_Notepad_Outline`, away from the EXE directory. On first launch it opens `Welcome.sas`; later launches retain normal Notepad++ session behavior. The EXE includes the plugin source, synthetic tests, and matching Notepad++ source archive.
+Download the official Notepad++ 8.9.8 x64 portable ZIP and matching source ZIP, build `dist/SASOutline.dll`, then run `build-portable-single.ps1` with `-UpstreamZip` and `-SourceZip`. The resulting `release/NotepadSASPortable-2.48-x64.exe` is the only file to share. It stores the unpacked app and settings under `%LOCALAPPDATA%\SAS_Notepad_Outline`, away from the EXE directory. On first launch it opens `Welcome.sas`; later launches retain normal Notepad++ session behavior. The EXE includes the plugin source, synthetic tests, and matching Notepad++ source archive.
 ## Documentation
 
 See [USAGE.md](USAGE.md) for feature usage.

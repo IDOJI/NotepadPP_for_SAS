@@ -63,7 +63,7 @@ static int undo_depth, undo_groups, replacement_calls, edit_group_errors;
 static char copied_code[8192];
 static int copy_range_calls;
 static char edit_text[8192], undo_text[8192];
-static ShortcutKey mapped_shortcuts[21];
+static ShortcutKey mapped_shortcuts[22];
 static HWND shortcuts_window;
 static int mapper_calls, shortcut_queries;
 static BOOL CALLBACK capture_shortcuts(HWND w, LPARAM unused) {
@@ -115,7 +115,7 @@ static LRESULT CALLBACK mock_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         switch (msg) {
         case NPPM_GETMENUHANDLE: return wp == 1 ? (LRESULT)main_menu : 0;
         case WM_COMMAND:
-            if (commands && LOWORD(wp) >= 50000 && LOWORD(wp) < 50021) {
+            if (commands && LOWORD(wp) >= 50000 && LOWORD(wp) < 50022) {
                 commands[LOWORD(wp) - 50000].function(); return 0;
             }
             break;
@@ -124,7 +124,7 @@ static LRESULT CALLBACK mock_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         case NPPM_GETCURRENTBUFFERID: return buffer_id;
         case NPPM_GETSHORTCUTBYCMDID:
             ++shortcut_queries;
-            if (wp >= 50000 && wp < 50021 && lp) { *(ShortcutKey *)lp = mapped_shortcuts[wp - 50000]; return mapped_shortcuts[wp - 50000].key != 0; }
+            if (wp >= 50000 && wp < 50022 && lp) { *(ShortcutKey *)lp = mapped_shortcuts[wp - 50000]; return mapped_shortcuts[wp - 50000].key != 0; }
             return FALSE;
         case NPPM_MENUCOMMAND:
             if (lp == IDM_SETTING_SHORTCUT_MAPPER) {
@@ -573,10 +573,12 @@ int main(int argc, char **argv)
     data.npp = host; data.main_view = views[0]; data.second_view = views[1];
     set_info(data);
     commands = get_functions(&command_count);
-    check(commands && command_count == 21 && commands[0].function && commands[1].function &&
+    check(commands && command_count == 22 && commands[0].function && commands[1].function &&
         commands[2].function && commands[3].function && commands[4].function && commands[5].function,
-        "six commands include explicit selection comment toggle");
-    if (!commands || command_count != 21) return 2;
+        "plugin commands include explicit selection comment toggle");
+    if (!commands || command_count != 22) return 2;
+    check(commands[21].function && !wcscmp(commands[21].name,L"New SAS file..."),
+        "New SAS file command is registered without replacing standard New");
     check(commands[17].shortcut && commands[17].shortcut->ctrl && commands[17].shortcut->shift &&
         !commands[17].shortcut->alt && commands[17].shortcut->key==VK_OEM_PLUS &&
         commands[18].shortcut && commands[18].shortcut->ctrl && commands[18].shortcut->shift &&
@@ -605,7 +607,7 @@ int main(int argc, char **argv)
         SendMessageW(captured_panel, WM_COMMAND, MAKEWPARAM(204, BN_CLICKED), (LPARAM)GetDlgItem(captured_panel, 204));
         EnumThreadWindows(GetCurrentThreadId(), capture_shortcuts, 0);
         check(IsWindow(shortcuts_window) && !IsWindowVisible(shortcuts_window), "shortcut overview is created without surfacing the hidden test host");
-        check(SendMessageW(GetDlgItem(shortcuts_window, 401), LVM_GETITEMCOUNT, 0, 0) == 21 && shortcut_queries >= 21,
+        check(SendMessageW(GetDlgItem(shortcuts_window, 401), LVM_GETITEMCOUNT, 0, 0) == 22 && shortcut_queries >= 21,
             "overview queries the host for all current plugin shortcuts");
         check(shortcut_cell_is(5, L"Ctrl+Shift+C") && shortcut_cell_is(7, L"Ctrl+Alt+Space") && shortcut_cell_is(0, L"Not assigned"),
             "overview shows assigned shortcuts and explicit unassigned commands");
