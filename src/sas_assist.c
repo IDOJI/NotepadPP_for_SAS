@@ -705,7 +705,7 @@ static LRESULT CALLBACK settings_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             if (len) { if (n == SA_LIBRARY_PATHS || len >= SA_PATH) { ok = 0; break; } wcsncpy(next_paths[n], p, len); next_paths[n][len] = 0; if (!sa_local_path(next_paths[n], 1)) { ok = 0; break; } ++n; }
             p = end; while (*p == L'\r' || *p == L'\n') ++p;
         }
-        if (!ok) { SetDlgItemTextW(w, 334, L"Use existing local C: folders only. Junctions, links and other drives are not scanned."); return 0; }
+        if (!ok) { SetDlgItemTextW(w, 334, L"Use existing local C: or D: folders only. Junctions, links and other drives are not scanned."); return 0; }
         for (i = 0; i < OPT_COUNT; ++i) { opt[i] = SendDlgItemMessageW(w, 300 + i, BM_GETCHECK, 0, 0) == BST_CHECKED; _snwprintf(key, 40, L"Option%d", i); _snwprintf(value, 16, L"%d", opt[i]); ok &= WritePrivateProfileStringW(L"Assist", key, value, ini); }
         semi_mode = (int)SendDlgItemMessageW(w, 330, CB_GETCURSEL, 0, 0); _snwprintf(value, 16, L"%d", semi_mode); ok &= WritePrivateProfileStringW(L"Assist", L"Semicolon", value, ini);
         memcpy(library_paths, next_paths, sizeof(library_paths)); path_count = n;

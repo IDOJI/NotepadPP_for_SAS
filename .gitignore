@@ -13,3 +13,11 @@
 *.suo
 .DS_Store
 Thumbs.db
+
+# Local preservation and migration validation outputs
+/_local/
+
+/build-tools/tcc/
+/build-tools/winapi-full/
+/portable/*.exe
+/tests/settings-fixture/

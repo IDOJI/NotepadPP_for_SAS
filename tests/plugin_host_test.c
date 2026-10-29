@@ -447,7 +447,7 @@ static int create_settings_fixture(void)
     wchar_t *separator;
     DWORD length = GetModuleFileNameW(NULL, executable_path, MAX_PATH);
     if (!length || length >= MAX_PATH || lstrlenW(executable_path) > MAX_PATH - 80 ||
-        (executable_path[0] != L'C' && executable_path[0] != L'c') ||
+        (executable_path[0] != L'C' && executable_path[0] != L'c' && executable_path[0] != L'D' && executable_path[0] != L'd') ||
         executable_path[1] != L':' || executable_path[2] != L'\\') return 0;
     separator = wcsrchr(executable_path, L'\\');
     if (!separator) return 0;
@@ -517,7 +517,7 @@ int main(int argc, char **argv)
 
     setvbuf(stdout, NULL, _IONBF, 0);
     settings_ready = create_settings_fixture();
-    check(settings_ready, "create isolated C-drive settings fixture without deleting files");
+    check(settings_ready, "create isolated C/D-drive settings fixture without deleting files");
     if (!settings_ready) return 2;
 
     memset(&window_class, 0, sizeof(window_class));

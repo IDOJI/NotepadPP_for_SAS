@@ -109,7 +109,7 @@ static void set_gate(SaLibrary *l, HANDLE started, HANDLE proceed) {
 int main(void) {
     WNDCLASSW c; NppData data; HINSTANCE module = GetModuleHandleW(NULL); wchar_t dir[SA_PATH], ini[SA_PATH], file[SA_PATH]; SaLibrary lib; wchar_t paths[SA_LIBRARY_PATHS][SA_PATH] = {{0}}; int i, baseline;
     GetCurrentDirectoryW(SA_PATH - 80, dir); { wchar_t suffix[80]; _snwprintf(suffix, 80, L"\\tests\\assist-fixture-%lu-%lu", GetCurrentProcessId(), GetTickCount()); wcscat(dir, suffix); }
-    check(CreateDirectoryW(dir, NULL), "isolated C-drive fixture directory"); _snwprintf(ini, SA_PATH, L"%s\\settings.ini", dir);
+    check(CreateDirectoryW(dir, NULL), "isolated C/D-drive fixture directory"); _snwprintf(ini, SA_PATH, L"%s\\settings.ini", dir);
     WritePrivateProfileStringW(L"MacroLibrary", L"Path0", dir, ini);
     WritePrivateProfileStringW(L"Assist", L"Option10", L"1", ini);
     memset(&c, 0, sizeof(c)); c.lpfnWndProc = proc; c.hInstance = module; c.lpszClassName = L"AssistHiddenHost"; RegisterClassW(&c);
@@ -391,7 +391,7 @@ int main(void) {
     }
     ready = 0; sa_assist_shutdown();
     check((WNDPROC)GetWindowLongPtrW(view, GWLP_WNDPROC) == proc, "shutdown restores editor subclass");
-    check(sa_local_path(dir, 1) && sa_local_path(file, 0), "ordinary C-drive paths accepted");
+    check(sa_local_path(dir, 1) && sa_local_path(file, 0), "ordinary C/D-drive paths accepted");
     /* Reject before any filesystem lookup; never visit a forbidden drive. */
     { wchar_t forbidden[10] = {L'X', L':', L'\\', L'x', 0}; check(!sa_local_path(forbidden, 1), "non-C path rejected before lookup"); }
     sa_library_init(&lib); wcscpy(paths[0], dir); sa_library_start(&lib, paths, 1, 1);

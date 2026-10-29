@@ -6,9 +6,11 @@
 #include <wchar.h>
 #include <stdio.h>
 int sa_local_path(const wchar_t *path, int directory) {
-    wchar_t full[SA_PATH], part[SA_PATH], device[1024]; DWORD n, attributes; size_t i;
-    if (!path || !((path[0] == L'C' || path[0] == L'c') && path[1] == L':' && path[2] == L'\\')) return 0;
-    if (GetDriveTypeW(L"C:\\") != DRIVE_FIXED || !QueryDosDeviceW(L"C:", device, 1024) ||
+    wchar_t full[SA_PATH], part[SA_PATH], device[1024], drive_root[4], drive_name[3]; DWORD n, attributes; size_t i;
+    if (!path || !((path[0] == L'C' || path[0] == L'c' || path[0] == L'D' || path[0] == L'd') && path[1] == L':' && path[2] == L'\\')) return 0;
+    drive_root[0] = drive_name[0] = path[0]; drive_root[1] = drive_name[1] = L':';
+    drive_root[2] = L'\\'; drive_root[3] = drive_name[2] = 0;
+    if (GetDriveTypeW(drive_root) != DRIVE_FIXED || !QueryDosDeviceW(drive_name, device, 1024) ||
         wcsncmp(device, L"\\Device\\HarddiskVolume", 22)) return 0;
     n = GetFullPathNameW(path, SA_PATH, full, NULL); if (!n || n >= SA_PATH) return 0;
     if (wcschr(full + 2, L':')) return 0;

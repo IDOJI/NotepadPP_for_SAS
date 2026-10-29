@@ -50,4 +50,10 @@ See [USAGE.md](USAGE.md) for feature usage.
 
 Build archives are TinyCC 0.9.27 and winapi-full 0.9.27. Their license and notice files are inside the respective archives. Notepad++ and Scintilla are not bundled here; the plugin uses their public plugin and editor message interfaces. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
+## Private repository and local development
 
+Private origin: https://github.com/IDOJI/NotepadPP_for_SAS.git
+
+Develop in D:\github\NotepadPP_for_SAS. The previous working copy, local builds, installation records and backups are preserved under the ignored _local/SAS_Notepad_Outline folder. The installed Notepad++ application remains separate from this source repository.
+
+Macro library scanning accepts existing ordinary folders on C: and D:. Other drives, network paths and reparse points remain excluded.
