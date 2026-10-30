@@ -206,8 +206,14 @@ int main(void) {
         check(button_rect.top >= combo_rect.bottom && list_rect.top > button_rect.bottom,
             "stacked navigation and results do not overlap");
         GetWindowRect(GetDlgItem(panel, 204), &shortcuts_rect);
+        check(shortcuts_rect.top >= combo_rect.bottom && list_rect.top > shortcuts_rect.bottom &&
+            (shortcuts_rect.top >= button_rect.bottom || shortcuts_rect.left >= button_rect.right),
+            "Shortcuts does not overlap Settings or the outline on narrow panels");
+        sa_assist_layout(70, 600, 100, 6);
+        GetWindowRect(GetDlgItem(panel, 202), &button_rect); GetWindowRect(GetDlgItem(panel, 204), &shortcuts_rect);
+        GetWindowRect(GetDlgItem(panel, 203), &list_rect);
         check(shortcuts_rect.top >= button_rect.bottom && list_rect.top > shortcuts_rect.bottom,
-            "Shortcuts gets its own row on narrow panels without covering the outline");
+            "Shortcuts gets its own row when both buttons cannot fit side by side");
     }
     buffer_text(""); baseline = groups; type("("); check(!strcmp(text, "()") && caret == 1 && groups == baseline + 1 && !depth, "pair insertion and cursor are one undo group");
     type("x)"); check(!strcmp(text, "(x)") && caret == 3, "existing closing parenthesis skipped");
