@@ -47,11 +47,12 @@ $config=@'
 '@
 Set-Content -LiteralPath (Join-Path $stageRoot 'config.xml') -Value $config -Encoding UTF8
 $guide=@'
-Notepad++ SAS Outline Portable 2.49 (x64)
+Notepad++ SAS Outline Portable 2.50 (x64)
 
-Share this single EXE: NotepadSASPortable-2.49-x64.exe.
+Share the single EXE NotepadSASPortable.exe for a stable file association.
+For future updates, place the newer versioned EXE in the same folder.
 It creates no application folder beside the EXE. First launch unpacks into:
-%LOCALAPPDATA%\SAS_Notepad_Outline\NotepadSASPortable-8.9.8-2.49-data
+%LOCALAPPDATA%\SAS_Notepad_Outline\NotepadSASPortable-8.9.8-2.50-data
 That local folder holds the program and this Windows account's settings.
 Copy the EXE to another computer to create a separate local copy there.
 The launcher never deletes files. Drop a .sas file on the EXE to open it.
@@ -88,10 +89,15 @@ Copy-Item -LiteralPath $SourceZip -Destination (Join-Path $stageRoot 'sources\no
 $payload=Join-Path $runRoot 'payload.zip'
 [IO.Compression.ZipFile]::CreateFromDirectory($stageRoot,$payload,[IO.Compression.CompressionLevel]::Optimal,$false)
 $framework=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
-$exe=Join-Path $releaseRoot 'NotepadSASPortable-2.49-x64.exe'
+$exe=Join-Path $releaseRoot 'NotepadSASPortable-2.50-x64.exe'
 if(Test-Path -LiteralPath $exe){throw 'Versioned EXE already exists; choose a new output name instead of overwriting it.'}
 & (Join-Path $framework 'csc.exe') /nologo /target:winexe /platform:x64 /optimize+ "/out:$exe" "/win32icon:$icon" "/resource:$payload,payload.zip" /reference:System.Windows.Forms.dll /reference:System.IO.Compression.dll $launcher
 if($LASTEXITCODE -ne 0){throw 'Portable launcher compilation failed.'}
+$stableExe=Join-Path $releaseRoot 'NotepadSASPortable.exe'
+if(!(Test-Path -LiteralPath $stableExe)){
+    & (Join-Path $framework 'csc.exe') /nologo /target:winexe /platform:x64 /optimize+ /define:STABLE_LAUNCHER "/out:$stableExe" "/win32icon:$icon" "/resource:$payload,payload.zip" /reference:System.Windows.Forms.dll /reference:System.IO.Compression.dll $launcher
+    if($LASTEXITCODE -ne 0){throw 'Stable launcher compilation failed.'}
+} else { Write-Host 'Existing stable launcher preserved; it will find newer versioned EXEs in this folder.' }
 $manifest=[ordered]@{file=(Split-Path -Leaf $exe);bytes=(Get-Item -LiteralPath $exe).Length;sha256=(Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash}
 $manifest|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $runRoot 'build-result.json') -Encoding UTF8
 $manifest|ConvertTo-Json

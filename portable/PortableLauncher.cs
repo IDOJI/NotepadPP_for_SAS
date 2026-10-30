@@ -1,4 +1,4 @@
-// SAS Outline portable launcher 2.49, licensed under GNU GPL v3.
+// SAS Outline portable launcher 2.50, licensed under GNU GPL v3.
 // Extracts into a per-user AppData folder. It never deletes files.
 using System;
 using System.Diagnostics;
@@ -12,7 +12,7 @@ using System.Windows.Forms;
 
 internal static class PortableLauncher
 {
-    const string FolderName = "NotepadSASPortable-8.9.8-2.49-data";
+    const string FolderName = "NotepadSASPortable-8.9.8-2.50-data";
     const string MarkerName = ".portable-complete";
 
     static string Hash(Stream stream)
@@ -100,6 +100,30 @@ internal static class PortableLauncher
         return result.ToString();
     }
 
+#if STABLE_LAUNCHER
+    // A stable file association can follow newer, separately distributed builds.
+    static string FindNewerBuild(string directory, Version current)
+    {
+        CheckDirectory(directory);
+        string best = null;
+        Version bestVersion = current;
+        const string prefix = "NotepadSASPortable-";
+        const string suffix = "-x64.exe";
+        foreach (string path in Directory.GetFiles(directory, prefix + "*" + suffix))
+        {
+            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) continue;
+            string name = Path.GetFileName(path);
+            if (!name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ||
+                !name.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) continue;
+            Version version;
+            string text = name.Substring(prefix.Length, name.Length - prefix.Length - suffix.Length);
+            if (!Version.TryParse(text, out version) || version.Build != -1 || version.Revision != -1) continue;
+            if (version.CompareTo(bestVersion) > 0) { bestVersion = version; best = path; }
+        }
+        return best;
+    }
+#endif
+
     [STAThread]
     static int Main(string[] args)
     {
@@ -107,6 +131,26 @@ internal static class PortableLauncher
         {
             bool extractOnly = args.Length == 1 && args[0] == "--extract-only";
             string callerDirectory = Environment.CurrentDirectory;
+#if STABLE_LAUNCHER
+            if (!extractOnly)
+            {
+                string next = FindNewerBuild(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location), new Version(2, 50));
+                if (next != null)
+                {
+                    var forwarded = new StringBuilder();
+                    foreach (string arg in args)
+                    {
+                        string path = Path.GetFullPath(Path.IsPathRooted(arg) ? arg : Path.Combine(callerDirectory, arg));
+                        if (forwarded.Length != 0) forwarded.Append(' ');
+                        forwarded.Append(Quote(path));
+                    }
+                    var newer = new ProcessStartInfo(next, forwarded.ToString());
+                    newer.WorkingDirectory = callerDirectory;
+                    newer.UseShellExecute = false;
+                    using (var process = Process.Start(newer)) { process.WaitForExit(); return process.ExitCode; }
+                }
+            }
+#endif
             string localData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             if (String.IsNullOrEmpty(localData)) throw new IOException("The local application data folder is unavailable.");
             string root = Path.GetFullPath(Path.Combine(localData, "SAS_Notepad_Outline", FolderName));
