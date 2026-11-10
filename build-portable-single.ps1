@@ -1,7 +1,8 @@
 param(
     [Parameter(Mandatory=$true)][string]$UpstreamZip,
     [Parameter(Mandatory=$true)][string]$SourceZip,
-    [string]$SourceRepository = $PSScriptRoot
+    [string]$SourceRepository = $PSScriptRoot,
+    [string]$OutputDirectory = (Join-Path $PSScriptRoot 'release')
 )
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -15,7 +16,7 @@ if(!(Test-Path -LiteralPath $icon)){throw 'portable\SASOutline.ico is missing.'}
 $runRoot=Join-Path $taskRoot ('portable-build\single-' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
 $officialRoot=Join-Path $runRoot 'official'
 $stageRoot=Join-Path $runRoot 'NotepadSASPortable'
-$releaseRoot=Join-Path $taskRoot 'release'
+$releaseRoot=[IO.Path]::GetFullPath($OutputDirectory)
 New-Item -ItemType Directory -Path $stageRoot,$releaseRoot -Force|Out-Null
 Expand-Archive -LiteralPath $UpstreamZip -DestinationPath $officialRoot
 Get-ChildItem -LiteralPath $officialRoot -File|ForEach-Object{Copy-Item -LiteralPath $_.FullName -Destination $stageRoot}
@@ -47,16 +48,17 @@ $config=@'
 '@
 Set-Content -LiteralPath (Join-Path $stageRoot 'config.xml') -Value $config -Encoding UTF8
 $guide=@'
-Notepad++ SAS Outline Portable 2.50 (x64)
+Notepad++ SAS Outline Portable 2.51 (x64)
 
 Share the single EXE NotepadSASPortable.exe for a stable file association.
 For future updates, place the newer versioned EXE in the same folder.
 It creates no application folder beside the EXE. First launch unpacks into:
-%LOCALAPPDATA%\SAS_Notepad_Outline\NotepadSASPortable-8.9.8-2.50-data
+%LOCALAPPDATA%\SAS_Notepad_Outline\NotepadSASPortable-8.9.8-2.51-data
 That local folder holds the program and this Windows account's settings.
 Copy the EXE to another computer to create a separate local copy there.
 The launcher never deletes files. Drop a .sas file on the EXE to open it.
-The first launch opens Welcome.sas with a safe SASHELP.CLASS example.
+The first launch creates Welcome.sas beside the EXE and opens that editable copy.
+An existing Welcome.sas is preserved, including when this EXE is moved to another folder.
 The unpacked sources folder includes plugin source and matching Notepad++ source.
 '@
 Set-Content -LiteralPath (Join-Path $stageRoot 'README-Portable.txt') -Value $guide -Encoding UTF8
@@ -89,15 +91,17 @@ Copy-Item -LiteralPath $SourceZip -Destination (Join-Path $stageRoot 'sources\no
 $payload=Join-Path $runRoot 'payload.zip'
 [IO.Compression.ZipFile]::CreateFromDirectory($stageRoot,$payload,[IO.Compression.CompressionLevel]::Optimal,$false)
 $framework=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
-$exe=Join-Path $releaseRoot 'NotepadSASPortable-2.50-x64.exe'
+$exe=Join-Path $releaseRoot 'NotepadSASPortable-2.51-x64.exe'
 if(Test-Path -LiteralPath $exe){throw 'Versioned EXE already exists; choose a new output name instead of overwriting it.'}
 & (Join-Path $framework 'csc.exe') /nologo /target:winexe /platform:x64 /optimize+ "/out:$exe" "/win32icon:$icon" "/resource:$payload,payload.zip" /reference:System.Windows.Forms.dll /reference:System.IO.Compression.dll $launcher
 if($LASTEXITCODE -ne 0){throw 'Portable launcher compilation failed.'}
 $stableExe=Join-Path $releaseRoot 'NotepadSASPortable.exe'
+$stableCandidate=Join-Path $runRoot 'NotepadSASPortable.exe'
+& (Join-Path $framework 'csc.exe') /nologo /target:winexe /platform:x64 /optimize+ /define:STABLE_LAUNCHER "/out:$stableCandidate" "/win32icon:$icon" "/resource:$payload,payload.zip" /reference:System.Windows.Forms.dll /reference:System.IO.Compression.dll $launcher
+if($LASTEXITCODE -ne 0){throw 'Stable launcher compilation failed.'}
 if(!(Test-Path -LiteralPath $stableExe)){
-    & (Join-Path $framework 'csc.exe') /nologo /target:winexe /platform:x64 /optimize+ /define:STABLE_LAUNCHER "/out:$stableExe" "/win32icon:$icon" "/resource:$payload,payload.zip" /reference:System.Windows.Forms.dll /reference:System.IO.Compression.dll $launcher
-    if($LASTEXITCODE -ne 0){throw 'Stable launcher compilation failed.'}
-} else { Write-Host 'Existing stable launcher preserved; it will find newer versioned EXEs in this folder.' }
-$manifest=[ordered]@{file=(Split-Path -Leaf $exe);bytes=(Get-Item -LiteralPath $exe).Length;sha256=(Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash}
+    Copy-Item -LiteralPath $stableCandidate -Destination $stableExe
+} else { Write-Host "Existing stable launcher preserved. Refreshed single EXE: $stableCandidate" }
+$manifest=[ordered]@{file=(Split-Path -Leaf $exe);bytes=(Get-Item -LiteralPath $exe).Length;sha256=(Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash;stableCandidate=$stableCandidate}
 $manifest|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $runRoot 'build-result.json') -Encoding UTF8
 $manifest|ConvertTo-Json

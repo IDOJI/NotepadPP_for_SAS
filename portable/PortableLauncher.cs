@@ -1,4 +1,4 @@
-// SAS Outline portable launcher 2.50, licensed under GNU GPL v3.
+// SAS Outline portable launcher 2.51, licensed under GNU GPL v3.
 // Extracts into a per-user AppData folder. It never deletes files.
 using System;
 using System.Diagnostics;
@@ -12,7 +12,7 @@ using System.Windows.Forms;
 
 internal static class PortableLauncher
 {
-    const string FolderName = "NotepadSASPortable-8.9.8-2.50-data";
+    const string FolderName = "NotepadSASPortable-8.9.8-2.51-data";
     const string MarkerName = ".portable-complete";
 
     static string Hash(Stream stream)
@@ -84,6 +84,23 @@ internal static class PortableLauncher
         return true;
     }
 
+    // Keep the editable welcome document beside this launcher, even with a warm cache.
+    static string EnsureWelcome(string root, string launcherDirectory, out bool created)
+    {
+        CheckDirectory(launcherDirectory);
+        string welcome = Path.Combine(launcherDirectory, "Welcome.sas");
+        created = false;
+        if (File.Exists(welcome))
+        {
+            if ((File.GetAttributes(welcome) & FileAttributes.ReparsePoint) != 0)
+                throw new IOException("Choose a regular Welcome.sas file instead of a linked file: " + welcome);
+            return welcome;
+        }
+        File.Copy(Path.Combine(root, "Welcome.sas"), welcome, false);
+        created = true;
+        return welcome;
+    }
+
     // Windows argv quoting: preserve spaces, quotes and trailing backslashes.
     static string Quote(string value)
     {
@@ -134,7 +151,7 @@ internal static class PortableLauncher
 #if STABLE_LAUNCHER
             if (!extractOnly)
             {
-                string next = FindNewerBuild(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location), new Version(2, 50));
+                string next = FindNewerBuild(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location), new Version(2, 51));
                 if (next != null)
                 {
                     var forwarded = new StringBuilder();
@@ -159,7 +176,8 @@ internal static class PortableLauncher
             string mutexName;
             using (var stream = new MemoryStream(Encoding.UTF8.GetBytes(root.ToUpperInvariant())))
                 mutexName = "Local\\SASOutlinePortable-" + Hash(stream);
-            bool firstRun, held = false;
+            string welcome;
+            bool firstRun, welcomeCreated, held = false;
             using (var mutex = new Mutex(false, mutexName))
             {
                 try
@@ -168,13 +186,14 @@ internal static class PortableLauncher
                     catch (AbandonedMutexException) { held = true; }
                     if (!held) throw new IOException("Another copy is preparing this portable folder. Try again shortly.");
                     firstRun = Prepare(root, digest);
+                    welcome = EnsureWelcome(root, Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location), out welcomeCreated);
                 }
                 finally { if (held) mutex.ReleaseMutex(); }
             }
             if (extractOnly) return 0;
             var command = new StringBuilder("-multiInst");
-            if (firstRun && args.Length == 0)
-                command.Append(" ").Append(Quote(Path.Combine(root, "Welcome.sas")));
+            if ((firstRun || welcomeCreated) && args.Length == 0)
+                command.Append(" ").Append(Quote(welcome));
             foreach (string arg in args)
             {
                 // Launcher arguments are document paths, never Notepad++ switches.
