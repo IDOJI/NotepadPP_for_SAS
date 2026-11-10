@@ -18,15 +18,15 @@ class FakeNewVersion {
 $fakeSource = Join-Path $fixture 'fake.cs'
 [IO.File]::WriteAllText($fakeSource, $source)
 $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-& $csc /nologo /target:winexe "/out:$(Join-Path $fixture 'NotepadSASPortable-2.52-x64.exe')" $fakeSource
+& $csc /nologo /target:winexe "/out:$(Join-Path $fixture 'NotepadSASPortable-2.53-x64.exe')" $fakeSource
 if ($LASTEXITCODE -ne 0) { throw 'Could not compile the fake version.' }
-Copy-Item -LiteralPath (Join-Path $fixture 'NotepadSASPortable-2.52-x64.exe') -Destination (Join-Path $fixture 'NotepadSASPortable-2.100-x64.exe')
+Copy-Item -LiteralPath (Join-Path $fixture 'NotepadSASPortable-2.53-x64.exe') -Destination (Join-Path $fixture 'NotepadSASPortable-2.100-x64.exe')
 $assembly = [Reflection.Assembly]::LoadFile((Join-Path $fixture 'NotepadSASPortable.exe'))
 $type = $assembly.GetType('PortableLauncher')
 $find = $type.GetMethod('FindNewerBuild', [Reflection.BindingFlags]'Static,NonPublic')
 $parameters = [object[]]::new(2)
 $parameters[0] = [string]$fixture
-$parameters[1] = [Version]'2.51'
+$parameters[1] = [Version]'2.52'
 $selected = $find.Invoke($null, $parameters)
 if ((Split-Path -Leaf $selected) -ne 'NotepadSASPortable-2.100-x64.exe') { throw 'Newest version was not selected numerically.' }
 $parameters[1] = [Version]'2.100'
