@@ -509,7 +509,7 @@ static int expand_exact_macro(HWND v) {
     return expand_macro(v, name, a, p);
 }
 static int accept_choice(HWND v, const char *choice) {
-    char name[256], pre[128]; size_t a, b; int owns;
+    char name[256], pre[128]; size_t a, b; int owns, i;
     if (!choice || strlen(choice) >= sizeof(name) - 1 || !editable(v)) return 0;
     strcpy(name, choice); /* The notification text becomes invalid on cancel. */
     owns = completion_view == v && completion_doc == buffer() && list_contains(completion_list, name);
@@ -518,6 +518,7 @@ static int accept_choice(HWND v, const char *choice) {
         if (*pre != '%' || !opt[OPT_KEYWORDS]) return 0;
         if (*name != '%') { memmove(name + 1, name, strlen(name) + 1); name[0] = '%'; }
         if (!block_keyword(name)) return 0;
+        for (i = 0; name[i]; ++i) name[i] = (char)toupper((unsigned char)name[i]);
     } else if (a != completion_start) return 0;
     if (_strnicmp(name, pre, strlen(pre))) return 0;
     if (expand_keyword(v, name, a, b)) return 1;

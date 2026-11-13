@@ -1,6 +1,6 @@
 # Macro completion implementation notes
 
-Reviewed on 2026-11-13 for portable 2.59 / plugin 2.46. Research used public repositories and editor documentation. No external implementation or macro collection was copied, and no runtime network service or dependency was added.
+Reviewed on 2026-11-13 for portable 2.60 / plugin 2.47. Research used public repositories and editor documentation. No external implementation or macro collection was copied, and no runtime network service or dependency was added.
 
 ## Public references
 
@@ -14,7 +14,7 @@ Builtin macro keywords join current-document and published library candidates. S
 
 Selection uses the notification's actual candidate text. `%MACRO`, `%DO`, `%IF`, and `%LET` insert independent templates only on standalone lines and only when structural completion is enabled. A native popup's `macro` candidate is also recognized after a `%` prefix. Indexed macro calls retain actual signature expansion, duplicate-signature checks, and asynchronous snapshot publication. Existing arguments and code surrounding a prefix are preserved.
 
-Builtin templates preserve line endings and indentation, form one undo action, and expose editable fields through Tab / Shift+Tab. Comments, quoted strings, inline data, read-only files, multiple carets, rectangular selections, inactive buffers, and non-SAS files retain their guards. Other builtin macro keywords complete names only. SAS is neither compiled nor executed by completion.
+Builtin templates preserve line endings and indentation, form one undo action, and expose editable fields through Tab / Shift+Tab. Generated keywords, PROC/DATA snippets, and automatic closing statements use uppercase, including fallback selections from a native lowercase macro popup. Original text, user identifiers, and indexed macro signature defaults retain their case. Comments, quoted strings, inline data, read-only files, multiple carets, rectangular selections, inactive buffers, and non-SAS files retain their guards. Other builtin macro keywords complete names only. SAS is neither compiled nor executed by completion.
 
 ## Regression evidence
 

@@ -1,4 +1,4 @@
-/* SAS Outline 2.46 - Stable macro completion and definition templates. */
+/* SAS Outline 2.47 - Uppercase generated SAS keywords and templates. */
 #define UNICODE
 #define _UNICODE
 #define WIN32_LEAN_AND_MEAN

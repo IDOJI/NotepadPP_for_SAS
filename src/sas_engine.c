@@ -330,13 +330,13 @@ int sa_skeleton(const SaMacro *m, const char *eol, const char *indent, int termi
 int sa_snippet(const char *name, const char *eol, const char *indent, SaEdit *out) {
     const char *pattern; size_t u = 0, i; char *s;
     memset(out, 0, sizeof(*out));
-    if (sa_equal(name, "pfreq")) pattern = "proc freq data=|;\n    tables |;\nrun;";
-    else if (sa_equal(name, "psql")) pattern = "proc sql;\n    select |\n    from |\n    where |;\nquit;";
-    else if (sa_equal(name, "pdata")) pattern = "data |;\n    set |;\nrun;";
-    else if (sa_equal(name, "pmacro") || sa_equal(name, "%MACRO")) pattern = "%macro |(|);\n    |\n%mend;";
-    else if (sa_equal(name, "%DO")) pattern = "%do;\n    |\n%end;";
-    else if (sa_equal(name, "%IF")) pattern = "%if | %then %do;\n    |\n%end;";
-    else if (sa_equal(name, "%LET")) pattern = "%let |=|;";
+    if (sa_equal(name, "pfreq")) pattern = "PROC FREQ DATA=|;\n    TABLES |;\nRUN;";
+    else if (sa_equal(name, "psql")) pattern = "PROC SQL;\n    SELECT |\n    FROM |\n    WHERE |;\nQUIT;";
+    else if (sa_equal(name, "pdata")) pattern = "DATA |;\n    SET |;\nRUN;";
+    else if (sa_equal(name, "pmacro") || sa_equal(name, "%MACRO")) pattern = "%MACRO |(|);\n    |\n%MEND;";
+    else if (sa_equal(name, "%DO")) pattern = "%DO;\n    |\n%END;";
+    else if (sa_equal(name, "%IF")) pattern = "%IF | %THEN %DO;\n    |\n%END;";
+    else if (sa_equal(name, "%LET")) pattern = "%LET |=|;";
     else return 0;
     s = calloc(1, 8192); if (!s) return 0;
     for (i = 0; pattern[i]; ++i) {
@@ -399,9 +399,9 @@ int sa_enter(const SaDoc *d, size_t pos, const char *eol, int width, int structu
         if (b >= 0) {
             SaBlock *v = &d->blocks[b]; extra = 1;
             if (structure && v->close < 0) {
-                if (v->kind == SA_MACRO) sprintf(close, "%%mend %s;", v->name);
-                else if (v->kind == SA_MDO) strcpy(close, "%end;");
-                else if (v->kind == SA_DO || v->kind == SA_SELECT) strcpy(close, "end;");
+                if (v->kind == SA_MACRO) sprintf(close, "%%MEND %s;", v->name);
+                else if (v->kind == SA_MDO) strcpy(close, "%END;");
+                else if (v->kind == SA_DO || v->kind == SA_SELECT) strcpy(close, "END;");
             }
         }
     }

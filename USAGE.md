@@ -56,12 +56,12 @@ The plugin also offers optional editing aids. Select text and press **Ctrl+Shift
 In a SAS file, type `%ma` and select **%MACRO** using the arrow keys and **Tab / Enter**, or click the candidate. On an otherwise empty line this inserts:
 
 ```sas
-%macro ();
+%MACRO ();
 
-%mend;
+%MEND;
 ```
 
-The caret starts at the macro name. Type the name, then use **Tab** to move to the parameter list and again to the body. **Shift+Tab** moves back; **Esc** ends parameter navigation. `%DO` inserts a paired `%END`; `%IF` adds a condition and a `%THEN %DO` / `%END` block; `%LET` adds name and value fields. The older `pmacro` + Tab shortcut offers the same definition template. Existing indentation and line endings are preserved. One Undo restores the text before template insertion.
+The caret starts at the macro name. Type the name, then use **Tab** to move to the parameter list and again to the body. **Shift+Tab** moves back; **Esc** ends parameter navigation. `%DO` inserts a paired `%END`; `%IF` adds a condition and a `%THEN %DO` / `%END` block; `%LET` adds name and value fields. The older `pmacro` + Tab shortcut offers the same definition template. Generated keywords, PROC/DATA snippets, and automatically inserted closing statements use uppercase regardless of the trigger's case. Existing text, user names, and macro parameter defaults keep their original case. Existing indentation and line endings are preserved. One Undo restores the text before template insertion.
 
 For your own macros, add ordinary C: or D: folders in **Settings**, then choose **Apply and rescan**. Choosing an indexed macro inserts its parsed positional and keyword parameters. Identical duplicate signatures are accepted; conflicting definitions insert only the name. Existing arguments after the caret are preserved. Other builtin macro keywords complete their names; this is not a full SAS language server.
 
@@ -75,6 +75,6 @@ The main panel recognizes supported comment headings automatically. For occasion
 
 To create a named SAS source file, choose **File > New SAS file...**, immediately below the standard **New** item. Select a folder and name, and the plugin creates and opens it with a `.sas` extension. It refuses to overwrite an existing file. The same command remains available under **Plugins > SAS Outline > New SAS file...**.
 
-For the portable app, use Windows Open with to associate `.sas` files with `NotepadSASPortable.exe` once. Keep this fixed-name EXE in the same location. To update, place a newer versioned EXE such as `NotepadSASPortable-2.59-x64.exe` beside it; the fixed launcher opens the highest newer version. The fixed EXE works by itself when no newer version is present. Each version has separate settings and keeps earlier settings intact.
+For the portable app, use Windows Open with to associate `.sas` files with `NotepadSASPortable.exe` once. Keep this fixed-name EXE in the same location. To update, place a newer versioned EXE such as `NotepadSASPortable-2.60-x64.exe` beside it; the fixed launcher opens the highest newer version. The fixed EXE works by itself when no newer version is present. Each version has separate settings and keeps earlier settings intact.
 
 See [README.md](README.md) for building and installing the plugin.

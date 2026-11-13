@@ -245,12 +245,12 @@ int main(void) {
     language = 0; buffer_text("******** Demographics"); type("\r"); language = SAS_LANGUAGE_ID; check(!strchr(text, ';'), "comment correction is limited to SAS files");
     buffer_text(""); type("run\r"); check(!strcmp(text, "run;\n"), "complete word dismisses exact keyword candidate before Enter");
     buffer_text("proc means data=x"); type("\r"); check(!strcmp(text, "proc means data=x\n"), "multiline PROC stays open");
-    buffer_text("%macro test;"); type("\r"); check(!strcmp(text, "%macro test;\n    \n%mend test;") && caret == 17, "macro structural completion puts caret inside");
+    buffer_text("%macro test;"); type("\r"); check(!strcmp(text, "%macro test;\n    \n%MEND test;") && caret == 17, "macro structural completion uppercases only the added keyword");
     buffer_text("do;\nend;"); caret = anchor = 3; type("\r"); check(!strcmp(text, "do;\n    \nend;"), "existing END not duplicated");
     buffer_text("data x;\n    do;\n        end"); type(";"); check(strstr(text, "\n    end;") != NULL, "closing END dedents to matching opener");
-    buffer_text("pfreq"); type("\t"); check(!strcmp(text, "proc freq data=;\n    tables ;\nrun;") && caret == 15, "snippet expands with first tab stop");
+    buffer_text("pfreq"); type("\t"); check(!strcmp(text, "PROC FREQ DATA=;\n    TABLES ;\nRUN;") && caret == 15, "snippet expands in uppercase with first tab stop");
     type("ADSL"); SendMessageW(view, WM_KEYDOWN, VK_ESCAPE, 0); /* Cancel any suggestion, then recreate snippet for tab tests. */
-    buffer_text("pfreq"); type("\t"); type("ZZDATA"); popup = 0; type("\t"); check(caret == (size_t)(strstr(text, "tables ") - text + 7), "tab stop tracks inserted parameter length");
+    buffer_text("pfreq"); type("\t"); type("ZZDATA"); popup = 0; type("\t"); check(caret == (size_t)(strstr(text, "TABLES ") - text + 7), "tab stop tracks inserted parameter length");
     type("AGE"); popup = 0; type("\t"); check(caret == strlen(text), "last tab stop exits snippet at end");
     buffer_text("%macro CAT(a, b=2); %mend CAT;\n%CA"); sa_assist_complete(); check(popup && strstr(candidates, "%CAT"), "current-document macro autocomplete"); type("\t"); check(strstr(text, "%CAT(/* a */ ,\n     b=2);") != NULL, "accept completion inserts correct mixed macro skeleton");
     buffer_text("proc lo"); sa_assist_complete(); check(strstr(candidates, "LOGISTIC") && strstr(candidates, "LOESS"), "PROC context completion");
@@ -270,7 +270,7 @@ int main(void) {
         shown = popup_shows; settle_completion();
         check(popup && popup_shows == shown, "idle refresh preserves an already correct completion popup");
         type("\t");
-        check(!strcmp(text, "%macro ();\n    \n%mend;") && caret == 7 && !strcmp(undo_text, "%mAcRo"),
+        check(!strcmp(text, "%MACRO ();\n    \n%MEND;") && caret == 7 && !strcmp(undo_text, "%mAcRo"),
             "selecting MACRO inserts a complete definition and selects the name in one undo action");
         type("trial"); popup = 0; type("\t");
         check(caret == (size_t)(strchr(text, '(') - text + 1), "macro definition Tab advances from name to parameters");
@@ -279,16 +279,16 @@ int main(void) {
         buffer_text("  %ma"); sa_assist_complete();
         { struct SCNotification selection = {0}; selection.nmhdr.hwndFrom = view; selection.nmhdr.code = SCN_AUTOCSELECTION;
           selection.text = "%MACRO"; sa_assist_notify((NotificationPrefix *)&selection); }
-        check(!strcmp(text, "  %macro ();\n      \n  %mend;") && !popup,
+        check(!strcmp(text, "  %MACRO ();\n      \n  %MEND;") && !popup,
             "mouse selection expands MACRO and cancels Scintilla's duplicate text insertion");
         buffer_text("%ma"); SendMessageW(view, SCI_AUTOCSHOW, 2, (LPARAM)"macro");
         { struct SCNotification selection = {0}; selection.nmhdr.hwndFrom = view; selection.nmhdr.code = SCN_AUTOCSELECTION;
           selection.text = "macro"; sa_assist_notify((NotificationPrefix *)&selection); }
-        check(!strcmp(text, "%macro ();\n    \n%mend;") && !popup, "native keyword popup selection also expands a macro definition");
+        check(!strcmp(text, "%MACRO ();\n    \n%MEND;") && !popup, "native keyword popup selection also expands an uppercase macro definition");
         buffer_text("%do"); sa_assist_complete(); type("\t");
-        check(!strcmp(text, "%do;\n    \n%end;"), "selecting macro DO inserts its matching END");
+        check(!strcmp(text, "%DO;\n    \n%END;"), "selecting macro DO inserts its matching END");
         buffer_text("%if"); sa_assist_complete(); type("\t");
-        check(!strcmp(text, "%if  %then %do;\n    \n%end;"), "selecting macro IF inserts condition and paired DO END");
+        check(!strcmp(text, "%IF  %THEN %DO;\n    \n%END;"), "selecting macro IF inserts condition and paired DO END");
         buffer_text("x=%ma"); sa_assist_complete(); type("\t");
         check(!strcmp(text, "x=%MACRO"), "keyword acceptance does not inject a block inside an expression");
         buffer_text("%ma existing(a=);"); caret = anchor = 3; sa_assist_complete(); type("\t");
@@ -298,10 +298,10 @@ int main(void) {
         check(!strcmp(chosen, "%MEND") && shown == popup_shows, "refresh preserves the user's selected macro keyword without recreating its popup");
         type("\t"); check(!strcmp(text, "%MEND"), "acceptance uses the selected candidate instead of the first keyword");
         test_eol_mode = SC_EOL_CRLF; buffer_text("\t%ma;"); caret = anchor = 4; sa_assist_complete(); type("\t");
-        check(!strcmp(text, "\t%macro ();\r\n\t    \r\n\t%mend;"), "definition skeleton preserves CRLF and tab indentation and consumes an existing terminator");
+        check(!strcmp(text, "\t%MACRO ();\r\n\t    \r\n\t%MEND;"), "definition skeleton preserves CRLF and tab indentation and consumes an existing terminator");
         test_eol_mode = SC_EOL_LF;
         buffer_text("%let"); sa_assist_complete(); type("\t");
-        check(!strcmp(text, "%let =;") && caret == 5, "LET selection inserts name and value tab stops");
+        check(!strcmp(text, "%LET =;") && caret == 5, "LET selection inserts name and value tab stops");
         buffer_text("/* "); type("%ma"); check(!popup, "keyword suggestions stay off inside an existing block comment");
         buffer_text("x=\""); type("%ma"); check(!popup, "keyword suggestions stay off inside an existing string");
         buffer_text("data a;\ndatalines;\n"); type("%ma"); check(!popup, "keyword suggestions stay off inside inline data");
@@ -315,7 +315,11 @@ int main(void) {
           buffer_text("%ma"); sa_assist_complete(); type("\t");
           check(!strcmp(text, "%MACRO"), "disabling structural completion keeps keyword acceptance as a name only");
           buffer_text("x=%MACRO"); type("\t");
-          check(!strstr(text, "%mend"), "direct Tab cannot bypass the structure option or expression guard");
+          check(!strstr(text, "%MEND"), "direct Tab cannot bypass the structure option or expression guard");
+          buffer_text("%ma"); SendMessageW(view, SCI_AUTOCSHOW, 2, (LPARAM)"macro");
+          { struct SCNotification selection = {0}; selection.nmhdr.hwndFrom = view; selection.nmhdr.code = SCN_AUTOCSELECTION;
+            selection.text = "macro"; sa_assist_notify((NotificationPrefix *)&selection); }
+          check(!strcmp(text, "%MACRO"), "native lowercase choice becomes uppercase when structural templates are disabled");
           SendDlgItemMessageW(settings, 302, BM_SETCHECK, BST_CHECKED, 0); SendMessageW(settings, WM_COMMAND, 332, 0);
           SendDlgItemMessageW(settings, 304, BM_SETCHECK, BST_UNCHECKED, 0); SendMessageW(settings, WM_COMMAND, 332, 0);
           buffer_text(""); type("%ma"); check(!popup, "disabling keyword completion also suppresses immediate builtin macro suggestions");
