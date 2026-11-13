@@ -14,6 +14,7 @@
 #include "block_banner_fixture.h"
 #include "statement_banner_fixture.h"
 #include "two_line_banner_fixture.h"
+#include "../src/sas_assist.h"
 
 #define FONT_SIZE_ID 101
 #define SECTION_MIN_ID 102
@@ -67,6 +68,7 @@ static int copy_range_calls;
 static char edit_text[8192], undo_text[8192];
 static ShortcutKey mapped_shortcuts[22];
 static HWND shortcuts_window;
+static HWND settings_window, advanced_window;
 static int mapper_calls, shortcut_queries;
 static BOOL CALLBACK capture_shortcuts(HWND w, LPARAM unused) {
     wchar_t cls[80]; (void)unused;
@@ -143,8 +145,14 @@ static LRESULT CALLBACK mock_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         case NPPM_GETFILENAME:
             if (wp && lp) lstrcpynW((wchar_t *)lp, filename, (int)wp);
             return TRUE;
-        case NPPM_MODELESSDIALOG:
+        case NPPM_MODELESSDIALOG: {
+            wchar_t cls[80];
+            if (!wp && GetClassNameW((HWND)lp, cls, 80)) {
+                if (!wcscmp(cls, L"SASOutlineAssistSettings")) settings_window = (HWND)lp;
+                if (!wcscmp(cls, L"SASOutlineAdvancedSettings")) advanced_window = (HWND)lp;
+            }
             modeless_registered = wp == 0; return (LRESULT)lp;
+        }
         case NPPM_DMMREGASDCKDLG:
             captured_dock = *(DockData *)lp;
             captured_panel = captured_dock.client;
@@ -414,23 +422,35 @@ static int click_toggle(HTREEITEM item)
     return 0;
 }
 
+static HWND combo_parent(int id)
+{
+    if (id != SECTION_MIN_ID && id != SUBSECTION_MIN_ID) return captured_panel;
+    if (!IsWindow(advanced_window)) {
+        commands[6].function();
+        if (settings_window) SendMessageW(settings_window, WM_COMMAND, 335, 0);
+    }
+    return advanced_window;
+}
+
 static int combo_value(int id)
 {
     wchar_t text[32];
-    if (!GetDlgItemTextW(captured_panel, id, text, 32)) return -1;
+    if (!GetDlgItemTextW(combo_parent(id), id, text, 32)) return -1;
     return _wtoi(text);
 }
 
 static int change_combo(int id, int value)
 {
-    HWND combo = GetDlgItem(captured_panel, id);
+    HWND parent = combo_parent(id), combo = GetDlgItem(parent, id);
     wchar_t text[16];
     LRESULT index;
     wsprintfW(text, L"%d", value);
     index = SendMessageW(combo, CB_FINDSTRINGEXACT, (WPARAM)-1, (LPARAM)text);
     if (index == CB_ERR) return 0;
     SendMessageW(combo, CB_SETCURSEL, (WPARAM)index, 0);
-    SendMessageW(captured_panel, WM_COMMAND, MAKEWPARAM(id, CBN_SELCHANGE), (LPARAM)combo);
+    if (parent == captured_panel)
+        SendMessageW(parent, WM_COMMAND, MAKEWPARAM(id, CBN_SELCHANGE), (LPARAM)combo);
+    else SendMessageW(parent, WM_COMMAND, 336, 0);
     pump_messages();
     return combo_value(id) == value;
 }
@@ -651,11 +671,46 @@ int main(int argc, char **argv)
     MoveWindow(captured_panel, 0, 0, 500, 700, FALSE);
     check(config_directory_requests > 0, "settings path comes from the mock host config-directory API");
     check(combo_value(FONT_SIZE_ID) == 11 && combo_value(SECTION_MIN_ID) == 4 &&
-        combo_value(SUBSECTION_MIN_ID) == 4, "default outline font and minimum separator counts are 11/4/4");
+        combo_value(SUBSECTION_MIN_ID) == 4, "main font and advanced recognition defaults remain 11/4/4");
     check(SendDlgItemMessageW(captured_panel, FONT_SIZE_ID, CB_GETCOUNT, 0, 0) == 21 &&
-        SendDlgItemMessageW(captured_panel, SECTION_MIN_ID, CB_GETCOUNT, 0, 0) == 28 &&
-        SendDlgItemMessageW(captured_panel, SUBSECTION_MIN_ID, CB_GETCOUNT, 0, 0) == 29,
-        "font and separator dropdowns expose every supported value");
+        SendDlgItemMessageW(advanced_window, SECTION_MIN_ID, CB_GETCOUNT, 0, 0) == 28 &&
+        SendDlgItemMessageW(advanced_window, SUBSECTION_MIN_ID, CB_GETCOUNT, 0, 0) == 29,
+        "font and advanced separator dropdowns expose every supported value");
+    check(!GetDlgItem(captured_panel, SECTION_MIN_ID) && !GetDlgItem(captured_panel, SUBSECTION_MIN_ID),
+        "recognition dropdowns are removed from the main panel");
+    check(IsWindow(settings_window) && IsWindow(advanced_window) && GetWindow(advanced_window, GW_OWNER) == settings_window &&
+        GetDlgItem(settings_window, 335) && !IsWindowVisible(settings_window) && !IsWindowVisible(advanced_window),
+        "Settings opens advanced recognition controls without surfacing the hidden test host");
+    {
+        HWND child; RECT bounds, r, font, dock;
+        int inside = 1, count = (int)SendMessageW(captured_tree, TVM_GETCOUNT, 0, 0);
+        SaOutlineRecognition before = {0}, after = {0}, invalid = {31, 0};
+        GetClientRect(advanced_window, &bounds);
+        for (child = GetWindow(advanced_window, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT)) {
+            GetWindowRect(child, &r); MapWindowPoints(NULL, advanced_window, (POINT *)&r, 2);
+            if (r.left < 0 || r.top < 0 || r.right > bounds.right || r.bottom > bounds.bottom) inside = 0;
+        }
+        check(inside, "advanced setting labels selectors buttons and feedback fit inside the window");
+        GetWindowRect(GetDlgItem(captured_panel, FONT_SIZE_ID), &font);
+        GetWindowRect(GetDlgItem(captured_panel, 104), &dock);
+        check(dock.top > font.top && dock.top - font.bottom <= 2 * (font.bottom - font.top),
+            "main layout reclaims the two removed recognition rows");
+        SendMessageW(captured_panel, SA_OUTLINE_GET_RECOGNITION, 0, (LPARAM)&before);
+        SendDlgItemMessageW(advanced_window, SECTION_MIN_ID, CB_SETCURSEL, 7, 0);
+        SendMessageW(captured_panel, SA_OUTLINE_GET_RECOGNITION, 0, (LPARAM)&after);
+        check(before.minimum_equals == after.minimum_equals && before.minimum_stars == after.minimum_stars &&
+            SendMessageW(captured_tree, TVM_GETCOUNT, 0, 0) == count,
+            "editing an advanced dropdown does not apply or reparse before Apply");
+        SendMessageW(advanced_window, WM_CLOSE, 0, 0);
+        SendMessageW(settings_window, WM_COMMAND, 335, 0);
+        check(combo_value(SECTION_MIN_ID) == 4 && combo_value(SUBSECTION_MIN_ID) == 4,
+            "closing without Apply preserves the saved criteria and reopening reloads them");
+        check(!SendMessageW(captured_panel, SA_OUTLINE_SET_RECOGNITION, 0, (LPARAM)&invalid),
+            "invalid recognition values are refused as one settings change");
+        SendMessageW(captured_panel, SA_OUTLINE_GET_RECOGNITION, 0, (LPARAM)&after);
+        check(after.minimum_equals == 4 && after.minimum_stars == 4 && !source_write_attempts,
+            "advanced settings preserve current recognition criteria and never edit SAS source");
+    }
     default_height = font_height();
     check(default_height < 0, "outline tree has a real point-sized native font");
     check(registrations == 1 && modeless_registered && captured_dock.dialog_id == 0 &&
@@ -1657,11 +1712,14 @@ int main(int argc, char **argv)
         "shutdown removes only the plugin View menu");
     check(!IsWindow(old_panel) && !modeless_registered, "shutdown unregisters and destroys panel");
     check(!IsWindow(shortcuts_window), "shutdown destroys the shortcuts window before DLL unloading");
+    check(!IsWindow(settings_window) && !IsWindow(advanced_window),
+        "shutdown destroys settings and advanced windows before DLL unloading");
     commands[0].function();
     check(registrations == 1 && !IsWindow(old_panel), "post-shutdown callback cannot recreate panel");
     pump_messages(); /* Let Windows release the removed thread hook before DLL reload. */
     FreeLibrary(plugin);
     captured_panel = NULL; captured_tree = NULL; commands = NULL; notify_plugin = NULL;
+    settings_window = advanced_window = NULL;
     plugin = LoadLibraryA(argc > 1 ? argv[1] : "dist\\SASOutline.dll");
     check(plugin != NULL, "reload the plugin DLL after clean shutdown");
     if (!plugin) return 2;

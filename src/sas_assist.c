@@ -19,6 +19,12 @@
 #define SETTINGS_ID 202
 #define SHORTCUTS_ID 204
 #define MOVE_CHILDREN_ID 205
+#define ADVANCED_ID 335
+#define ADVANCED_APPLY_ID 336
+#define ADVANCED_CLOSE_ID 337
+#define ADVANCED_STATUS_ID 338
+#define ADVANCED_EQUALS_ID 102
+#define ADVANCED_STARS_ID 103
 static HWND move_children_checkbox;
 #define NPPM_DOOPEN (NPPMSG + 77)
 #define NPPM_ALLOCATEINDICATOR (NPPMSG + 113)
@@ -33,6 +39,7 @@ static int opt[OPT_COUNT] = {1,1,1,1,1,1,1,1,1,1,0,1}, semi_mode = 1;
 static NppData host;
 static HINSTANCE module_handle;
 static HWND owner_panel, outline_tree, mode_combo, breadcrumb, settings_button, shortcuts_button, results, settings_window;
+static HWND advanced_window;
 static HFONT navigation_font;
 static int navigation_height = 24, settings_width = 88, shortcuts_width = 110, mode_min_width = 180;
 static int library_rows_valid; static unsigned library_rows_generation;
@@ -680,6 +687,67 @@ static HWND control(HWND window, const wchar_t *class_name, const wchar_t *text,
     HWND c = CreateWindowExW(0, class_name, text, WS_CHILD | WS_VISIBLE | style, x, y, w, h, window, (HMENU)(INT_PTR)id, module_handle, NULL);
     SendMessageW(c, WM_SETFONT, (WPARAM)GetStockObject(DEFAULT_GUI_FONT), TRUE); return c;
 }
+static HWND recognition_combo(HWND w, int id, int minimum, int top)
+{
+    HWND combo = control(w, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP, 420, top, 90, 240, id);
+    int i; wchar_t label[16];
+    for (i = minimum; i <= 30; ++i) {
+        wsprintfW(label, L"%d", i);
+        SendMessageW(combo, CB_ADDSTRING, 0, (LPARAM)label);
+    }
+    return combo;
+}
+static LRESULT CALLBACK advanced_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
+{
+    if (msg == WM_CREATE) {
+        control(w, L"STATIC", L"제목 인식에 필요한 기호의 최소 개수입니다.\n일반적으로 변경할 필요가 없습니다.", 0, 14, 12, 500, 40, 0);
+        control(w, L"STATIC", L"등호 구분선의 최소 = 개수", 0, 14, 64, 390, 24, 0);
+        recognition_combo(w, ADVANCED_EQUALS_ID, 3, 60);
+        control(w, L"STATIC", L"별표 제목·구분선의 최소 * 개수", 0, 14, 98, 390, 24, 0);
+        recognition_combo(w, ADVANCED_STARS_ID, 2, 94);
+        control(w, L"BUTTON", L"적용", BS_PUSHBUTTON | WS_TABSTOP, 14, 137, 150, 30, ADVANCED_APPLY_ID);
+        control(w, L"BUTTON", L"닫기", BS_PUSHBUTTON | WS_TABSTOP, 385, 137, 125, 30, ADVANCED_CLOSE_ID);
+        control(w, L"STATIC", L"", 0, 14, 181, 500, 40, ADVANCED_STATUS_ID);
+        return 0;
+    }
+    if (msg == WM_COMMAND && LOWORD(wp) == ADVANCED_APPLY_ID) {
+        SaOutlineRecognition options;
+        LRESULT equals = SendDlgItemMessageW(w, ADVANCED_EQUALS_ID, CB_GETCURSEL, 0, 0);
+        LRESULT stars = SendDlgItemMessageW(w, ADVANCED_STARS_ID, CB_GETCURSEL, 0, 0), result;
+        if (equals < 0 || equals > 27 || stars < 0 || stars > 28) return 0;
+        options.minimum_equals = (int)equals + 3;
+        options.minimum_stars = (int)stars + 2;
+        result = SendMessageW(owner_panel, SA_OUTLINE_SET_RECOGNITION, 0, (LPARAM)&options);
+        SetDlgItemTextW(w, ADVANCED_STATUS_ID, result == 1 ? L"저장했습니다. 아웃라인에 바로 적용됩니다." :
+            result == 2 ? L"아웃라인에 적용했지만 설정을 저장하지 못했습니다." : L"설정을 적용하지 못했습니다.");
+        return 0;
+    }
+    if ((msg == WM_COMMAND && LOWORD(wp) == ADVANCED_CLOSE_ID) || msg == WM_CLOSE) {
+        ShowWindow(w, SW_HIDE); return 0;
+    }
+    return DefWindowProcW(w, msg, wp, lp);
+}
+static void show_advanced(void)
+{
+    SaOutlineRecognition options = {0};
+    if (!SendMessageW(owner_panel, SA_OUTLINE_GET_RECOGNITION, 0, (LPARAM)&options)) return;
+    if (!advanced_window) {
+        WNDCLASSW c = {0}; RECT bounds = {0, 0, 530, 235};
+        c.lpfnWndProc = advanced_proc; c.hInstance = module_handle;
+        c.lpszClassName = L"SASOutlineAdvancedSettings";
+        c.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1); c.hCursor = LoadCursor(NULL, IDC_ARROW);
+        RegisterClassW(&c);
+        AdjustWindowRectEx(&bounds, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU, FALSE, WS_EX_CONTROLPARENT);
+        advanced_window = CreateWindowExW(WS_EX_CONTROLPARENT, c.lpszClassName, L"고급 옵션 - 제목 인식", WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU,
+            CW_USEDEFAULT, CW_USEDEFAULT, bounds.right - bounds.left, bounds.bottom - bounds.top, settings_window, NULL, module_handle, NULL);
+        if (advanced_window) SendMessageW(host.npp, NPPM_MODELESSDIALOG, 0, (LPARAM)advanced_window);
+    }
+    if (!advanced_window) return;
+    SendDlgItemMessageW(advanced_window, ADVANCED_EQUALS_ID, CB_SETCURSEL, options.minimum_equals - 3, 0);
+    SendDlgItemMessageW(advanced_window, ADVANCED_STARS_ID, CB_SETCURSEL, options.minimum_stars - 2, 0);
+    SetDlgItemTextW(advanced_window, ADVANCED_STATUS_ID, L"값을 바꾼 뒤 [적용]을 누르세요. # 제목의 단계는 바뀌지 않습니다.");
+    if (IsWindowVisible(host.npp)) { ShowWindow(advanced_window, SW_SHOW); SetForegroundWindow(advanced_window); }
+}
 static LRESULT CALLBACK settings_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     int i; (void)lp;
     if (msg == WM_CREATE) {
@@ -692,6 +760,7 @@ static LRESULT CALLBACK settings_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         for (i = 0; i < path_count; ++i) { wcscat(text, library_paths[i]); wcscat(text, L"\r\n"); }
         control(w, L"EDIT", text, ES_MULTILINE | ES_AUTOVSCROLL | WS_VSCROLL | WS_BORDER | WS_TABSTOP, 14, 388, 555, 125, 331);
         control(w, L"BUTTON", L"Apply and rescan", BS_PUSHBUTTON | WS_TABSTOP, 14, 526, 200, 30, 332);
+        control(w, L"BUTTON", L"고급 옵션...", BS_PUSHBUTTON | WS_TABSTOP, 230, 526, 190, 30, ADVANCED_ID);
         control(w, L"BUTTON", L"Close", BS_PUSHBUTTON | WS_TABSTOP, 435, 526, 134, 30, 333);
         control(w, L"STATIC", L"Warnings are static hints. SAS and macro expansion are not executed.", 0, 14, 565, 555, 40, 334);
         return 0;
@@ -712,8 +781,11 @@ static LRESULT CALLBACK settings_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         for (i = 0; i < SA_LIBRARY_PATHS; ++i) { _snwprintf(key, 40, L"Path%d", i); ok &= WritePrivateProfileStringW(L"MacroLibrary", key, i < n ? library_paths[i] : L"", ini); }
         sa_assist_rescan(); changed = 1; sa_assist_refresh(); SetDlgItemTextW(w, 334, ok ? L"Settings saved. Macro library is updating in the background." : L"Settings apply now, but could not be saved."); return 0;
     }
-    if (msg == WM_COMMAND && LOWORD(wp) == 333) { ShowWindow(w, SW_HIDE); return 0; }
-    if (msg == WM_CLOSE) { ShowWindow(w, SW_HIDE); return 0; }
+    if (msg == WM_COMMAND && LOWORD(wp) == ADVANCED_ID) { show_advanced(); return 0; }
+    if ((msg == WM_COMMAND && LOWORD(wp) == 333) || msg == WM_CLOSE) {
+        if (advanced_window) ShowWindow(advanced_window, SW_HIDE);
+        ShowWindow(w, SW_HIDE); return 0;
+    }
     return DefWindowProcW(w, msg, wp, lp);
 }
 void __cdecl sa_assist_settings(void) {
@@ -723,7 +795,7 @@ void __cdecl sa_assist_settings(void) {
             CW_USEDEFAULT, CW_USEDEFAULT, 610, 660, host.npp, NULL, module_handle, NULL);
         SendMessageW(host.npp, NPPM_MODELESSDIALOG, 0, (LPARAM)settings_window);
     }
-    ShowWindow(settings_window, SW_SHOW); SetForegroundWindow(settings_window);
+    if (IsWindowVisible(host.npp)) { ShowWindow(settings_window, SW_SHOW); SetForegroundWindow(settings_window); }
 }
 static void enlarge_navigation(void) {
     LOGFONTW font; HDC dc; HFONT previous; TEXTMETRICW metrics; SIZE label; int i, drop_width = 0;
@@ -843,6 +915,7 @@ void sa_assist_shutdown(void) {
         if (view_subclassed[i]) { RemoveWindowSubclass(v, editor_proc, (UINT_PTR)module_handle); view_subclassed[i] = 0; }
         if (indicator >= 0) { SendMessageW(v, SCI_SETINDICATORCURRENT, indicator, 0); SendMessageW(v, SCI_INDICATORCLEARRANGE, 0, SendMessageW(v, SCI_GETLENGTH, 0, 0)); }
     }
+    if (advanced_window) { SendMessageW(host.npp, NPPM_MODELESSDIALOG, 1, (LPARAM)advanced_window); DestroyWindow(advanced_window); advanced_window = NULL; }
     if (settings_window) { SendMessageW(host.npp, NPPM_MODELESSDIALOG, 1, (LPARAM)settings_window); DestroyWindow(settings_window); settings_window = NULL; }
     if (navigation_font) {
         SendMessageW(mode_combo, WM_SETFONT, (WPARAM)GetStockObject(DEFAULT_GUI_FONT), FALSE);
@@ -851,4 +924,5 @@ void sa_assist_shutdown(void) {
         DeleteObject(navigation_font); navigation_font = NULL;
     }
     UnregisterClassW(L"SASOutlineAssistSettings", module_handle); sa_library_destroy(&library); sa_free(&doc); free(fold_cache); fold_cache = NULL; fold_cache_valid = 0; stop_count = 0;
+    UnregisterClassW(L"SASOutlineAdvancedSettings", module_handle);
 }

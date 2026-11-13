@@ -1,4 +1,4 @@
-/* SAS Outline 2.42 - two-line comment banners at heading level two. */
+/* SAS Outline 2.43 - recognition thresholds moved to advanced settings. */
 #define UNICODE
 #define _UNICODE
 #define WIN32_LEAN_AND_MEAN
@@ -18,8 +18,6 @@
 #define TAB_IDLE_MS 180
 #define TREE_ID 100
 #define FONT_SIZE_ID 101
-#define SECTION_MIN_ID 102
-#define SUBSECTION_MIN_ID 103
 #define DOCK_BUTTON_ID 104
 #define RENAME_SECTION_ID 106
 #define DELETE_SECTION_ID 107
@@ -64,8 +62,8 @@ static size_t rename_index;
 static HINSTANCE instance;
 static NppData npp;
 static HWND panel, tree, status_label;
-static HWND font_label, section_label, subsection_label;
-static HWND font_size_control, section_min_control, subsection_min_control;
+static HWND font_label;
+static HWND font_size_control;
 static HWND dock_button;
 static HFONT ui_font, outline_font;
 static HWND marker_column;
@@ -286,12 +284,12 @@ static void load_settings(void) {
     expand_limit_level = clamp_int((int)GetPrivateProfileIntW(L"Outline", L"ExpandLimitLevel", 0, settings_path), 0, 6);
 }
 
-static void save_settings(void) {
+static int save_settings(void) {
     wchar_t value[24], directory[32768], *slash;
     int success = 1;
     if (!settings_path[0]) {
         SetWindowTextW(status_label, L"Settings apply now; no settings folder is available.");
-        return;
+        return 0;
     }
     lstrcpyW(directory, settings_path);
     slash = wcsrchr(directory, L'\\');
@@ -305,6 +303,7 @@ static void save_settings(void) {
     wsprintfW(value,L"%d",expand_limit_level);
     success &= WritePrivateProfileStringW(L"Outline",L"ExpandLimitLevel",value,settings_path);
     if (!success) SetWindowTextW(status_label, L"Settings apply now, but could not be saved.");
+    return success;
 }
 
 static HFONT make_font(HWND hwnd, int points) {
@@ -389,15 +388,11 @@ static void layout_panel(HWND hwnd) {
     combo_width = MulDiv(64, dpi, 96);
     combo_x = width - combo_width - margin;
     if (combo_x < margin) combo_x = margin;
-    tree_top = controls_top + row * 4 + margin * 2;
+    tree_top = controls_top + row * 2 + margin * 2;
     MoveWindow(status_label, margin, margin, width > margin * 2 ? width - margin * 2 : 1, controls_top - margin, TRUE);
     MoveWindow(font_label, margin, controls_top + 3, combo_x - margin > 0 ? combo_x - margin : 1, row, TRUE);
-    MoveWindow(section_label, margin, controls_top + row + 3, combo_x - margin > 0 ? combo_x - margin : 1, row, TRUE);
-    MoveWindow(subsection_label, margin, controls_top + row * 2 + 3, combo_x - margin > 0 ? combo_x - margin : 1, row, TRUE);
     MoveWindow(font_size_control, combo_x, controls_top, combo_width, row * 9, TRUE);
-    MoveWindow(section_min_control, combo_x, controls_top + row, combo_width, row * 9, TRUE);
-    MoveWindow(subsection_min_control, combo_x, controls_top + row * 2, combo_width, row * 9, TRUE);
-    MoveWindow(dock_button, margin, controls_top + row * 3 + margin,
+    MoveWindow(dock_button, margin, controls_top + row + margin,
         width > margin * 2 ? width - margin * 2 : 1, row, TRUE);
     tree_top += sa_assist_layout(width, height, tree_top, margin);
     if(width>=MulDiv(450,dpi,96)) {
@@ -1134,6 +1129,31 @@ static LRESULT CALLBACK search_proc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
 
 static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
+    case SA_OUTLINE_GET_RECOGNITION: {
+        SaOutlineRecognition *options = (SaOutlineRecognition *)lp;
+        if (!options) return FALSE;
+        options->minimum_equals = parse_options.section_min_equals;
+        options->minimum_stars = parse_options.subsection_min_stars;
+        SetWindowLongPtrW(hwnd, DWLP_MSGRESULT, 1);
+        return TRUE;
+    }
+    case SA_OUTLINE_SET_RECOGNITION: {
+        const SaOutlineRecognition *options = (const SaOutlineRecognition *)lp;
+        int saved;
+        if (!options || options->minimum_equals < 3 || options->minimum_equals > 30 ||
+            options->minimum_stars < 2 || options->minimum_stars > 30) return FALSE;
+        if (parse_options.section_min_equals != options->minimum_equals ||
+            parse_options.subsection_min_stars != options->minimum_stars) {
+            parse_options.section_min_equals = options->minimum_equals;
+            parse_options.subsection_min_stars = options->minimum_stars;
+            free(last_text); last_text = NULL;
+            dirty = 1;
+            refresh_outline(1);
+        }
+        saved = save_settings();
+        SetWindowLongPtrW(hwnd, DWLP_MSGRESULT, saved ? 1 : 2);
+        return TRUE;
+    }
     case WM_INITDIALOG: {
         WNDCLASSW marker_class={0};
         marker_class.lpfnWndProc=marker_column_proc;marker_class.hInstance=instance;marker_class.lpszClassName=L"SASOutlineCurrentColumn";
@@ -1144,13 +1164,7 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             8, 6, 230, 38, hwnd, NULL, instance, NULL);
         font_label = CreateWindowExW(0, L"STATIC", L"Font (pt)", WS_CHILD | WS_VISIBLE,
             8, 44, 180, 28, hwnd, NULL, instance, NULL);
-        section_label = CreateWindowExW(0, L"STATIC", L"Section = \x2265", WS_CHILD | WS_VISIBLE,
-            8, 72, 180, 28, hwnd, NULL, instance, NULL);
-        subsection_label = CreateWindowExW(0, L"STATIC", L"Sub * \x2265", WS_CHILD | WS_VISIBLE,
-            8, 100, 180, 28, hwnd, NULL, instance, NULL);
         font_size_control = number_combo(hwnd, FONT_SIZE_ID, 8, 28, font_size);
-        section_min_control = number_combo(hwnd, SECTION_MIN_ID, 3, 30, parse_options.section_min_equals);
-        subsection_min_control = number_combo(hwnd, SUBSECTION_MIN_ID, 2, 30, parse_options.subsection_min_stars);
         dock_button = CreateWindowExW(0, L"BUTTON", L"Dock to editor", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
             8, 128, 220, 28, hwnd, (HMENU)DOCK_BUTTON_ID, instance, NULL);
         SendMessageW(dock_button, WM_SETFONT, (WPARAM)ui_font, TRUE);
@@ -1178,8 +1192,6 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             4, 48, 240, 400, hwnd, (HMENU)TREE_ID, instance, NULL);
         SendMessageW(status_label, WM_SETFONT, (WPARAM)(ui_font ? ui_font : GetStockObject(DEFAULT_GUI_FONT)), TRUE);
         SendMessageW(font_label, WM_SETFONT, (WPARAM)ui_font, TRUE);
-        SendMessageW(section_label, WM_SETFONT, (WPARAM)ui_font, TRUE);
-        SendMessageW(subsection_label, WM_SETFONT, (WPARAM)ui_font, TRUE);
         original_tree_proc = (WNDPROC)SetWindowLongPtrW(tree, GWLP_WNDPROC, (LONG_PTR)tree_proc);
         SendMessageW(tree,TVM_SETUNICODEFORMAT,TRUE,0);
         sa_assist_init(npp, instance, hwnd, tree, settings_path);
@@ -1328,12 +1340,6 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (LOWORD(wp) == FONT_SIZE_ID) {
                 font_size = clamp_int(choice + 8, 8, 28);
                 apply_outline_font();
-            } else if (LOWORD(wp) == SECTION_MIN_ID || LOWORD(wp) == SUBSECTION_MIN_ID) {
-                if (LOWORD(wp) == SECTION_MIN_ID) parse_options.section_min_equals = clamp_int(choice + 3, 3, 30);
-                else parse_options.subsection_min_stars = clamp_int(choice + 2, 2, 30);
-                free(last_text); last_text = NULL;
-                dirty = 1;
-                refresh_outline(1);
             } else return FALSE;
             save_settings();
             return TRUE;

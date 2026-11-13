@@ -1,6 +1,14 @@
 #ifndef SAS_ASSIST_H
 #define SAS_ASSIST_H
 #include "npp_api.h"
+/* Synchronous settings messages to the outline panel; lp points to this struct.
+   SET returns 1 when saved, 2 when applied without persistence, or 0 on failure. */
+#define SA_OUTLINE_GET_RECOGNITION (WM_APP + 36)
+#define SA_OUTLINE_SET_RECOGNITION (WM_APP + 37)
+typedef struct SaOutlineRecognition {
+    int minimum_equals;
+    int minimum_stars;
+} SaOutlineRecognition;
 void sa_assist_init(NppData data, HINSTANCE module, HWND owner, HWND tree, const wchar_t *settings);
 int sa_assist_layout(int width, int height, int top, int margin);
 #ifdef SA_LIBRARY_TESTING
