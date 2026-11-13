@@ -47,6 +47,8 @@ Levels 4–6 follow the same rule. Use a heading's arrow to expand or collapse j
 
 ### Editing aids and shortcuts
 
+Press **Ctrl+Shift+O** to show or hide the SAS Outline panel. The same shortcut reopens a hidden or closed panel and keeps its docked or floating placement. Change the **Show/hide SAS Outline** entry in **Shortcuts** to assign another key. The command is also available under **Plugins > SAS Outline > Show/hide SAS Outline**.
+
 The plugin also offers optional editing aids. Select text and press **Ctrl+Shift+C** to comment it; press the same shortcut again with that selection to uncomment it. Open **Settings** in the panel for macro completion, snippets, comment toggling, indentation, structural completion, and related controls. Press **Ctrl+Alt+Shift+S** or click **Shortcuts** to open the shortcut assignment window. It shows current assignments and accepts new key combinations by double-clicking a shortcut cell and pressing and releasing the desired keys. These are default shortcuts; use the current assignments if you have changed them.
 
 ### Advanced recognition settings
@@ -55,6 +57,6 @@ The main panel recognizes supported comment headings automatically. For occasion
 
 To create a named SAS source file, choose **Plugins > SAS Outline > New SAS file...**, select a folder and name, and the plugin creates and opens it with a `.sas` extension. It refuses to overwrite an existing file.
 
-For the portable app, use Windows Open with to associate `.sas` files with `NotepadSASPortable.exe` once. Keep this fixed-name EXE in the same location. To update, place a newer versioned EXE such as `NotepadSASPortable-2.56-x64.exe` beside it; the fixed launcher opens the highest newer version. The fixed EXE works by itself when no newer version is present. Each version has separate settings and keeps earlier settings intact.
+For the portable app, use Windows Open with to associate `.sas` files with `NotepadSASPortable.exe` once. Keep this fixed-name EXE in the same location. To update, place a newer versioned EXE such as `NotepadSASPortable-2.57-x64.exe` beside it; the fixed launcher opens the highest newer version. The fixed EXE works by itself when no newer version is present. Each version has separate settings and keeps earlier settings intact.
 
 See [README.md](README.md) for building and installing the plugin.

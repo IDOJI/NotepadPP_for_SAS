@@ -1,4 +1,4 @@
-/* SAS Outline 2.43 - recognition thresholds moved to advanced settings. */
+/* SAS Outline 2.44 - show/hide outline shortcut. */
 #define UNICODE
 #define _UNICODE
 #define WIN32_LEAN_AND_MEAN
@@ -107,13 +107,14 @@ static COLORREF hierarchy_text_color(int level, COLORREF background) {
     if (level < 1 || level > 6) level = 1;
     return luminance < 128000 ? dark[level - 1] : light[level - 1];
 }
-#define COMMAND_COUNT 22
+#define COMMAND_COUNT 23
 static FuncItem commands[COMMAND_COUNT];
 static ShortcutKey deeper_shortcut = {1, 0, 1, VK_OEM_PLUS};
 static ShortcutKey shallower_shortcut = {1, 0, 1, VK_OEM_MINUS};
 static ShortcutKey select_section_shortcut = {1, 1, 1, VK_DOWN};
 static ShortcutKey reveal_shortcut = {1, 0, 1, 'S'};
 static ShortcutKey shortcuts_shortcut = {1, 1, 1, 'S'};
+static ShortcutKey toggle_outline_shortcut = {1, 0, 1, 'O'};
 static ShortcutKey comment_shortcut = {1, 0, 1, 'C'};
 static ShortcutKey complete_shortcut = {1, 1, 0, VK_SPACE};
 static ShortcutKey definition_shortcut = {1, 1, 0, 'D'};
@@ -1400,6 +1401,13 @@ static void __cdecl show_outline(void) {
 static void __cdecl hide_outline(void) {
     if (panel && !shutting_down) SendMessageW(npp.npp, NPPM_DMMHIDE, 0, (LPARAM)panel);
 }
+static void __cdecl toggle_outline(void) {
+    if (shutting_down) return;
+    /* Notepad++ hides the client itself when closing or changing dock tabs.
+       The client style also works while the host is minimized or hidden. */
+    if (panel && (GetWindowLongPtrW(panel, GWL_STYLE) & WS_VISIBLE)) hide_outline();
+    else show_outline();
+}
 static void __cdecl restore_dock(void) {
     HWND client, container, tab;
     wchar_t class_name[64];
@@ -1676,6 +1684,7 @@ __declspec(dllexport) FuncItem *__cdecl getFuncsArray(int *count) {
         lstrcpyW(commands[19].name,L"Select section to next same/higher heading"); commands[19].function=select_section_code; commands[19].shortcut=&select_section_shortcut;
         lstrcpyW(commands[20].name,L"Reveal current section in outline"); commands[20].function=reveal_current_section; commands[20].shortcut=&reveal_shortcut;
         lstrcpyW(commands[21].name,L"New SAS file..."); commands[21].function=new_sas_file;
+        lstrcpyW(commands[22].name,L"Show/hide SAS Outline"); commands[22].function=toggle_outline; commands[22].shortcut=&toggle_outline_shortcut;
     }
     *count = COMMAND_COUNT; return commands;
 }

@@ -19,6 +19,7 @@
 #define FONT_SIZE_ID 101
 #define SECTION_MIN_ID 102
 #define SUBSECTION_MIN_ID 103
+#define TEST_COMMAND_COUNT 23
 #ifndef NPPM_GETPLUGINSCONFIGDIR
 #define NPPM_GETPLUGINSCONFIGDIR (NPPMSG + 46)
 #endif
@@ -66,7 +67,7 @@ static int undo_depth, undo_groups, replacement_calls, edit_group_errors;
 static char copied_code[8192];
 static int copy_range_calls;
 static char edit_text[8192], undo_text[8192];
-static ShortcutKey mapped_shortcuts[22];
+static ShortcutKey mapped_shortcuts[TEST_COMMAND_COUNT];
 static HWND shortcuts_window;
 static HWND settings_window, advanced_window;
 static int mapper_calls, shortcut_queries;
@@ -119,7 +120,7 @@ static LRESULT CALLBACK mock_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         switch (msg) {
         case NPPM_GETMENUHANDLE: return wp == 1 ? (LRESULT)main_menu : 0;
         case WM_COMMAND:
-            if (commands && LOWORD(wp) >= 50000 && LOWORD(wp) < 50022) {
+            if (commands && LOWORD(wp) >= 50000 && LOWORD(wp) < 50000 + TEST_COMMAND_COUNT) {
                 commands[LOWORD(wp) - 50000].function(); return 0;
             }
             break;
@@ -128,7 +129,7 @@ static LRESULT CALLBACK mock_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         case NPPM_GETCURRENTBUFFERID: return buffer_id;
         case NPPM_GETSHORTCUTBYCMDID:
             ++shortcut_queries;
-            if (wp >= 50000 && wp < 50022 && lp) { *(ShortcutKey *)lp = mapped_shortcuts[wp - 50000]; return mapped_shortcuts[wp - 50000].key != 0; }
+            if (wp >= 50000 && wp < 50000 + TEST_COMMAND_COUNT && lp) { *(ShortcutKey *)lp = mapped_shortcuts[wp - 50000]; return mapped_shortcuts[wp - 50000].key != 0; }
             return FALSE;
         case NPPM_MENUCOMMAND:
             if (lp == IDM_SETTING_SHORTCUT_MAPPER) {
@@ -595,10 +596,10 @@ int main(int argc, char **argv)
     data.npp = host; data.main_view = views[0]; data.second_view = views[1];
     set_info(data);
     commands = get_functions(&command_count);
-    check(commands && command_count == 22 && commands[0].function && commands[1].function &&
+    check(commands && command_count == TEST_COMMAND_COUNT && commands[0].function && commands[1].function &&
         commands[2].function && commands[3].function && commands[4].function && commands[5].function,
         "plugin commands include explicit selection comment toggle");
-    if (!commands || command_count != 22) return 2;
+    if (!commands || command_count != TEST_COMMAND_COUNT) return 2;
     check(commands[21].function && !wcscmp(commands[21].name,L"New SAS file..."),
         "New SAS file command is registered without replacing standard New");
     check(commands[17].shortcut && commands[17].shortcut->ctrl && commands[17].shortcut->shift &&
@@ -611,6 +612,10 @@ int main(int argc, char **argv)
     check(commands[16].shortcut && commands[16].shortcut->ctrl && commands[16].shortcut->alt &&
         commands[16].shortcut->shift && commands[16].shortcut->key == 'S',
         "shortcut settings command registers Ctrl+Alt+Shift+S");
+    check(commands[22].function && !wcscmp(commands[22].name, L"Show/hide SAS Outline") &&
+        commands[22].shortcut && commands[22].shortcut->ctrl && !commands[22].shortcut->alt &&
+        commands[22].shortcut->shift && commands[22].shortcut->key == 'O',
+        "appended panel toggle registers Ctrl+Shift+O without changing earlier command indices");
     for (i = 0; i < command_count; ++i) commands[i].command_id = 50000 + i;
     for (i = 0; i < command_count; ++i) if (commands[i].shortcut) mapped_shortcuts[i] = *commands[i].shortcut;
     source = fixture;
@@ -632,10 +637,11 @@ int main(int argc, char **argv)
         SendMessageW(captured_panel, WM_COMMAND, MAKEWPARAM(204, BN_CLICKED), (LPARAM)GetDlgItem(captured_panel, 204));
         EnumThreadWindows(GetCurrentThreadId(), capture_shortcuts, 0);
         check(IsWindow(shortcuts_window) && !IsWindowVisible(shortcuts_window), "shortcut overview is created without surfacing the hidden test host");
-        check(SendMessageW(GetDlgItem(shortcuts_window, 401), LVM_GETITEMCOUNT, 0, 0) == 22 && shortcut_queries >= 21,
+        check(SendMessageW(GetDlgItem(shortcuts_window, 401), LVM_GETITEMCOUNT, 0, 0) == TEST_COMMAND_COUNT && shortcut_queries >= TEST_COMMAND_COUNT,
             "overview queries the host for all current plugin shortcuts");
         check(shortcut_cell_is(5, L"Ctrl+Shift+C") && shortcut_cell_is(7, L"Ctrl+Alt+Space") && shortcut_cell_is(0, L"Not assigned"),
             "overview shows assigned shortcuts and explicit unassigned commands");
+        check(shortcut_cell_is(22, L"Ctrl+Shift+O"), "shortcut overview includes the panel toggle default");
         selected.stateMask = LVIS_SELECTED; selected.state = LVIS_SELECTED;
         SendMessageW(GetDlgItem(shortcuts_window, 401), LVM_SETITEMSTATE, 5, (LPARAM)&selected);
         mapped_shortcuts[5].ctrl = 1; mapped_shortcuts[5].alt = 1; mapped_shortcuts[5].shift = 0; mapped_shortcuts[5].key = VK_F9;
@@ -668,6 +674,31 @@ int main(int argc, char **argv)
     SendMessageW(host, WM_COMMAND, 50004, 0); SendMessageW(host, WM_COMMAND, 50000, 0);
     check((GetWindowLongPtrW(captured_panel, GWL_STYLE) & WS_VISIBLE) != 0,
         "View show command reopens a hidden panel");
+    {
+        HWND parent = GetParent(captured_panel);
+        int edits = replacement_calls, groups = undo_groups;
+        LRESULT caret = caret_positions[current_view], anchor = selection_anchor;
+        const char *unchanged = source;
+        SendMessageW(host, WM_COMMAND, 50022, 0);
+        check(!(GetWindowLongPtrW(captured_panel, GWL_STYLE) & WS_VISIBLE), "toggle command hides the visible docked outline");
+        SendMessageW(host, WM_COMMAND, 50022, 0);
+        check((GetWindowLongPtrW(captured_panel, GWL_STYLE) & WS_VISIBLE) && GetParent(captured_panel) == parent,
+            "same toggle command restores the hidden outline in its dock location");
+        commands[4].function(); commands[22].function();
+        check((GetWindowLongPtrW(captured_panel, GWL_STYLE) & WS_VISIBLE) != 0,
+            "toggle also restores a panel hidden through the Hide menu");
+        SendMessageW(captured_panel, WM_CLOSE, 0, 0); commands[22].function();
+        check((GetWindowLongPtrW(captured_panel, GWL_STYLE) & WS_VISIBLE) != 0,
+            "toggle restores a panel hidden through its close button");
+        SetParent(captured_panel, floating_client);
+        commands[22].function(); commands[22].function();
+        check((GetWindowLongPtrW(captured_panel, GWL_STYLE) & WS_VISIBLE) && GetParent(captured_panel) == floating_client,
+            "toggle preserves floating placement instead of docking the panel");
+        SetParent(captured_panel, parent);
+        check(edits == replacement_calls && groups == undo_groups && caret == caret_positions[current_view] &&
+            anchor == selection_anchor && source == unchanged && !source_write_attempts,
+            "panel toggling preserves document content selection caret and undo history");
+    }
     MoveWindow(captured_panel, 0, 0, 500, 700, FALSE);
     check(config_directory_requests > 0, "settings path comes from the mock host config-directory API");
     check(combo_value(FONT_SIZE_ID) == 11 && combo_value(SECTION_MIN_ID) == 4 &&

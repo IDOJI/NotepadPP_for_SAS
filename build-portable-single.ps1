@@ -48,12 +48,12 @@ $config=@'
 '@
 Set-Content -LiteralPath (Join-Path $stageRoot 'config.xml') -Value $config -Encoding UTF8
 $guide=@'
-Notepad++ SAS Outline Portable 2.56 (x64)
+Notepad++ SAS Outline Portable 2.57 (x64)
 
 Share the single EXE NotepadSASPortable.exe for a stable file association.
 For future updates, place the newer versioned EXE in the same folder.
 It creates no application folder beside the EXE. First launch unpacks into:
-%LOCALAPPDATA%\SAS_Notepad_Outline\NotepadSASPortable-8.9.8-2.56-data
+%LOCALAPPDATA%\SAS_Notepad_Outline\NotepadSASPortable-8.9.8-2.57-data
 That local folder holds the program and this Windows account's settings.
 Copy the EXE to another computer to create a separate local copy there.
 The launcher never deletes files. Drop a .sas file on the EXE to open it.
@@ -63,7 +63,7 @@ The unpacked sources folder includes plugin source and matching Notepad++ source
 '@
 Set-Content -LiteralPath (Join-Path $stageRoot 'README-Portable.txt') -Value $guide -Encoding UTF8
 $sourceNote=@'
-SAS Outline 2.43 and PortableLauncher.cs are distributed under GNU GPL version 3.
+SAS Outline 2.44 and PortableLauncher.cs are distributed under GNU GPL version 3.
 This folder includes the plugin source, build scripts, and synthetic tests.
 notepad-plus-plus-8.9.8-source.zip is the matching source for the unmodified official Notepad++ binary.
 TinyCC and winapi-full retain the notices inside their included archives.
@@ -91,7 +91,7 @@ Copy-Item -LiteralPath $SourceZip -Destination (Join-Path $stageRoot 'sources\no
 $payload=Join-Path $runRoot 'payload.zip'
 [IO.Compression.ZipFile]::CreateFromDirectory($stageRoot,$payload,[IO.Compression.CompressionLevel]::Optimal,$false)
 $framework=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
-$exe=Join-Path $releaseRoot 'NotepadSASPortable-2.56-x64.exe'
+$exe=Join-Path $releaseRoot 'NotepadSASPortable-2.57-x64.exe'
 if(Test-Path -LiteralPath $exe){throw 'Versioned EXE already exists; choose a new output name instead of overwriting it.'}
 & (Join-Path $framework 'csc.exe') /nologo /target:winexe /platform:x64 /optimize+ "/out:$exe" "/win32icon:$icon" "/resource:$payload,payload.zip" /reference:System.Windows.Forms.dll /reference:System.IO.Compression.dll $launcher
 if($LASTEXITCODE -ne 0){throw 'Portable launcher compilation failed.'}
