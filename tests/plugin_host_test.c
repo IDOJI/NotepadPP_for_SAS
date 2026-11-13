@@ -44,7 +44,7 @@ static FuncItem *commands;
 static NotifyFn notify_plugin;
 static wchar_t settings_directory[MAX_PATH], settings_file[MAX_PATH];
 static int config_directory_requests;
-static HMENU main_menu, view_menu;
+static HMENU main_menu, view_menu, file_menu;
 static HWND right_container, right_client, floating_container, floating_client, floating_tab;
 static WNDPROC original_tab_proc;
 static int dock_calls;
@@ -556,9 +556,13 @@ int main(int argc, char **argv)
     views[1] = CreateWindowExW(0, window_class.lpszClassName, L"Mock second editor",
         WS_CHILD, 0, 0, 600, 500, host, NULL, executable, NULL);
     check(host && views[0] && views[1], "create isolated hidden host and editor windows");
-    main_menu = CreateMenu(); view_menu = CreatePopupMenu();
+    main_menu = CreateMenu(); view_menu = CreatePopupMenu(); file_menu = CreatePopupMenu();
     AppendMenuW(view_menu, MF_STRING, 44084, L"Function List");
     AppendMenuW(main_menu, MF_POPUP, (UINT_PTR)view_menu, L"View");
+    AppendMenuW(file_menu, MF_STRING, 41001, L"New");
+    AppendMenuW(file_menu, MF_STRING, 41002, L"Open...");
+    /* File is deliberately not the first top-level menu. */
+    AppendMenuW(main_menu, MF_POPUP, (UINT_PTR)file_menu, L"File");
     SetMenu(host, main_menu);
     right_container = CreateWindowExW(0, window_class.lpszClassName, L"Right dock", WS_CHILD,
         0, 0, 500, 500, host, NULL, executable, NULL);
@@ -573,7 +577,7 @@ int main(int argc, char **argv)
     floating_tab = CreateWindowExW(0, WC_TABCONTROLW, L"", WS_CHILD,
         0, 0, 500, 30, floating_container, (HMENU)1027, executable, NULL);
     original_tab_proc = (WNDPROC)SetWindowLongPtrW(floating_tab, GWLP_WNDPROC, (LONG_PTR)dock_tab_proc);
-    check(main_menu && view_menu && right_client && floating_client && floating_tab && original_tab_proc,
+    check(main_menu && view_menu && file_menu && right_client && floating_client && floating_tab && original_tab_proc,
         "create isolated View menu and dock containers");
     plugin = LoadLibraryA(argc > 1 ? argv[1] : "dist\\SASOutline.dll");
     check(plugin != NULL, "load actual native plugin DLL");
@@ -629,6 +633,32 @@ int main(int argc, char **argv)
     event(NPPN_READY, 0); event(NPPN_NATIVELANGCHANGED, 0);
     check(GetMenuItemCount(view_menu) == 2 && GetSubMenu(view_menu, 0) == outline_menu,
         "repeated READY and language notification do not duplicate View menu");
+    {
+        wchar_t label[80] = L"";
+        HMENU old_file = file_menu;
+        check(GetMenuItemCount(file_menu) == 3 && GetMenuItemID(file_menu, 0) == 41001 &&
+            GetMenuItemID(file_menu, 1) == (UINT)commands[21].command_id && GetMenuItemID(file_menu, 2) == 41002,
+            "File menu adds the existing New SAS command immediately below New without replacing New or Open");
+        GetMenuStringW(file_menu, (UINT)commands[21].command_id, label, 80, MF_BYCOMMAND);
+        check(!wcscmp(label, L"New SAS file..."), "File menu names the SAS file creation command clearly");
+        event(NPPN_READY, 0); event(NPPN_NATIVELANGCHANGED, 0);
+        check(GetMenuItemCount(file_menu) == 3, "repeated startup and language events do not duplicate the File entry");
+        RemoveMenu(file_menu, (UINT)commands[21].command_id, MF_BYCOMMAND);
+        event(NPPN_NATIVELANGCHANGED, 0);
+        check(GetMenuItemCount(file_menu) == 3 && GetMenuItemID(file_menu, 1) == (UINT)commands[21].command_id,
+            "language refresh restores an entry removed by rebuilding the same File menu");
+        RemoveMenu(main_menu, 1, MF_BYPOSITION);
+        file_menu = CreatePopupMenu();
+        AppendMenuW(file_menu, MF_STRING, 41001, L"새로 만들기");
+        AppendMenuW(file_menu, MF_STRING, 41002, L"열기...");
+        AppendMenuW(main_menu, MF_POPUP, (UINT_PTR)file_menu, L"파일");
+        event(NPPN_NATIVELANGCHANGED, 0);
+        check(GetMenuItemCount(file_menu) == 3 && GetMenuItemID(file_menu, 1) == (UINT)commands[21].command_id,
+            "File entry follows the built-in New command after menu replacement and localization");
+        check(GetMenuItemCount(old_file) == 2 && GetMenuItemID(old_file, 0) == 41001 && GetMenuItemID(old_file, 1) == 41002,
+            "replacing the File menu cleans up only the old plugin entry");
+        DestroyMenu(old_file);
+    }
     check(GetDlgItem(captured_panel, 104) != NULL, "panel exposes a dock recovery button");
     {
         NotificationPrefix remapped = {0}; LVITEMW selected = {0}; HWND before;
@@ -1741,6 +1771,8 @@ int main(int argc, char **argv)
     event(NPPN_SHUTDOWN, 0);
     check(GetMenuItemCount(view_menu) == 1 && GetMenuItemID(view_menu, 0) == 44084,
         "shutdown removes only the plugin View menu");
+    check(GetMenuItemCount(file_menu) == 2 && GetMenuItemID(file_menu, 0) == 41001 && GetMenuItemID(file_menu, 1) == 41002,
+        "shutdown removes only the plugin File entry and preserves native commands");
     check(!IsWindow(old_panel) && !modeless_registered, "shutdown unregisters and destroys panel");
     check(!IsWindow(shortcuts_window), "shutdown destroys the shortcuts window before DLL unloading");
     check(!IsWindow(settings_window) && !IsWindow(advanced_window),
@@ -1762,6 +1794,8 @@ int main(int argc, char **argv)
     for (i = 0; i < command_count; ++i) commands[i].command_id = 50000 + i;
     source = configurable_fixture;
     event(NPPN_READY, 0);
+    check(GetMenuItemCount(file_menu) == 3 && GetMenuItemID(file_menu, 1) == (UINT)commands[21].command_id,
+        "File entry returns exactly once after a genuine DLL reload");
     check(SendDlgItemMessageW(captured_panel,114,CB_GETCURSEL,0,0)==3,"level limit survives a genuine DLL unload and reload");
     check(combo_value(FONT_SIZE_ID) == 18 && combo_value(SECTION_MIN_ID) == 5 &&
         combo_value(SUBSECTION_MIN_ID) == 6 && font_height() < default_height,

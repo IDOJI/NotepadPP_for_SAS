@@ -55,8 +55,8 @@ The plugin also offers optional editing aids. Select text and press **Ctrl+Shift
 
 The main panel recognizes supported comment headings automatically. For occasional adjustment, open **Settings → 고급 옵션...** (Advanced options). **등호 구분선의 최소 = 개수** sets the minimum equals count (3–30); **별표 제목·구분선의 최소 * 개수** sets the minimum stars count (2–30). Click **적용** (Apply) to save both values and refresh the outline. Closing without Apply discards edits to these controls. Existing saved values are retained; fresh installations default to 4 and 4. Explicit `#` heading levels are independent of these counts. The main panel keeps the **Font (pt)** control for text size.
 
-To create a named SAS source file, choose **Plugins > SAS Outline > New SAS file...**, select a folder and name, and the plugin creates and opens it with a `.sas` extension. It refuses to overwrite an existing file.
+To create a named SAS source file, choose **File > New SAS file...**, immediately below the standard **New** item. Select a folder and name, and the plugin creates and opens it with a `.sas` extension. It refuses to overwrite an existing file. The same command remains available under **Plugins > SAS Outline > New SAS file...**.
 
-For the portable app, use Windows Open with to associate `.sas` files with `NotepadSASPortable.exe` once. Keep this fixed-name EXE in the same location. To update, place a newer versioned EXE such as `NotepadSASPortable-2.57-x64.exe` beside it; the fixed launcher opens the highest newer version. The fixed EXE works by itself when no newer version is present. Each version has separate settings and keeps earlier settings intact.
+For the portable app, use Windows Open with to associate `.sas` files with `NotepadSASPortable.exe` once. Keep this fixed-name EXE in the same location. To update, place a newer versioned EXE such as `NotepadSASPortable-2.58-x64.exe` beside it; the fixed launcher opens the highest newer version. The fixed EXE works by itself when no newer version is present. Each version has separate settings and keeps earlier settings intact.
 
 See [README.md](README.md) for building and installing the plugin.

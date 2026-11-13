@@ -1,4 +1,4 @@
-/* SAS Outline 2.44 - show/hide outline shortcut. */
+/* SAS Outline 2.45 - New SAS file entry in the native File menu. */
 #define UNICODE
 #define _UNICODE
 #define WIN32_LEAN_AND_MEAN
@@ -121,6 +121,7 @@ static ShortcutKey definition_shortcut = {1, 1, 0, 'D'};
 static ShortcutKey references_shortcut = {1, 1, 0, 'R'};
 static DockData dock_data;
 static HMENU added_view_parent, added_view_popup;
+static HMENU added_file_parent;
 static void __cdecl restore_dock(void);
 static void __cdecl hide_outline(void);
 static void update_current_item(void);
@@ -259,6 +260,36 @@ static void add_view_menu(void) {
         DestroyMenu(popup); return;
     }
     added_view_parent = view; added_view_popup = popup;
+    DrawMenuBar(npp.npp);
+}
+
+static void remove_file_menu(void) {
+    if (IsMenu(added_file_parent) && commands[21].command_id > 0)
+        RemoveMenu(added_file_parent, (UINT)commands[21].command_id, MF_BYCOMMAND);
+    added_file_parent = NULL;
+}
+
+static void add_file_menu(void) {
+    HMENU main_menu, file = NULL;
+    int i, position;
+    if (shutting_down || commands[21].command_id <= 0) return;
+    main_menu = (HMENU)SendMessageW(npp.npp, NPPM_GETMENUHANDLE, 1, 0);
+    /* IDM_FILE_NEW is stable across menu languages and top-level ordering. */
+    for (i = 0; main_menu && i < GetMenuItemCount(main_menu); ++i) {
+        HMENU candidate = GetSubMenu(main_menu, i);
+        if (candidate && GetMenuState(candidate, 41001, MF_BYCOMMAND) != (UINT)-1) { file = candidate; break; }
+    }
+    if (!file) return;
+    if (file != added_file_parent) remove_file_menu();
+    if (GetMenuState(file, (UINT)commands[21].command_id, MF_BYCOMMAND) != (UINT)-1) {
+        added_file_parent = file; return;
+    }
+    for (position = 0; position < GetMenuItemCount(file); ++position)
+        if (GetMenuItemID(file, position) == 41001) break;
+    if (position >= GetMenuItemCount(file)) return;
+    if (!InsertMenuW(file, (UINT)position + 1, MF_BYPOSITION | MF_STRING,
+                     (UINT_PTR)commands[21].command_id, L"New SAS file...")) return;
+    added_file_parent = file;
     DrawMenuBar(npp.npp);
 }
 
@@ -1696,9 +1727,9 @@ __declspec(dllexport) void __cdecl beNotified(NotificationPrefix *event) {
     if(event->header.code==1005) clear_expand_exclusions((LRESULT)event->header.idFrom); /* NPPN_FILECLOSED */
     sa_assist_notify(event);
     sa_shortcuts_notify(event);
-    if (event->header.code == NPPN_READY) { sa_shortcuts_init(npp, instance, commands, COMMAND_COUNT); add_view_menu(); show_outline();
+    if (event->header.code == NPPN_READY) { sa_shortcuts_init(npp, instance, commands, COMMAND_COUNT); add_view_menu(); add_file_menu(); show_outline();
         if(!reveal_hook) reveal_hook=SetWindowsHookExW(WH_GETMESSAGE,reveal_key_hook,NULL,GetWindowThreadProcessId(npp.npp,NULL)); return; }
-    if (event->header.code == NPPN_NATIVELANGCHANGED) { add_view_menu(); return; }
+    if (event->header.code == NPPN_NATIVELANGCHANGED) { add_view_menu(); add_file_menu(); return; }
     if (event->header.code == SCN_UPDATEUI || event->header.code == SCN_FOCUSIN) {
         if (panel && event->header.hwndFrom == active_view()) update_current_item();
         return;
@@ -1710,6 +1741,7 @@ __declspec(dllexport) void __cdecl beNotified(NotificationPrefix *event) {
         sa_assist_shutdown();
         sa_shortcuts_shutdown();
         remove_view_menu();
+        remove_file_menu();
         if (panel) {
             SendMessageW(npp.npp, NPPM_MODELESSDIALOG, 1, (LPARAM)panel);
             KillTimer(panel, REFRESH_TIMER);
