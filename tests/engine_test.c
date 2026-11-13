@@ -109,6 +109,10 @@ int main(void) {
     check(f && strstr(f, "\n  raw text\n;\n"), "formatter preserves inline data bytes"); free(f); sa_free(&d);
     check(sa_snippet("pfreq", "\n", "", &e) && e.count == 2 && strstr(e.text, "proc freq data="), "PROC FREQ snippet stops"); sa_edit_free(&e);
     check(sa_snippet("psql", "\r\n", "    ", &e) && e.count == 3 && strstr(e.text, "\r\n    quit;"), "SQL snippet and CRLF indentation"); sa_edit_free(&e);
+    check(sa_snippet("%MACRO", "\r\n", "  ", &e) && e.count == 3 &&
+        !strcmp(e.text, "%macro ();\r\n      \r\n  %mend;"), "macro definition template includes parameters body and MEND with CRLF indentation"); sa_edit_free(&e);
+    check(sa_snippet("%DO", "\n", "", &e) && e.count == 1 && !strcmp(e.text, "%do;\n    \n%end;"), "macro DO template includes END"); sa_edit_free(&e);
+    check(sa_snippet("%IF", "\n", "", &e) && e.count == 2 && !strcmp(e.text, "%if  %then %do;\n    \n%end;"), "macro IF template includes condition body and END"); sa_edit_free(&e);
     d = parse("%macro q(a=%str(a,b; c),b=%str(%'));\n%mend;\n%let out=x; title \"Result &out\";");
     check(d.nm == 1 && d.macros[0].valid && d.macros[0].count == 2 && d.nd == 0, "macro quoting masks commas semicolons and escaped unmatched quote");
     { int refs = 0; for (i = 0; i < d.ns; ++i) if (d.symbols[i].kind == SA_SYM_VAR && !d.symbols[i].definition && sa_equal(d.symbols[i].name, "out")) ++refs; check(refs == 1, "macro references in double quoted strings indexed"); } sa_free(&d);

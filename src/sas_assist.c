@@ -30,7 +30,7 @@ static HWND move_children_checkbox;
 #define NPPM_ALLOCATEINDICATOR (NPPMSG + 113)
 enum { OPT_PAIR, OPT_QUOTES, OPT_STRUCTURE, OPT_INDENT, OPT_KEYWORDS, OPT_MACROS, OPT_SYMBOLS, OPT_SKELETON, OPT_TAB, OPT_WARN, OPT_FOLD, OPT_WATCH, OPT_COUNT };
 static const wchar_t *option_labels[OPT_COUNT] = {
- L"Auto-close parentheses / wrap selection", L"Auto-close quotes / wrap selection", L"Complete DO / %DO / %MACRO blocks",
+ L"Auto-close parentheses / wrap selection", L"Auto-close quotes / wrap selection", L"Complete DO / macro blocks and statement templates",
  L"Automatic indentation", L"SAS keyword / PROC / function completion", L"Current file and library macro completion",
  L"Current document symbol completion", L"Insert macro parameter skeleton", L"Tab through snippet parameters",
  L"Show structural warnings", L"Parser folding (replaces SAS view fold levels)", L"Watch macro folders automatically"
@@ -51,6 +51,7 @@ static SaDoc doc;
 static HWND doc_view;
 static LRESULT doc_id;
 static unsigned doc_generation, folds_generation, rows_generation;
+static size_t first_edit = (size_t)-1;
 static int rows_mode = -1, fold_cache_valid, fold_cache_lines;
 static int *fold_cache;
 static DWORD last_edit;
@@ -77,6 +78,7 @@ static int stop_count, stop_index, snippet_internal;
 static size_t pair_positions[128]; static char pair_chars[128]; static int pair_count;
 static HWND pair_view; static LRESULT pair_doc;
 static char completion_list[32768]; static size_t completion_start; static HWND completion_view; static LRESULT completion_doc;
+static char shown_completion_list[32768];
 typedef struct { int pending, posted; LRESULT doc, caret; DWORD edited; } CompletionRequest;
 static CompletionRequest completion_request[2];
 static UINT completion_message;
@@ -85,6 +87,7 @@ static HWND retry_view; static LRESULT retry_doc, retry_caret; static unsigned r
 static void complete(int manual);
 static void flush_completion(HWND v);
 static void retry_completion(void);
+static void fast_completion(HWND v);
 static char last_breadcrumb[1024];
 static char current_section[256];
 static unsigned section_generation;
@@ -129,7 +132,7 @@ static int analyze(void) {
     text = malloc((size_t)length + 1); if (!text) return 0;
     SendMessageW(v, SCI_GETTEXT, length + 1, (LPARAM)text); text[length] = 0;
     if (!sa_parse(text, (size_t)length, &next)) { free(text); return 0; }
-    free(text); sa_free(&doc); doc = next; changed = 0; doc_view = v; doc_id = id; ++doc_generation; return 1;
+    free(text); sa_free(&doc); doc = next; changed = 0; doc_view = v; doc_id = id; first_edit = (size_t)-1; ++doc_generation; return 1;
 }
 static void replace(HWND v, size_t a, size_t b, const char *text, size_t anchor, size_t caret) {
     ++busy;
@@ -314,30 +317,64 @@ static void candidate(const char *value, const char *pre) {
     }
     if (used) strcat(completion_list, "\n"); strcat(completion_list, value);
 }
-static void complete(int manual) {
-    char pre[128], item[160], words[4096]; size_t a, b; int i; HWND v = active(); SaLibraryIndex *index;
+static int list_contains(const char *list, const char *name) {
+    size_t length = strlen(name);
+    while (*list) { const char *end = strchr(list, '\n'); size_t n = end ? (size_t)(end - list) : strlen(list);
+        if (n == length && !_strnicmp(list, name, n)) return 1;
+        if (!end) break; list = end + 1;
+    }
+    return 0;
+}
+static void macro_candidates(HWND v, const char *pre, size_t caret) {
+    SaLibraryIndex *index; int i; char item[160], words[1024], *word;
     unsigned generation = 0;
+    static const char *builtins = "%MACRO %MEND %DO %END %IF %THEN %ELSE %LET %LOCAL %GLOBAL %PUT %INCLUDE %RETURN %GOTO %WHILE %UNTIL %SYSFUNC %QSYSFUNC %EVAL %SYSEVALF %SCAN %QSCAN %SUBSTR %QSUBSTR %UPCASE %QUPCASE %LENGTH %INDEX %SYMEXIST %SUPERQ %STR %NRSTR %QUOTE %NRQUOTE %BQUOTE %NRBQUOTE %UNQUOTE";
+    if (opt[OPT_KEYWORDS]) { strcpy(words, builtins); word = strtok(words, " "); while (word) { candidate(word, pre); word = strtok(NULL, " "); } }
+    if (!opt[OPT_MACROS]) return;
+    for (i = 0; i < doc.nm; ++i) { sprintf(item, "%%%s", doc.macros[i].name); candidate(item, pre); }
+    if ((index = sa_library_acquire(&library)) != NULL) { int f, m;
+        generation = index->generation;
+        for (f = 0; f < index->nf; ++f) for (m = 0; m < index->files[f].doc.nm; ++m) { sprintf(item, "%%%s", index->files[f].doc.macros[m].name); candidate(item, pre); }
+        sa_library_release(index);
+    }
+    { int updating; EnterCriticalSection(&library.lock);
+        updating = library.updating || (library.current && library.current->generation != generation);
+        LeaveCriticalSection(&library.lock);
+        if (updating) { retry_view = v; retry_doc = buffer(); retry_caret = (LRESULT)caret; retry_generation = generation; }
+    }
+}
+static void show_completion(HWND v, const char *pre, size_t a, size_t b) {
+    char selected[256] = ""; int owns = completion_view == v && completion_doc == buffer() && completion_start == a;
+    if (owns && SendMessageW(v, SCI_AUTOCACTIVE, 0, 0)) {
+        LRESULT n = SendMessageW(v, SCI_AUTOCGETCURRENTTEXT, 0, 0);
+        if (n > 0 && n < sizeof(selected)) SendMessageW(v, SCI_AUTOCGETCURRENTTEXT, 0, (LPARAM)selected);
+    }
+    if (*completion_list) {
+        int keep = *selected && list_contains(completion_list, selected) && !_strnicmp(selected, pre, strlen(pre));
+        if (keep && !strcmp(completion_list, shown_completion_list)) return;
+        completion_start = a; completion_view = v; completion_doc = buffer();
+        SendMessageW(v, SCI_AUTOCSETSEPARATOR, '\n', 0); SendMessageW(v, SCI_AUTOCSETIGNORECASE, TRUE, 0);
+        SendMessageW(v, SCI_AUTOCSETORDER, SC_ORDER_CUSTOM, 0); SendMessageW(v, SCI_AUTOCSETMAXHEIGHT, 12, 0);
+        SendMessageW(v, SCI_AUTOCSETCHOOSESINGLE, FALSE, 0);
+        SendMessageW(v, SCI_AUTOCSTOPS, 0, (LPARAM)""); SendMessageW(v, SCI_AUTOCSETFILLUPS, 0, (LPARAM)"");
+        strcpy(shown_completion_list, completion_list);
+        SendMessageW(v, SCI_AUTOCSHOW, b - a, (LPARAM)completion_list);
+        if (keep) SendMessageW(v, SCI_AUTOCSELECT, 0, (LPARAM)selected);
+    } else if (completion_view == v) {
+        if (*selected && list_contains(shown_completion_list, selected)) SendMessageW(v, SCI_AUTOCCANCEL, 0, 0);
+        completion_view = NULL;
+    }
+}
+static void complete(int manual) {
+    char pre[128], item[160], words[4096]; size_t a, b; int i; HWND v = active();
     static const char *keywords = "DATA PROC RUN QUIT DO END SELECT WHEN OTHERWISE IF THEN ELSE SET MERGE BY WHERE KEEP DROP RENAME LENGTH FORMAT INFORMAT LABEL ARRAY OUTPUT RETAIN LIBNAME FILENAME INPUT INFILE DATALINES CARDS TITLE FOOTNOTE ODS MODEL CLASS VAR TABLES WEIGHT FREQ ID MEANS STD SUM MIN MAX N NMISS CMISS MISSING CAT CATS CATX SUBSTR SCAN COMPRESS INPUT PUT INTCK INTNX TODAY DATE DATETIME LOG EXP SQRT ABS ROUND COALESCE";
     static const char *procedures = "APPEND CONTENTS DATASETS EXPORT FORMAT FREQ GLM IMPORT LIFETEST LOESS LOGISTIC MEANS MIXED NPAR1WAY PHREG PRINT REPORT SORT SQL SUMMARY TABULATE TRANSPOSE UNIVARIATE";
     retry_view = NULL;
     if (!editable(v)) { if (manual) tell(L"Completion needs a writable SAS file (.sas) and one caret."); return; }
     if (!prefix(pre, &a, &b)) { if (manual) tell(L"Type a SAS name at the caret. Comments, strings and inline data are skipped."); return; }
     completion_list[0] = 0;
-    if (*pre == '%' && opt[OPT_MACROS]) {
-        for (i = 0; i < doc.nm; ++i) { sprintf(item, "%%%s", doc.macros[i].name); candidate(item, pre); }
-        if ((index = sa_library_acquire(&library)) != NULL) { int f, m;
-            generation = index->generation;
-            for (f = 0; f < index->nf; ++f) for (m = 0; m < index->files[f].doc.nm; ++m) { sprintf(item, "%%%s", index->files[f].doc.macros[m].name); candidate(item, pre); }
-            sa_library_release(index);
-        }
-        /* A prefix typed before the first scan or a rescan finishes must not
-           require another keystroke once the new snapshot becomes available. */
-        { int updating; EnterCriticalSection(&library.lock);
-            updating = library.updating || (library.current && library.current->generation != generation);
-            LeaveCriticalSection(&library.lock);
-            if (updating) { retry_view = v; retry_doc = buffer(); retry_caret = (LRESULT)b; retry_generation = generation; }
-        }
-    } else {
+    if (*pre == '%') macro_candidates(v, pre, b);
+    else {
         if (opt[OPT_KEYWORDS]) { char *p; size_t before = a; int t;
             while (before && isspace((unsigned char)doc.text[before - 1])) --before; t = before ? sa_token_at(&doc, before - 1) : -1;
             strcpy(words, sa_token_is(&doc, t, "proc") ? procedures : keywords);
@@ -347,18 +384,32 @@ static void complete(int manual) {
             sprintf(item, "%s%s", doc.symbols[i].kind == SA_SYM_VAR ? "&" : "", doc.symbols[i].name); candidate(item, pre);
         }
     }
-    if (*completion_list) {
-        completion_start = a; completion_view = v; completion_doc = buffer();
-        SendMessageW(v, SCI_AUTOCSETSEPARATOR, '\n', 0); SendMessageW(v, SCI_AUTOCSETIGNORECASE, TRUE, 0);
-        SendMessageW(v, SCI_AUTOCSETORDER, SC_ORDER_CUSTOM, 0); SendMessageW(v, SCI_AUTOCSETMAXHEIGHT, 12, 0);
-        SendMessageW(v, SCI_AUTOCSETCHOOSESINGLE, FALSE, 0);
-        SendMessageW(v, SCI_AUTOCSHOW, b - a, (LPARAM)completion_list);
-    } else {
-        if (completion_view == v) { SendMessageW(v, SCI_AUTOCCANCEL, 0, 0); completion_view = NULL; }
-        if (manual) tell(retry_view ? L"Library is updating. Matching macros will appear when ready." : L"No matching SAS completion. Check the macro name and Settings.");
-    }
+    show_completion(v, pre, a, b);
+    if (!*completion_list && manual) tell(retry_view ? L"Library is updating. Matching macros will appear when ready." : L"No matching SAS completion. Check the macro name and Settings.");
 }
 void __cdecl sa_assist_complete(void) { changed = 1; complete(1); }
+/* Restore macro candidates after native input without parsing the whole file.
+   Cached lexical context is valid only before the earliest outstanding edit. */
+static void fast_completion(HWND v) {
+    CompletionRequest *request = &completion_request[v == host.second_view];
+    char pre[128]; size_t a, b, i; LRESULT caret;
+    if (!request->pending || busy || !initialized || v != active() || request->doc != buffer() ||
+        !SendMessageW(v, SCI_GETFOCUS, 0, 0) || !editable(v) || !doc.text || doc_view != v || doc_id != buffer()) return;
+    caret = SendMessageW(v, SCI_GETCURRENTPOS, 0, 0);
+    if (caret < 0 || request->caret != caret || SendMessageW(v, SCI_GETANCHOR, 0, 0) != caret) return;
+    a = b = (size_t)caret;
+    while (a && b - a < sizeof(pre) - 1) {
+        int c = (int)SendMessageW(v, SCI_GETCHARAT, a - 1, 0);
+        if (!isalnum((unsigned char)c) && c != '_') break;
+        --a;
+    }
+    if (!a || SendMessageW(v, SCI_GETCHARAT, a - 1, 0) != '%') return;
+    --a;
+    if (b - a >= sizeof(pre) || a > doc.length || (first_edit != (size_t)-1 && a > first_edit) || sa_context(&doc, a)) return;
+    for (i = 0; i < b - a; ++i) pre[i] = (char)SendMessageW(v, SCI_GETCHARAT, a + i, 0);
+    pre[i] = 0; completion_list[0] = 0; retry_view = NULL;
+    macro_candidates(v, pre, b); show_completion(v, pre, a, b);
+}
 static void flush_completion(HWND v) {
     CompletionRequest *request = &completion_request[v == host.second_view];
     if (!request->pending || busy || !initialized) return;
@@ -432,6 +483,18 @@ static int expand_macro(HWND v, const char *name, size_t a, size_t b) {
     }
     free(macro); return ok;
 }
+static int block_keyword(const char *name) {
+    return sa_equal(name, "%MACRO") || sa_equal(name, "%DO") || sa_equal(name, "%IF") || sa_equal(name, "%LET");
+}
+static int expand_keyword(HWND v, const char *name, size_t a, size_t b) {
+    SaEdit edit; char indent[201]; size_t end;
+    if (!opt[OPT_STRUCTURE] || !block_keyword(name) || !standalone_call(a, b, &end)) return 0;
+    copy_indent(a, indent);
+    if (!sa_snippet(name, eol(v), indent, &edit)) return 0;
+    completion_view = retry_view = NULL; completion_request[v == host.second_view].pending = 0;
+    SendMessageW(v, SCI_AUTOCCANCEL, 0, 0);
+    insert_edit(v, a, end, &edit, 1); sa_edit_free(&edit); return 1;
+}
 static int expand_exact_macro(HWND v) {
     size_t a, b, p, end; char name[128];
     if (!opt[OPT_MACROS] || !opt[OPT_SKELETON]) return 0;
@@ -445,22 +508,31 @@ static int expand_exact_macro(HWND v) {
     memcpy(name, doc.text + a, b - a); name[b - a] = 0;
     return expand_macro(v, name, a, p);
 }
-static int accept_completion(HWND v) {
-    char name[256], pre[128]; size_t a, b; LRESULT size;
-    if (completion_view != v || completion_doc != buffer() || !SendMessageW(v, SCI_AUTOCACTIVE, 0, 0)) return 0;
-    size = SendMessageW(v, SCI_AUTOCGETCURRENTTEXT, 0, 0); if (size <= 0 || size >= sizeof(name)) return 0;
-    SendMessageW(v, SCI_AUTOCGETCURRENTTEXT, 0, (LPARAM)name);
-    { const char *p = completion_list; int found = 0;
-        while (*p) { const char *z = strchr(p, '\n'); size_t n = z ? (size_t)(z - p) : strlen(p);
-            if (strlen(name) == n && !memcmp(p, name, n)) { found = 1; break; } if (!z) break; p = z + 1;
-        }
-        if (!found) { completion_view = NULL; return 0; }
-    }
-    if (!prefix(pre, &a, &b) || a != completion_start || _strnicmp(name, pre, strlen(pre))) return 0;
+static int accept_choice(HWND v, const char *choice) {
+    char name[256], pre[128]; size_t a, b; int owns;
+    if (!choice || strlen(choice) >= sizeof(name) - 1 || !editable(v)) return 0;
+    strcpy(name, choice); /* The notification text becomes invalid on cancel. */
+    owns = completion_view == v && completion_doc == buffer() && list_contains(completion_list, name);
+    if (!prefix(pre, &a, &b)) return 0;
+    if (!owns) {
+        if (*pre != '%' || !opt[OPT_KEYWORDS]) return 0;
+        if (*name != '%') { memmove(name + 1, name, strlen(name) + 1); name[0] = '%'; }
+        if (!block_keyword(name)) return 0;
+    } else if (a != completion_start) return 0;
+    if (_strnicmp(name, pre, strlen(pre))) return 0;
+    if (expand_keyword(v, name, a, b)) return 1;
     if (expand_macro(v, name, a, b)) return 1;
+    completion_request[v == host.second_view].pending = 0;
     retry_view = NULL; SendMessageW(v, SCI_AUTOCCANCEL, 0, 0);
     replace(v, a, b, name, a + strlen(name), a + strlen(name));
     completion_view = NULL; return 1;
+}
+static int accept_completion(HWND v) {
+    char name[256]; LRESULT size;
+    if (!SendMessageW(v, SCI_AUTOCACTIVE, 0, 0)) return 0;
+    size = SendMessageW(v, SCI_AUTOCGETCURRENTTEXT, 0, 0); if (size <= 0 || size >= sizeof(name)) return 0;
+    SendMessageW(v, SCI_AUTOCGETCURRENTTEXT, 0, (LPARAM)name);
+    return accept_choice(v, name);
 }
 static int current_symbol(char *name, int *kind) {
     size_t p; int t; if (!analyze()) return 0;
@@ -592,8 +664,7 @@ static LRESULT CALLBACK editor_proc(HWND v, UINT msg, WPARAM wp, LPARAM lp, UINT
     (void)subclass_id; (void)ref;
     if (msg == completion_message && wp == (WPARAM)module_handle) {
         completion_request[vi].posted = 0;
-        /* This posted message runs after native input. The quiet-period timer
-           coalesces a burst instead of parsing the document for every letter. */
+        fast_completion(v);
         return 0;
     }
     if (msg == WM_TIMER && wp == completion_message) {
@@ -643,7 +714,10 @@ static LRESULT CALLBACK editor_proc(HWND v, UINT msg, WPARAM wp, LPARAM lp, UINT
             if (p <= doc.length && a <= b && b <= doc.length) {
                 if (wp == '\t' && !context && a == b) {
                     char name[128], indent[201]; size_t s, z;
-                    if (prefix(name, &s, &z)) { copy_indent(s, indent); if (sa_snippet(name, eol(v), indent, &edit)) { insert_edit(v, s, z, &edit, 1); sa_edit_free(&edit); handled = 1; } }
+                    if (prefix(name, &s, &z)) {
+                        if (*name == '%') handled = expand_keyword(v, name, s, z);
+                        else { copy_indent(s, indent); if (sa_snippet(name, eol(v), indent, &edit)) { insert_edit(v, s, z, &edit, 1); sa_edit_free(&edit); handled = 1; } }
+                    }
                 } else if (wp == '\r' && a == b && (opt[OPT_INDENT] || opt[OPT_STRUCTURE] || semi_mode)) {
                     if (sa_enter(&doc, p, eol(v), indent_width(v), opt[OPT_STRUCTURE], semi_mode, &edit)) {
                         if (!opt[OPT_INDENT] && !opt[OPT_STRUCTURE]) { int semi = edit.text[0] == ';'; sprintf(edit.text, "%s%s", semi ? ";" : "", eol(v)); edit.caret = strlen(edit.text); }
@@ -673,7 +747,7 @@ static LRESULT CALLBACK editor_proc(HWND v, UINT msg, WPARAM wp, LPARAM lp, UINT
        for IME/direct notifications. Nested SCI_* queries must not flush it. */
     if (native_msg == WM_CHAR || native_msg == WM_IME_COMPOSITION || native_msg == WM_IME_CHAR) {
         LRESULT result; ++input_depth[vi]; result = DefSubclassProc(v, native_msg, native_wp, lp);
-        --input_depth[vi]; return result;
+        --input_depth[vi]; if (!input_depth[vi]) fast_completion(v); return result;
     }
     return DefSubclassProc(v, native_msg, native_wp, lp);
 }
@@ -879,6 +953,8 @@ void sa_assist_notify(NotificationPrefix *prefix_event) {
     struct SCNotification *e = (struct SCNotification *)prefix_event; UINT code = prefix_event->header.code;
     if (!initialized) return;
     if (code == SCN_MODIFIED && (prefix_event->modification_type & (SC_MOD_INSERTTEXT | SC_MOD_DELETETEXT))) {
+        if (e->nmhdr.hwndFrom == doc_view && buffer() == doc_id && e->position >= 0 && (size_t)e->position < first_edit)
+            first_edit = (size_t)e->position;
         changed = 1; last_edit = edit_clock();
         if (e->linesAdded) fold_cache_valid = 0;
         if (pair_count && e->nmhdr.hwndFrom == pair_view) {
@@ -901,12 +977,14 @@ void sa_assist_notify(NotificationPrefix *prefix_event) {
     if (busy) return;
     if (code == SCN_UPDATEUI && e->nmhdr.hwndFrom == active()) caret_display();
     if (code == SCN_CHARADDED && e->nmhdr.hwndFrom == active()) {
+        LRESULT caret = SendMessageW(e->nmhdr.hwndFrom, SCI_GETCURRENTPOS, 0, 0);
+        if (caret > 0 && (size_t)(caret - 1) < first_edit) first_edit = (size_t)(caret - 1);
         retry_view = NULL; changed = 1; last_edit = edit_clock();
         if ((e->ch >= 0 && e->ch < 128 && isalnum(e->ch)) || e->ch == '%' || e->ch == '&' || e->ch == '_') queue_completion(e->nmhdr.hwndFrom);
         else completion_request[e->nmhdr.hwndFrom == host.second_view].pending = 0;
     }
     if (code == SCN_CHARADDED && e->nmhdr.hwndFrom == active() && e->ch == ';') dedent();
-    if (code == SCN_AUTOCSELECTION && e->nmhdr.hwndFrom == completion_view && e->text && e->text[0] == '%' && opt[OPT_SKELETON]) accept_completion(completion_view);
+    if (code == SCN_AUTOCSELECTION && e->nmhdr.hwndFrom == active() && e->text) accept_choice(e->nmhdr.hwndFrom, e->text);
 }
 void sa_assist_shutdown(void) {
     int i; if (!initialized) return; KillTimer(owner_panel, ASSIST_TIMER); initialized = 0; retry_view = completion_view = NULL;

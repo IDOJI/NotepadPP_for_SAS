@@ -51,12 +51,30 @@ Press **Ctrl+Shift+O** to show or hide the SAS Outline panel. The same shortcut 
 
 The plugin also offers optional editing aids. Select text and press **Ctrl+Shift+C** to comment it; press the same shortcut again with that selection to uncomment it. Open **Settings** in the panel for macro completion, snippets, comment toggling, indentation, structural completion, and related controls. Press **Ctrl+Alt+Shift+S** or click **Shortcuts** to open the shortcut assignment window. It shows current assignments and accepts new key combinations by double-clicking a shortcut cell and pressing and releasing the desired keys. These are default shortcuts; use the current assignments if you have changed them.
 
+### Macro completion and templates
+
+In a SAS file, type `%ma` and select **%MACRO** using the arrow keys and **Tab / Enter**, or click the candidate. On an otherwise empty line this inserts:
+
+```sas
+%macro ();
+
+%mend;
+```
+
+The caret starts at the macro name. Type the name, then use **Tab** to move to the parameter list and again to the body. **Shift+Tab** moves back; **Esc** ends parameter navigation. `%DO` inserts a paired `%END`; `%IF` adds a condition and a `%THEN %DO` / `%END` block; `%LET` adds name and value fields. The older `pmacro` + Tab shortcut offers the same definition template. Existing indentation and line endings are preserved. One Undo restores the text before template insertion.
+
+For your own macros, add ordinary C: or D: folders in **Settings**, then choose **Apply and rescan**. Choosing an indexed macro inserts its parsed positional and keyword parameters. Identical duplicate signatures are accepted; conflicting definitions insert only the name. Existing arguments after the caret are preserved. Other builtin macro keywords complete their names; this is not a full SAS language server.
+
+The **SAS keyword / PROC / function completion** option controls builtin candidates. **Complete DO / macro blocks and statement templates** controls the four builtin templates. **Current file and library macro completion** and **Insert macro parameter skeleton** control indexed macro calls. **Tab through snippet parameters** controls field navigation. Comments, strings, inline data, read-only files, multiple selections, and non-SAS files are excluded.
+
+Macro candidates are restored after native character processing and retain the selected item when still valid. Immediate updates reuse a safe cached context without reading the entire document on each character; changed preceding context is checked after a short idle delay. Use **Plugins > SAS Outline > Complete SAS code / macro** to request completion manually. See [COMPLETION.md](COMPLETION.md) for the public GitHub references.
+
 ### Advanced recognition settings
 
 The main panel recognizes supported comment headings automatically. For occasional adjustment, open **Settings → 고급 옵션...** (Advanced options). **등호 구분선의 최소 = 개수** sets the minimum equals count (3–30); **별표 제목·구분선의 최소 * 개수** sets the minimum stars count (2–30). Click **적용** (Apply) to save both values and refresh the outline. Closing without Apply discards edits to these controls. Existing saved values are retained; fresh installations default to 4 and 4. Explicit `#` heading levels are independent of these counts. The main panel keeps the **Font (pt)** control for text size.
 
 To create a named SAS source file, choose **File > New SAS file...**, immediately below the standard **New** item. Select a folder and name, and the plugin creates and opens it with a `.sas` extension. It refuses to overwrite an existing file. The same command remains available under **Plugins > SAS Outline > New SAS file...**.
 
-For the portable app, use Windows Open with to associate `.sas` files with `NotepadSASPortable.exe` once. Keep this fixed-name EXE in the same location. To update, place a newer versioned EXE such as `NotepadSASPortable-2.58-x64.exe` beside it; the fixed launcher opens the highest newer version. The fixed EXE works by itself when no newer version is present. Each version has separate settings and keeps earlier settings intact.
+For the portable app, use Windows Open with to associate `.sas` files with `NotepadSASPortable.exe` once. Keep this fixed-name EXE in the same location. To update, place a newer versioned EXE such as `NotepadSASPortable-2.59-x64.exe` beside it; the fixed launcher opens the highest newer version. The fixed EXE works by itself when no newer version is present. Each version has separate settings and keeps earlier settings intact.
 
 See [README.md](README.md) for building and installing the plugin.

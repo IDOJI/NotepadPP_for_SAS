@@ -333,7 +333,10 @@ int sa_snippet(const char *name, const char *eol, const char *indent, SaEdit *ou
     if (sa_equal(name, "pfreq")) pattern = "proc freq data=|;\n    tables |;\nrun;";
     else if (sa_equal(name, "psql")) pattern = "proc sql;\n    select |\n    from |\n    where |;\nquit;";
     else if (sa_equal(name, "pdata")) pattern = "data |;\n    set |;\nrun;";
-    else if (sa_equal(name, "pmacro")) pattern = "%macro |();\n    |\n%mend;";
+    else if (sa_equal(name, "pmacro") || sa_equal(name, "%MACRO")) pattern = "%macro |(|);\n    |\n%mend;";
+    else if (sa_equal(name, "%DO")) pattern = "%do;\n    |\n%end;";
+    else if (sa_equal(name, "%IF")) pattern = "%if | %then %do;\n    |\n%end;";
+    else if (sa_equal(name, "%LET")) pattern = "%let |=|;";
     else return 0;
     s = calloc(1, 8192); if (!s) return 0;
     for (i = 0; pattern[i]; ++i) {

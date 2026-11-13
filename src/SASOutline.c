@@ -1,4 +1,4 @@
-/* SAS Outline 2.45 - New SAS file entry in the native File menu. */
+/* SAS Outline 2.46 - Stable macro completion and definition templates. */
 #define UNICODE
 #define _UNICODE
 #define WIN32_LEAN_AND_MEAN

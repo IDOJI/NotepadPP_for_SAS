@@ -9,6 +9,7 @@ SAS Outline is a 64-bit Notepad++ plugin for navigating and editing SAS source. 
 - Toggle the SAS Outline panel with **Ctrl+Shift+O**, including reopening it after closing it. Change the **Show/hide SAS Outline** assignment in Shortcuts if desired.
 - Pop-color highlights keyed by `@` count; the markers remain in source and are hidden in outline titles.
 - SAS editing assistance for comment toggling (`Ctrl+Shift+C`), macro library lookup/completion, snippets, indentation, structural pairs, diagnostics, and shortcut configuration (`Ctrl+Alt+Shift+S`).
+- Macro suggestions survive competing native completion during typing. Select `%MACRO` to insert a definition with `%MEND` and Tab stops for name, parameters, and body; `%DO`, `%IF`, and `%LET` also have templates. Indexed macro calls use their actual parameter signatures.
 - Recognition thresholds are available under **Settings > 고급 옵션...** (Advanced options); the main panel keeps navigation, outline font size, and fold controls.
 - Choose **File > New SAS file...**, immediately below New, to create and open a new `.sas` file; an existing file is never overwritten. The same command is also available under **Plugins > SAS Outline**.
 - The single-file launcher uses a SAS code-editor icon. Its first launch creates `Welcome.sas` beside the launcher and opens that editable SAS file with a runnable `SASHELP.CLASS` example and a tutorial covering outline syntax, navigation, folding, code-block reordering/copying, settings, macro tools, shortcuts, hyphen separators with a before/after example (`----` then Enter), and `@` colors.
@@ -46,7 +47,7 @@ For a non-default Notepad++ location, pass `-NotepadDirectory 'C:\Path\To\Notepa
 Download the official Notepad++ 8.9.8 x64 portable ZIP and matching source ZIP, build `dist/SASOutline.dll`, then run `build-portable-single.ps1` with `-UpstreamZip` and `-SourceZip`. Share `release/NotepadSASPortable.exe`: it is a self-contained portable app. Associate `.sas` files with this fixed path once. For updates, place a newer `NotepadSASPortable-<major>.<minor>-x64.exe` alongside it; the fixed launcher chooses the highest newer version without overwriting existing files. Keep the fixed launcher and update EXEs together in the same folder. Each version stores its unpacked app and separate settings under `%LOCALAPPDATA%\SAS_Notepad_Outline`. On first launch in each launcher folder it creates `Welcome.sas` beside the EXE and opens that copy, even if the app is already cached in AppData. Existing `Welcome.sas` content is never overwritten. Later launches retain normal Notepad++ session behavior. An explicit document argument opens that document; `--extract-only` prepares the app and welcome file without opening the editor. The EXE includes the plugin source, synthetic tests, and matching Notepad++ source archive. Use `-OutputDirectory` to build into a separate folder while preserving earlier releases. When a fixed launcher already exists in `release`, the build preserves it and prints the path to the refreshed single EXE in the new build folder.
 ## Documentation
 
-See [USAGE.md](USAGE.md) for feature usage.
+See [USAGE.md](USAGE.md) for feature usage and [COMPLETION.md](COMPLETION.md) for the public-source research, completion behavior, and regression coverage.
 
 ## Third-party components
 

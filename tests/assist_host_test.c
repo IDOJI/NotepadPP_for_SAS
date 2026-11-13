@@ -15,6 +15,7 @@ static char text[524288], undo_text[524288], candidates[32768], chosen[256];
 static size_t anchor, caret, ta, tb;
 static int notifying, ready, readonly, selections = 1, rectangular, language = SAS_LANGUAGE_ID, popup, groups, depth, failures, checks, folds;
 static int native_completion, omit_modified, editor_focus = 1;
+static int popup_shows;
 static int test_eol_mode = SC_EOL_LF;
 static int text_reads, indicator_clears, indicator_fills;
 static size_t indicator_cleared_bytes;
@@ -59,7 +60,12 @@ static LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case SCI_ENDUNDOACTION: --depth; return 0;
     case SCI_AUTOCACTIVE: return popup;
     case SCI_AUTOCCANCEL: popup = 0; return 0;
-    case SCI_AUTOCSHOW: strcpy(candidates, (char *)lp); { char *newline = strchr(candidates, '\n'); size_t n = newline ? (size_t)(newline - candidates) : strlen(candidates); memcpy(chosen, candidates, n); chosen[n] = 0; } popup = 1; return 0;
+    case SCI_AUTOCSHOW: ++popup_shows; strcpy(candidates, (char *)lp); { char *newline = strchr(candidates, '\n'); size_t n = newline ? (size_t)(newline - candidates) : strlen(candidates); memcpy(chosen, candidates, n); chosen[n] = 0; } popup = 1; return 0;
+    case SCI_AUTOCSELECT: { const char *p = candidates, *wanted = (const char *)lp; while (*p) {
+        const char *end = strchr(p, '\n'); size_t n = end ? (size_t)(end - p) : strlen(p);
+        if (n >= strlen(wanted) && !_strnicmp(p, wanted, strlen(wanted))) { memcpy(chosen, p, n); chosen[n] = 0; break; }
+        if (!end) break; p = end + 1;
+    } return 0; }
     case SCI_AUTOCGETCURRENTTEXT: if (lp) strcpy((char *)lp, chosen); return strlen(chosen);
     case SCI_GOTOLINE: jump_line = (int)wp; return 0;
     case SCI_SETFOLDLEVEL: ++folds; return 0;
@@ -248,6 +254,73 @@ int main(void) {
     type("AGE"); popup = 0; type("\t"); check(caret == strlen(text), "last tab stop exits snippet at end");
     buffer_text("%macro CAT(a, b=2); %mend CAT;\n%CA"); sa_assist_complete(); check(popup && strstr(candidates, "%CAT"), "current-document macro autocomplete"); type("\t"); check(strstr(text, "%CAT(/* a */ ,\n     b=2);") != NULL, "accept completion inserts correct mixed macro skeleton");
     buffer_text("proc lo"); sa_assist_complete(); check(strstr(candidates, "LOGISTIC") && strstr(candidates, "LOESS"), "PROC context completion");
+    buffer_text("%macro AMBER(a=); %mend;\n%macro AZURE(z=); %mend;\n%A"); sa_assist_complete();
+    { struct SCNotification selection = {0}; selection.nmhdr.hwndFrom = view; selection.nmhdr.code = SCN_AUTOCSELECTION;
+      selection.text = "%AZURE"; sa_assist_notify((NotificationPrefix *)&selection); }
+    check(strstr(text, "\n%AZURE(z=);") && !popup, "mouse selection uses the reported macro signature rather than the popup's prior selection");
+    {
+        const char *p = "%mAcRo"; int reads, shown;
+        BYTE keys[256] = {0}; SetKeyboardState(keys);
+        buffer_text(""); reads = text_reads; native_completion = 1;
+        while (*p) { SendMessageW(view, WM_CHAR, (WPARAM)*p++, 0);
+            check(popup && strstr(candidates, "%MACRO") && !strstr(candidates, "CAT_DOCUMENT"),
+                "macro keyword list remains available after every character despite native competition"); }
+        native_completion = 0;
+        check(text_reads == reads, "immediate macro suggestions avoid full-document parsing on every keystroke");
+        shown = popup_shows; settle_completion();
+        check(popup && popup_shows == shown, "idle refresh preserves an already correct completion popup");
+        type("\t");
+        check(!strcmp(text, "%macro ();\n    \n%mend;") && caret == 7 && !strcmp(undo_text, "%mAcRo"),
+            "selecting MACRO inserts a complete definition and selects the name in one undo action");
+        type("trial"); popup = 0; type("\t");
+        check(caret == (size_t)(strchr(text, '(') - text + 1), "macro definition Tab advances from name to parameters");
+        type("a,b=2"); popup = 0; type("\t");
+        check(caret == (size_t)(strstr(text, "\n    ") - text + 5), "macro definition Tab advances from parameters to body");
+        buffer_text("  %ma"); sa_assist_complete();
+        { struct SCNotification selection = {0}; selection.nmhdr.hwndFrom = view; selection.nmhdr.code = SCN_AUTOCSELECTION;
+          selection.text = "%MACRO"; sa_assist_notify((NotificationPrefix *)&selection); }
+        check(!strcmp(text, "  %macro ();\n      \n  %mend;") && !popup,
+            "mouse selection expands MACRO and cancels Scintilla's duplicate text insertion");
+        buffer_text("%ma"); SendMessageW(view, SCI_AUTOCSHOW, 2, (LPARAM)"macro");
+        { struct SCNotification selection = {0}; selection.nmhdr.hwndFrom = view; selection.nmhdr.code = SCN_AUTOCSELECTION;
+          selection.text = "macro"; sa_assist_notify((NotificationPrefix *)&selection); }
+        check(!strcmp(text, "%macro ();\n    \n%mend;") && !popup, "native keyword popup selection also expands a macro definition");
+        buffer_text("%do"); sa_assist_complete(); type("\t");
+        check(!strcmp(text, "%do;\n    \n%end;"), "selecting macro DO inserts its matching END");
+        buffer_text("%if"); sa_assist_complete(); type("\t");
+        check(!strcmp(text, "%if  %then %do;\n    \n%end;"), "selecting macro IF inserts condition and paired DO END");
+        buffer_text("x=%ma"); sa_assist_complete(); type("\t");
+        check(!strcmp(text, "x=%MACRO"), "keyword acceptance does not inject a block inside an expression");
+        buffer_text("%ma existing(a=);"); caret = anchor = 3; sa_assist_complete(); type("\t");
+        check(!strcmp(text, "%MACRO existing(a=);"), "completion preserves existing macro arguments after the caret");
+        buffer_text("%m"); sa_assist_complete(); SendMessageW(view, SCI_AUTOCSELECT, 0, (LPARAM)"%MEND");
+        shown = popup_shows; sa_assist_complete();
+        check(!strcmp(chosen, "%MEND") && shown == popup_shows, "refresh preserves the user's selected macro keyword without recreating its popup");
+        type("\t"); check(!strcmp(text, "%MEND"), "acceptance uses the selected candidate instead of the first keyword");
+        test_eol_mode = SC_EOL_CRLF; buffer_text("\t%ma;"); caret = anchor = 4; sa_assist_complete(); type("\t");
+        check(!strcmp(text, "\t%macro ();\r\n\t    \r\n\t%mend;"), "definition skeleton preserves CRLF and tab indentation and consumes an existing terminator");
+        test_eol_mode = SC_EOL_LF;
+        buffer_text("%let"); sa_assist_complete(); type("\t");
+        check(!strcmp(text, "%let =;") && caret == 5, "LET selection inserts name and value tab stops");
+        buffer_text("/* "); type("%ma"); check(!popup, "keyword suggestions stay off inside an existing block comment");
+        buffer_text("x=\""); type("%ma"); check(!popup, "keyword suggestions stay off inside an existing string");
+        buffer_text("data a;\ndatalines;\n"); type("%ma"); check(!popup, "keyword suggestions stay off inside inline data");
+        buffer_text(""); type("/* %ma"); check(!popup, "newly typed comments cannot reuse an older code context");
+        buffer_text(""); type("x=\"%ma"); check(!popup, "newly typed strings cannot reuse an older code context");
+        buffer_text("%ma"); selections = 2; sa_assist_complete(); check(!popup, "keyword completion rejects multiple carets"); selections = 1;
+        buffer_text("%ma"); readonly = 1; sa_assist_complete(); check(!popup, "keyword completion rejects read-only buffers"); readonly = 0;
+        sa_assist_settings();
+        { HWND settings = FindWindowW(L"SASOutlineAssistSettings", NULL);
+          SendDlgItemMessageW(settings, 302, BM_SETCHECK, BST_UNCHECKED, 0); SendMessageW(settings, WM_COMMAND, 332, 0);
+          buffer_text("%ma"); sa_assist_complete(); type("\t");
+          check(!strcmp(text, "%MACRO"), "disabling structural completion keeps keyword acceptance as a name only");
+          buffer_text("x=%MACRO"); type("\t");
+          check(!strstr(text, "%mend"), "direct Tab cannot bypass the structure option or expression guard");
+          SendDlgItemMessageW(settings, 302, BM_SETCHECK, BST_CHECKED, 0); SendMessageW(settings, WM_COMMAND, 332, 0);
+          SendDlgItemMessageW(settings, 304, BM_SETCHECK, BST_UNCHECKED, 0); SendMessageW(settings, WM_COMMAND, 332, 0);
+          buffer_text(""); type("%ma"); check(!popup, "disabling keyword completion also suppresses immediate builtin macro suggestions");
+          SendDlgItemMessageW(settings, 304, BM_SETCHECK, BST_CHECKED, 0); SendMessageW(settings, WM_COMMAND, 332, 0); }
+    }
     buffer_text("%let output=abc;\n%put &output;"); caret = anchor = strlen(text) - 2; sa_assist_definition(); check(jump_line == 0, "macro variable definition navigation"); sa_assist_references(); check(SendDlgItemMessageW(panel, 203, LB_GETCOUNT, 0, 0) == 2, "definition and reference results");
     buffer_text("%macro X; data a; run; proc print; run; %mend;"); sa_assist_structure(); check(SendDlgItemMessageW(panel, 203, LB_GETCOUNT, 0, 0) == 3, "DATA PROC macro structure index");
     buffer_text("%macro X; %mend Y;"); sa_assist_diagnostics(); check(SendDlgItemMessageW(panel, 203, LB_GETCOUNT, 0, 0) >= 1, "diagnostics shown as navigable results");
@@ -391,7 +464,7 @@ int main(void) {
         }
         buffer_text("");
         { const char *p = "%CAT"; while (*p) SendMessageW(view, WM_CHAR, *p++, 0); }
-        check(!popup, "continuous macro input waits briefly before opening suggestions");
+        check(popup && !strcmp(chosen, "%CAT"), "continuous macro input keeps its exact signature candidate available immediately");
         SendMessageW(view, WM_KEYDOWN, VK_RETURN, 0); SendMessageW(view, WM_CHAR, '\r', 0);
         check(strstr(text, "%CAT(") == text && strstr(text, ");"), "immediate Enter expands an exact macro before the completion delay expires");
     }
