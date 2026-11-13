@@ -4,10 +4,10 @@ SAS Outline is a 64-bit Notepad++ plugin for navigating and editing SAS source. 
 
 ## Features
 
-- Hierarchical sections from configurable `=` separators, star banners, and SAS block comments containing `#` headings. The `#` markers stay inside SAS comments; the outline hides them from displayed titles.
+- Hierarchical sections from configurable `=` separators, star banners, and SAS block comments containing `#` headings. Three-line statement comments framed by `*===*` and `*===*;` also form level-one (`#`) sections. The `#` markers stay inside SAS comments; the outline hides them from displayed titles.
 - Click-to-jump, search, current-section marker, fold controls, level-limited expand-all, per-section expand exclusion, drag reorder, rename/delete, and copy section code including descendants.
 - Pop-color highlights keyed by `@` count; the markers remain in source and are hidden in outline titles.
-- SAS editing assistance for comment toggling, macro library lookup/completion, snippets, indentation, structural pairs, diagnostics, and shortcut configuration.
+- SAS editing assistance for comment toggling (`Ctrl+Shift+C`), macro library lookup/completion, snippets, indentation, structural pairs, diagnostics, and shortcut configuration (`Ctrl+Alt+Shift+S`).
 - Choose **Plugins > SAS Outline > New SAS file...** to create and open a new `.sas` file; an existing file is never overwritten.
 - The single-file launcher uses a SAS code-editor icon. Its first launch creates `Welcome.sas` beside the launcher and opens that editable SAS file with a runnable `SASHELP.CLASS` example and a tutorial covering outline syntax, navigation, folding, code-block reordering/copying, settings, macro tools, shortcuts, hyphen separators with a before/after example (`----` then Enter), and `@` colors.
 - This repository contains plugin source, tests, docs, and build tools. It does not contain the bundled Notepad++ application or a prebuilt portable executable.

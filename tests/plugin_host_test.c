@@ -12,6 +12,7 @@
 #include "../src/npp_api.h"
 #include "comment_fixture.h"
 #include "block_banner_fixture.h"
+#include "statement_banner_fixture.h"
 
 #define FONT_SIZE_ID 101
 #define SECTION_MIN_ID 102
@@ -586,6 +587,9 @@ int main(int argc, char **argv)
         "hierarchy commands register Ctrl+Shift+plus and Ctrl+Shift+minus defaults");
     check(commands[5].shortcut && commands[5].shortcut->ctrl && commands[5].shortcut->shift &&
         !commands[5].shortcut->alt && commands[5].shortcut->key == 'C', "comment command registers Ctrl+Shift+C");
+    check(commands[16].shortcut && commands[16].shortcut->ctrl && commands[16].shortcut->alt &&
+        commands[16].shortcut->shift && commands[16].shortcut->key == 'S',
+        "shortcut settings command registers Ctrl+Alt+Shift+S");
     for (i = 0; i < command_count; ++i) commands[i].command_id = 50000 + i;
     for (i = 0; i < command_count; ++i) if (commands[i].shortcut) mapped_shortcuts[i] = *commands[i].shortcut;
     source = fixture;
@@ -964,6 +968,26 @@ int main(int argc, char **argv)
         check(!strcmp(banner_document + strlen(block_banner_fixture), "\r\n**** Parameters;\r\n%let value=1;\r\n"
             "/*====*/\r\n/* Second block section */\r\n/*=====*/\r\n**** Second child;") && source_write_attempts == 0,
             "recognition navigation and threshold updates do not alter the SAS code");
+        source = fixture;
+        event(SCN_MODIFIED, SC_MOD_INSERTTEXT); commands[0].function();
+    }
+    {
+        char banner_document[1024];
+        HTREEITEM banner, child;
+        sprintf(banner_document, "%s\r\n/* ## Import child */\r\nx=1;\r\n/* # Next */", statement_banner_fixture);
+        source = banner_document;
+        event(SCN_MODIFIED, SC_MOD_INSERTTEXT); commands[0].function();
+        banner = root_at(0); child = child_of(banner);
+        check(SendMessageW(captured_tree, TVM_GETCOUNT, 0, 0) == 3 &&
+            label_is(banner, L"2. DATA IMPORTING") && label_is(child, L"Import child") &&
+            label_is(root_at(1), L"Next") && (item_state(banner) & TVIS_BOLD),
+            "one three-line statement comment forms a level-one section with a hash-heading child");
+        reset_jump(); click_item(banner);
+        check(last_jump == 1 && top_document_line == 1,
+            "statement banner navigation targets its title line");
+        caret_at_line(0); check(highlighted(banner), "statement banner highlight includes its upper border");
+        caret_at_line(2); check(highlighted(banner), "statement banner highlight includes its terminating border");
+        caret_at_line(4); check(highlighted(child), "SAS code following a statement banner belongs to its child");
         source = fixture;
         event(SCN_MODIFIED, SC_MOD_INSERTTEXT); commands[0].function();
     }

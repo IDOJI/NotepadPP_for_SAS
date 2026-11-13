@@ -1,4 +1,4 @@
-/* SAS Outline 2.40 - copy section code including descendants. */
+/* SAS Outline 2.41 - statement comment banners and shortcut settings key. */
 #define UNICODE
 #define _UNICODE
 #define WIN32_LEAN_AND_MEAN
@@ -115,6 +115,7 @@ static ShortcutKey deeper_shortcut = {1, 0, 1, VK_OEM_PLUS};
 static ShortcutKey shallower_shortcut = {1, 0, 1, VK_OEM_MINUS};
 static ShortcutKey select_section_shortcut = {1, 1, 1, VK_DOWN};
 static ShortcutKey reveal_shortcut = {1, 0, 1, 'S'};
+static ShortcutKey shortcuts_shortcut = {1, 1, 1, 'S'};
 static ShortcutKey comment_shortcut = {1, 0, 1, 'C'};
 static ShortcutKey complete_shortcut = {1, 1, 0, VK_SPACE};
 static ShortcutKey definition_shortcut = {1, 1, 0, 'D'};
@@ -1663,7 +1664,7 @@ __declspec(dllexport) FuncItem *__cdecl getFuncsArray(int *count) {
         lstrcpyW(commands[13].name, L"Format SAS block (indentation)"); commands[13].function = sa_assist_format_block;
         lstrcpyW(commands[14].name, L"Format SAS document (indentation)"); commands[14].function = sa_assist_format_document;
         lstrcpyW(commands[15].name, L"Rescan SAS macro library"); commands[15].function = sa_assist_rescan;
-        lstrcpyW(commands[16].name, L"SASOutline Shortcuts"); commands[16].function = sa_shortcuts_show;
+        lstrcpyW(commands[16].name, L"SASOutline Shortcuts"); commands[16].function = sa_shortcuts_show; commands[16].shortcut = &shortcuts_shortcut;
         lstrcpyW(commands[17].name, L"Increase selected heading levels (#)"); commands[17].function = increase_heading_levels; commands[17].shortcut = &deeper_shortcut;
         lstrcpyW(commands[18].name, L"Decrease selected heading levels (#)"); commands[18].function = decrease_heading_levels; commands[18].shortcut = &shallower_shortcut;
         lstrcpyW(commands[19].name,L"Select section to next same/higher heading"); commands[19].function=select_section_code; commands[19].shortcut=&select_section_shortcut;

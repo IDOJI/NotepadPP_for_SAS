@@ -142,6 +142,25 @@ static int separator(Line line, int minimum_equals)
     return n == 1 && *p == ';';
 }
 
+/* One statement comment spans *===*, a title line, and *===*;. */
+static int statement_banner_border(Line line, int minimum_equals, int terminated)
+{
+    const char *p = line.text;
+    size_t n = line.length, i;
+    trim_horizontal(&p, &n);
+    if (terminated) {
+        if (!n || p[n - 1] != ';') return 0;
+        --n;
+        trim_horizontal(&p, &n);
+    }
+    if (n < 2 || p[0] != '*' || p[n - 1] != '*') return 0;
+    ++p; n -= 2;
+    trim_horizontal(&p, &n);
+    if (n < (size_t)minimum_equals) return 0;
+    for (i = 0; i < n; ++i) if (p[i] != '=') return 0;
+    return 1;
+}
+
 static int extract_title(Line line, int subsection, int minimum_stars,
                          const char **title, size_t *length)
 {
@@ -512,6 +531,22 @@ int sas_outline_parse_with_options(const char *text, size_t length,
         } else if (!state.quote && !state.macro_quote_depth && !state.block_comment &&
                    !state.statement_comment) {
             int block_style = block_separator(current, minimum_equals);
+            if (state.statement_start && statement_banner_border(current, minimum_equals, 0) && current.next < length) {
+                Line middle = read_line(text, length, current.next);
+                if (middle.next < length && !memchr(middle.text, ';', middle.length) &&
+                    extract_title(middle, 0, minimum_stars, &title, &title_length)) {
+                    Line bottom = read_line(text, length, middle.next);
+                    if (statement_banner_border(bottom, minimum_equals, 1)) {
+                        if (line_number > INT_MAX - 3 ||
+                            !append_entry(out, &capacity, SAS_OUTLINE_SECTION,
+                                          title, title_length, line_number + 1, -1)) goto failure;
+                        section_index = (int)out->count - 1;
+                        out->entries[section_index].start_line = line_number;
+                        offset = bottom.next; line_number += 3;
+                        continue;
+                    }
+                }
+            }
             if (star_block_separator(current) && current.next < length) {
                 Line middle = read_line(text, length, current.next);
                 if (middle.next < length && framed_block_title(middle, 1, &title, &title_length)) {

@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "block_banner_fixture.h"
+#include "statement_banner_fixture.h"
 
 static int failures = 0;
 static int checks = 0;
@@ -735,6 +736,75 @@ static void short_star_banners(void)
     }
 }
 
+static void statement_comment_banners(void)
+{
+    SASOutlineOptions options = {4, 4};
+    SASOutline model = parse_options(statement_banner_fixture, &options);
+    size_t start, end, caret, i;
+    char source[1024], *replacement = NULL;
+    CHECK(model.count == 1);
+    entry(&model, 0, SAS_OUTLINE_SECTION, "2. DATA IMPORTING", 1, -1);
+    CHECK(model.entries[0].level == 1 && model.entries[0].start_line == 0 && !model.entries[0].hash_heading);
+    CHECK(sas_outline_range(statement_banner_fixture, strlen(statement_banner_fixture), &model, 0, 1, &start, &end));
+    CHECK(end - start == strlen("2. DATA IMPORTING") && !memcmp(statement_banner_fixture + start, "2. DATA IMPORTING", end - start));
+    sas_outline_free(&model);
+    sprintf(source, "%s\r\n/* ## Child */\r\nx=1;\r\n/* # Next */\r\nx=2;\r\n", statement_banner_fixture);
+    model = parse_options(source, &options);
+    CHECK(model.count == 3);
+    entry(&model, 1, SAS_OUTLINE_SUBSECTION, "Child", 3, 0);
+    entry(&model, 2, SAS_OUTLINE_SECTION, "Next", 5, -1);
+    CHECK(sas_outline_range(source, strlen(source), &model, 0, 0, &start, &end));
+    CHECK(start == 0 && end == (size_t)(strstr(source, "/* # Next */") - source));
+    CHECK(sas_outline_select_section(source, strlen(source), &options, strlen(statement_banner_fixture), &start, &end));
+    CHECK(start == 0 && end == (size_t)(strstr(source, "\r\n/* # Next */") - source));
+    CHECK(sas_outline_move_parsed(source, strlen(source), &model, 0, 2, 1, &replacement, &start, &end, &caret));
+    if (replacement) {
+        CHECK(!strncmp(replacement, "/* # Next */\r\nx=2;\r\n", strlen("/* # Next */\r\nx=2;\r\n")));
+        CHECK(caret == strlen("/* # Next */\r\nx=2;\r\n"));
+        CHECK(!memcmp(replacement + caret, statement_banner_fixture, strlen(statement_banner_fixture)));
+        CHECK(strstr(replacement + caret, "/* ## Child */\r\nx=1;\r\n") != NULL);
+        free(replacement);
+    }
+    sas_outline_free(&model);
+    {
+        const char *valid[] = {
+            "\xef\xbb\xbf  *====*\n\t* 한글 제목  \n  *=====*;\n**** Child;",
+            "%macro m();\r*=====*\r* Title\r*====*;\r%mend;\r/* # After */",
+            "*====*\n* First\n*====*;\n*=====*\n* Second\n*====*;\n/* # After */"};
+        const size_t counts[] = {2, 2, 3};
+        for (i = 0; i < sizeof(valid) / sizeof(valid[0]); ++i) {
+            model = parse_options(valid[i], &options);
+            CHECK(model.count == counts[i]);
+            CHECK(model.entries[0].level == 1);
+            sas_outline_free(&model);
+        }
+    }
+    {
+        const char *invalid[] = {
+            "*===*\n* Short top\n*====*;", "*====*\n* Short bottom\n*===*;",
+            "*====*\n* Missing terminator\n*====*", "*====*\n* Missing bottom",
+            "*====*\n* ----\n*====*;", "*====*\n* Blank gap\n\n*====*;",
+            "*====*\n* Title; x=1\n*====*;", "*====*\n* Title;\n*====*;",
+            "*====*\nTitle without star\n*====*;", "*====*\n* Code after\n*====*; x=1;",
+            "title 'open\n*====*\n* Hidden\n*====*;\n';",
+            "/* outer\n*====*\n* Hidden\n*====*;\n*/",
+            "%let x=%nrstr(\n*====*\n* Hidden\n*====*;\n);",
+            "datalines;\n*====*\n* Hidden\n*====*;\n;",
+            "datalines4;\n*====*\n* Hidden\n*====*;\n;;;;",
+            "x=1 +\n*====*\n* Multiplication\n*====*;",
+            "* Existing comment\n*====*\n* Hidden\n*====*;"};
+        for (i = 0; i < sizeof(invalid) / sizeof(invalid[0]); ++i) {
+            model = parse_options(invalid[i], &options);
+            CHECK(model.count == 0);
+            sas_outline_free(&model);
+        }
+    }
+    options.section_min_equals = 30;
+    model = parse_options(statement_banner_fixture, &options);
+    CHECK(model.count == 1);
+    sas_outline_free(&model);
+}
+
 static void section_edit_ranges(void)
 {
     const char *source="\xef\xbb\xbf/* # A */\r\nx=1;\r\n/* ### Child */\r\ny=2;\r\n/* # B */";
@@ -813,6 +883,7 @@ int main(void)
     hash_headings();
     shift_selected_hierarchy();
     short_star_banners();
+    statement_comment_banners();
     section_edit_ranges();
     select_section_ranges();
     printf("SAS parser: %d checks, %d failures\n", checks, failures);

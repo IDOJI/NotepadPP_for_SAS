@@ -37,8 +37,9 @@ typedef struct SASOutlineOptions {
  * Free an earlier result before reusing the same output structure.
  */
 int sas_outline_parse(const char *text, size_t length, SASOutline *out);
-/* Section borders may use star/semicolon comments or three separate block
- * comments. Marker counts are minimums, and the two borders may differ in
+/* Section borders may use star/semicolon comments, one three-line *===*
+ * statement comment ending in *===*;, or three separate block comments.
+ * Marker counts are minimums, and the two borders may differ in
  * length. Options are clamped to 3..30 equals and 2..30 stars respectively.
  * NULL options, including the legacy entry point above, use 3 and 2.
  */
