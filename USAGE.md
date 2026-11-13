@@ -24,10 +24,33 @@ These headings nest below the preceding level-one section. Selecting, copying, o
 
 Use the panel controls to search headings, change outline font size and recognition thresholds, collapse or expand sections, and set a maximum expanded hierarchy level. Right-click a heading to rename/delete it, exclude it from Expand All, or copy its complete code block including descendants. Drag headings to reorder code blocks.
 
+### Outline collapse and expansion
+
+These controls show or hide descendant titles in the outline list. They do not delete or change SAS source.
+
+| Control | What it does |
+| --- | --- |
+| 전체 접기 (Collapse All) | Collapses every branch, leaving the top-level `#` headings visible. |
+| 전체 펼치기 (Expand All) | Expands branches according to the dropdown below the buttons. |
+| 현재 섹션 펼치기 (Expand Current Section) | Expands the section containing the code cursor and all its descendants, regardless of the dropdown limit or its Expand All exclusion. |
+
+Choose a dropdown value, then click **전체 펼치기**. Changing the dropdown alone saves the setting without changing the current outline. The selected level's headings remain visible; their descendants are hidden:
+
+| Dropdown value | Titles shown after Expand All |
+| --- | --- |
+| 전체 펼치기 제한: 없음 | All heading levels. |
+| # (1단계)부터 접기 | `#` titles only. |
+| ## (2단계)부터 접기 | `#` and `##` titles; `###` and deeper titles are hidden. |
+| ### (3단계)부터 접기 | `#`, `##`, and `###` titles. |
+
+Levels 4–6 follow the same rule. Use a heading's arrow to expand or collapse just that branch. An item checked **전체 펼치기에서 제외** in the context menu remains collapsed during Expand All, even with no level limit. Uncheck the item to include it again, or use Expand Current Section to open it explicitly.
+
+### Editing aids and shortcuts
+
 The plugin also offers optional editing aids. Select text and press **Ctrl+Shift+C** to comment it; press the same shortcut again with that selection to uncomment it. Open **Settings** in the panel for macro completion, snippets, comment toggling, indentation, structural completion, and related controls. Press **Ctrl+Alt+Shift+S** or click **Shortcuts** to open the shortcut assignment window. It shows current assignments and accepts new key combinations by double-clicking a shortcut cell and pressing and releasing the desired keys. These are default shortcuts; use the current assignments if you have changed them.
 
 To create a named SAS source file, choose **Plugins > SAS Outline > New SAS file...**, select a folder and name, and the plugin creates and opens it with a `.sas` extension. It refuses to overwrite an existing file.
 
-For the portable app, use Windows Open with to associate `.sas` files with `NotepadSASPortable.exe` once. Keep this fixed-name EXE in the same location. To update, place a newer versioned EXE such as `NotepadSASPortable-2.54-x64.exe` beside it; the fixed launcher opens the highest newer version. The fixed EXE works by itself when no newer version is present. Each version has separate settings and keeps earlier settings intact.
+For the portable app, use Windows Open with to associate `.sas` files with `NotepadSASPortable.exe` once. Keep this fixed-name EXE in the same location. To update, place a newer versioned EXE such as `NotepadSASPortable-2.55-x64.exe` beside it; the fixed launcher opens the highest newer version. The fixed EXE works by itself when no newer version is present. Each version has separate settings and keeps earlier settings intact.
 
 See [README.md](README.md) for building and installing the plugin.
