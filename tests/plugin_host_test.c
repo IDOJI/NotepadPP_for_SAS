@@ -13,6 +13,7 @@
 #include "comment_fixture.h"
 #include "block_banner_fixture.h"
 #include "statement_banner_fixture.h"
+#include "two_line_banner_fixture.h"
 
 #define FONT_SIZE_ID 101
 #define SECTION_MIN_ID 102
@@ -988,6 +989,38 @@ int main(int argc, char **argv)
         caret_at_line(0); check(highlighted(banner), "statement banner highlight includes its upper border");
         caret_at_line(2); check(highlighted(banner), "statement banner highlight includes its terminating border");
         caret_at_line(4); check(highlighted(child), "SAS code following a statement banner belongs to its child");
+        source = fixture;
+        event(SCN_MODIFIED, SC_MOD_INSERTTEXT); commands[0].function();
+    }
+    {
+        char banner_document[2048];
+        HTREEITEM parent, first, second;
+        int copies = copy_range_calls;
+        sprintf(banner_document, "%s\r\n%s\r\nx=1;\r\n%s\r\ny=2;\r\n/* # Next */",
+                statement_banner_fixture, two_line_equals_fixture, two_line_stars_fixture);
+        source = banner_document;
+        event(SCN_MODIFIED, SC_MOD_INSERTTEXT); commands[0].function();
+        parent = root_at(0); first = child_of(parent);
+        second = (HTREEITEM)SendMessageW(captured_tree, TVM_GETNEXTITEM, TVGN_NEXT, (LPARAM)first);
+        check(SendMessageW(captured_tree, TVM_GETCOUNT, 0, 0) == 4 &&
+            label_is(parent, L"2. DATA IMPORTING") &&
+            label_is(first, L"기초정보: 분석대상자군 정보, 임상시험 현황 정보, 선정제외기준, 기초정보 등") &&
+            label_is(second, L"부모의 키 SDS 계산 위한 IMPORT") && label_is(root_at(1), L"Next"),
+            "both two-line comment formats are sibling level-two sections beneath the three-line parent");
+        check(!(item_state(first) & TVIS_BOLD) && !(item_state(second) & TVIS_BOLD),
+            "two-line banners retain subsection styling");
+        reset_jump(); click_item(first);
+        check(last_jump == 4 && top_document_line == 4, "equals banner click targets its title");
+        caret_at_line(3); check(highlighted(first), "equals banner starts at its border");
+        caret_at_line(5); check(highlighted(first), "equals banner includes following SAS code");
+        reset_jump(); click_item(second);
+        check(last_jump == 7 && top_document_line == 7, "stars banner click targets its title");
+        caret_at_line(6); check(highlighted(second), "stars banner starts at its border");
+        caret_at_line(8); check(highlighted(second), "stars banner includes following SAS code");
+        select_item(first); SendMessageW(captured_panel, WM_COMMAND, 115, 0);
+        check(copy_range_calls == copies + 1 && !strncmp(copied_code, two_line_equals_fixture, strlen(two_line_equals_fixture)) &&
+            !strcmp(copied_code + strlen(two_line_equals_fixture), "\r\nx=1;\r\n"),
+            "copying a two-line section includes its border and code and stops before its sibling");
         source = fixture;
         event(SCN_MODIFIED, SC_MOD_INSERTTEXT); commands[0].function();
     }

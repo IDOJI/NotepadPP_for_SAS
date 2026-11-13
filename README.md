@@ -4,7 +4,7 @@ SAS Outline is a 64-bit Notepad++ plugin for navigating and editing SAS source. 
 
 ## Features
 
-- Hierarchical sections from configurable `=` separators, star banners, and SAS block comments containing `#` headings. Three-line statement comments framed by `*===*` and `*===*;` also form level-one (`#`) sections. The `#` markers stay inside SAS comments; the outline hides them from displayed titles.
+- Hierarchical sections from configurable `=` separators, star banners, and SAS block comments containing `#` headings. Three-line statement comments framed by `*===*` and `*===*;` also form level-one (`#`) sections. A two-line banner using `*===*` or a stars-only comment above a terminated single-star title forms a level-two (`##`) section. The `#` markers stay inside SAS comments; the outline hides them from displayed titles.
 - Click-to-jump, search, current-section marker, fold controls, level-limited expand-all, per-section expand exclusion, drag reorder, rename/delete, and copy section code including descendants.
 - Pop-color highlights keyed by `@` count; the markers remain in source and are hidden in outline titles.
 - SAS editing assistance for comment toggling (`Ctrl+Shift+C`), macro library lookup/completion, snippets, indentation, structural pairs, diagnostics, and shortcut configuration (`Ctrl+Alt+Shift+S`).

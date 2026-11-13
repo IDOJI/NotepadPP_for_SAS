@@ -39,6 +39,8 @@ typedef struct SASOutlineOptions {
 int sas_outline_parse(const char *text, size_t length, SASOutline *out);
 /* Section borders may use star/semicolon comments, one three-line *===*
  * statement comment ending in *===*;, or three separate block comments.
+ * A *===* border or a stars-only statement comment followed by a terminated
+ * single-star title forms a two-line level-2 heading, including its border.
  * Marker counts are minimums, and the two borders may differ in
  * length. Options are clamped to 3..30 equals and 2..30 stars respectively.
  * NULL options, including the legacy entry point above, use 3 and 2.

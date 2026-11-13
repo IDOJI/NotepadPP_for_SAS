@@ -1,4 +1,4 @@
-/* SAS Outline 2.41 - statement comment banners and shortcut settings key. */
+/* SAS Outline 2.42 - two-line comment banners at heading level two. */
 #define UNICODE
 #define _UNICODE
 #define WIN32_LEAN_AND_MEAN

@@ -161,6 +161,18 @@ static int statement_banner_border(Line line, int minimum_equals, int terminated
     return 1;
 }
 
+static int star_statement_border(Line line, int minimum_stars)
+{
+    const char *p = line.text;
+    size_t n = line.length, stars = 0;
+    trim_horizontal(&p, &n);
+    while (stars < n && p[stars] == '*') ++stars;
+    if (stars < (size_t)minimum_stars) return 0;
+    p += stars; n -= stars;
+    trim_horizontal(&p, &n);
+    return n == 1 && *p == ';';
+}
+
 static int extract_title(Line line, int subsection, int minimum_stars,
                          const char **title, size_t *length)
 {
@@ -195,6 +207,15 @@ static int extract_title(Line line, int subsection, int minimum_stars,
     *title = p;
     *length = n;
     return 1;
+}
+
+/* A two-line heading ends on the single-star title, not a lower border. */
+static int terminated_statement_title(Line line, const char **title, size_t *length)
+{
+    const char *p = line.text;
+    size_t n = line.length;
+    trim_horizontal(&p, &n);
+    return n && p[n - 1] == ';' && extract_title(line, 0, 1, title, length);
 }
 
 static int append_entry(SASOutline *out, size_t *capacity,
@@ -545,6 +566,18 @@ int sas_outline_parse_with_options(const char *text, size_t length,
                         offset = bottom.next; line_number += 3;
                         continue;
                     }
+                }
+            }
+            if (state.statement_start && current.next < length &&
+                (statement_banner_border(current, minimum_equals, 0) || star_statement_border(current, minimum_stars))) {
+                Line middle = read_line(text, length, current.next);
+                if (terminated_statement_title(middle, &title, &title_length)) {
+                    if (line_number > INT_MAX - 2 ||
+                        !append_entry(out, &capacity, SAS_OUTLINE_SUBSECTION,
+                                      title, title_length, line_number + 1, section_index)) goto failure;
+                    out->entries[out->count - 1].start_line = line_number;
+                    offset = middle.next; line_number += 2;
+                    continue;
                 }
             }
             if (star_block_separator(current) && current.next < length) {

@@ -6,6 +6,7 @@
 #include <string.h>
 #include "block_banner_fixture.h"
 #include "statement_banner_fixture.h"
+#include "two_line_banner_fixture.h"
 
 static int failures = 0;
 static int checks = 0;
@@ -784,7 +785,7 @@ static void statement_comment_banners(void)
             "*===*\n* Short top\n*====*;", "*====*\n* Short bottom\n*===*;",
             "*====*\n* Missing terminator\n*====*", "*====*\n* Missing bottom",
             "*====*\n* ----\n*====*;", "*====*\n* Blank gap\n\n*====*;",
-            "*====*\n* Title; x=1\n*====*;", "*====*\n* Title;\n*====*;",
+            "*====*\n* Title; x=1\n*====*;",
             "*====*\nTitle without star\n*====*;", "*====*\n* Code after\n*====*; x=1;",
             "title 'open\n*====*\n* Hidden\n*====*;\n';",
             "/* outer\n*====*\n* Hidden\n*====*;\n*/",
@@ -803,6 +804,91 @@ static void statement_comment_banners(void)
     model = parse_options(statement_banner_fixture, &options);
     CHECK(model.count == 1);
     sas_outline_free(&model);
+}
+
+static void two_line_comment_banners(void)
+{
+    const char *fixtures[] = {two_line_equals_fixture, two_line_stars_fixture};
+    const char *titles[] = {"기초정보: 분석대상자군 정보, 임상시험 현황 정보, 선정제외기준, 기초정보 등",
+                            "부모의 키 SDS 계산 위한 IMPORT"};
+    SASOutlineOptions options = {4, 4};
+    SASOutline model;
+    size_t i, start, end, caret;
+    char source[2048], expected[2048], *replacement = NULL;
+    for (i = 0; i < 2; ++i) {
+        model = parse_options(fixtures[i], &options);
+        CHECK(model.count == 1);
+        entry(&model, 0, SAS_OUTLINE_SUBSECTION, titles[i], 1, -1);
+        if (model.count == 1) {
+            CHECK(model.entries[0].level == 2 && model.entries[0].start_line == 0 && !model.entries[0].hash_heading);
+            CHECK(sas_outline_range(fixtures[i], strlen(fixtures[i]), &model, 0, 1, &start, &end));
+            CHECK(end - start == strlen(titles[i]) && !memcmp(fixtures[i] + start, titles[i], end - start));
+            CHECK(sas_outline_range(fixtures[i], strlen(fixtures[i]), &model, 0, 0, &start, &end));
+            CHECK(start == 0 && end == strlen(fixtures[i]));
+        }
+        sas_outline_free(&model);
+    }
+    sprintf(source, "%s\r\n%s\r\n/* ### Child */\r\nx=1;\r\n%s\r\ny=2;\r\n/* # Next */\r\n",
+            statement_banner_fixture, fixtures[0], fixtures[1]);
+    model = parse_options(source, &options);
+    CHECK(model.count == 5);
+    entry(&model, 0, SAS_OUTLINE_SECTION, "2. DATA IMPORTING", 1, -1);
+    entry(&model, 1, SAS_OUTLINE_SUBSECTION, titles[0], 4, 0);
+    entry(&model, 2, SAS_OUTLINE_SUBSECTION, "Child", 5, 1);
+    entry(&model, 3, SAS_OUTLINE_SUBSECTION, titles[1], 8, 0);
+    entry(&model, 4, SAS_OUTLINE_SECTION, "Next", 10, -1);
+    CHECK(sas_outline_range(source, strlen(source), &model, 1, 0, &start, &end));
+    CHECK(start == strlen(statement_banner_fixture) + 2 && end == (size_t)(strstr(source, fixtures[1]) - source));
+    CHECK(sas_outline_select_section(source, strlen(source), &options,
+          (size_t)(strstr(source, titles[0]) - source), &start, &end));
+    CHECK(start == strlen(statement_banner_fixture) + 2 && end == (size_t)(strstr(source, fixtures[1]) - source) - 2);
+    CHECK(sas_outline_move_parsed(source, strlen(source), &model, 1, 3, 1, &replacement, &start, &end, &caret));
+    sprintf(expected, "%s\r\ny=2;\r\n%s\r\n/* ### Child */\r\nx=1;\r\n", fixtures[1], fixtures[0]);
+    CHECK(replacement && !strcmp(replacement, expected));
+    CHECK(start == strlen(statement_banner_fixture) + 2 && end == (size_t)(strstr(source, "/* # Next */") - source));
+    free(replacement);
+    sas_outline_free(&model);
+    {
+        const char *valid[] = {
+            "\xef\xbb\xbf  *====*\n\t*No leading space;  ",
+            "\t****;\r* Title;\r/* ### Child */",
+            "%macro m();\n*====*\n* First;\n****;\n* Second;\n%mend;\n/* # After */",
+            "*====*\n* Title;\n*====*;"};
+        const size_t counts[] = {1, 2, 3, 1};
+        for (i = 0; i < sizeof(valid) / sizeof(valid[0]); ++i) {
+            model = parse_options(valid[i], &options);
+            CHECK(model.count == counts[i]);
+            if (model.count) CHECK(model.entries[0].level == 2);
+            sas_outline_free(&model);
+        }
+    }
+    {
+        const char *invalid[] = {
+            "*===*\n* Below equals minimum;", "***;\n* Below stars minimum;",
+            "*====*\n* No terminator", "****;\n* No terminator",
+            "****\n* No border terminator;", "*====*\n* ----;", "****;\n* ;",
+            "*====*\n* Title; x=1;", "****;\n* Title; x=1;",
+            "*====*\n\n* Gap;", "****;\n\n* Gap;", "****; x=1;\n* Title;",
+            "*====*\nTitle without star;", "****;\nTitle without star;",
+            "title 'open\n*====*\n* Hidden;\n';", "title 'open\n****;\n* Hidden;\n';",
+            "/* outer\n*====*\n* Hidden;\n*/", "/* outer\n****;\n* Hidden;\n*/",
+            "%let x=%nrstr(\n*====*\n* Hidden;\n);", "%let x=%nrstr(\n****;\n* Hidden;\n);",
+            "datalines;\n*====*\n* Hidden;\n;", "datalines4;\n****;\n* Hidden;\n;;;;",
+            "x=1 +\n*====*\n* Multiplication;", "x=1 +\n****;\n* Not a border;",
+            "* Existing comment\n*====*\n* Hidden;", "* Existing comment\n****;\n* No border;",
+            "* Ordinary single-star title;"};
+        for (i = 0; i < sizeof(invalid) / sizeof(invalid[0]); ++i) {
+            model = parse_options(invalid[i], &options);
+            CHECK(model.count == 0);
+            sas_outline_free(&model);
+        }
+    }
+    options.section_min_equals = options.subsection_min_stars = 30;
+    for (i = 0; i < 2; ++i) {
+        model = parse_options(fixtures[i], &options);
+        CHECK(model.count == 1);
+        sas_outline_free(&model);
+    }
 }
 
 static void section_edit_ranges(void)
@@ -884,6 +970,7 @@ int main(void)
     shift_selected_hierarchy();
     short_star_banners();
     statement_comment_banners();
+    two_line_comment_banners();
     section_edit_ranges();
     select_section_ranges();
     printf("SAS parser: %d checks, %d failures\n", checks, failures);
