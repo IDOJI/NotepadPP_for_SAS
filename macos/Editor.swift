@@ -55,6 +55,8 @@ final class EditorController: NSWindowController, NSTextViewDelegate, NSSearchFi
         toolbar.displayMode = .iconOnly
         window.toolbar = toolbar
         window.setContentSize(NSSize(width: 1080, height: 710))
+        window.contentView?.layoutSubtreeIfNeeded()
+        split.splitView.setPosition(270, ofDividerAt: 0)
         window.center()
         window.initialFirstResponder = editor
         NotificationCenter.default.addObserver(self, selector: #selector(applyTheme),
@@ -105,7 +107,9 @@ final class EditorController: NSWindowController, NSTextViewDelegate, NSSearchFi
         navigator.segmentStyle = .rounded
         navigator.target = self
         navigator.action = #selector(changeNavigator)
-        for segment in 0..<navigator.segmentCount { navigator.setWidth(78, forSegment: segment) }
+        for (segment, width) in [68.0, 77.0, 91.0].enumerated() {
+            navigator.setWidth(width, forSegment: segment)
+        }
         search.placeholderString = "Filter outline"
         search.sendsSearchStringImmediately = true
         search.delegate = self

@@ -93,10 +93,11 @@ struct Analysis {
                 case Int32(SA_WORD):
                     let name = text.substring(with: range).lowercased()
                     let contextual = sa_contextual_style(&document, Int32(i))
+                    let qualified = token.start > 0 && bytes[token.start - 1] == 46
                     if contextual == SA_STYLE_FUNCTION { role = .function }
-                    else if contextual == SA_STYLE_STATEMENT || keywords.contains(name) { role = .keyword }
+                    else if contextual == SA_STYLE_STATEMENT || (!qualified && keywords.contains(name)) { role = .keyword }
                     else if let first = name.utf8.first, (48...57).contains(first) { role = .number }
-                    else if i + 1 < Int(document.nt),
+                    else if !qualified, i + 1 < Int(document.nt),
                             document.tokens[i + 1].kind == SA_PUNCT, bytes[document.tokens[i + 1].start] == 40 {
                         role = .function
                     } else { role = nil }

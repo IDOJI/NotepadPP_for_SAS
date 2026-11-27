@@ -1,6 +1,6 @@
 /* # SAS Editor */
-/* Click a heading to jump to it. Use Outline, Structure, and Diagnostics to
-   navigate the same file. Choose View > Appearance to change the theme. */
+/* Click an outline heading to jump to it.
+   Choose View > Appearance to change the theme. */
 
 /* ## Prepare measurements */
 data work.class_measurements;
