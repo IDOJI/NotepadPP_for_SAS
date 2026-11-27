@@ -10,6 +10,7 @@
 #include <string.h>
 #include <wchar.h>
 #include "../src/npp_api.h"
+#include "../src/sas_scintilla.h"
 #include "comment_fixture.h"
 #include "block_banner_fixture.h"
 #include "statement_banner_fixture.h"
@@ -39,6 +40,7 @@ static const char *source = "";
 static const wchar_t *filename = L"fixture.sas";
 static int language = SAS_LANGUAGE_ID, current_view, modeless_registered;
 static int source_write_attempts, registrations, checks, failures;
+static int dark_editor;
 static UINT codepage = CP_UTF8;
 static LRESULT buffer_id = 1, last_jump = -1, last_ensure = -1;
 static HWND last_jump_view;
@@ -170,6 +172,10 @@ static LRESULT CALLBACK mock_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         switch (msg) {
         case SCI_GETLENGTH: return (LRESULT)strlen(source);
         case SCI_GETCODEPAGE: return codepage;
+        case SCI_STYLEGETFORE: return dark_editor ? RGB(224,232,245) : RGB(33,48,71);
+        case SCI_STYLEGETBACK:
+            if (wp == 33) return dark_editor ? RGB(23,30,43) : RGB(240,244,249);
+            return dark_editor ? RGB(16,21,31) : RGB(251,252,254);
         case SCI_GETCURRENTPOS: return caret_positions[hwnd == views[1]];
         case SCI_GETANCHOR: return selection_anchor;
         case SCI_COPYRANGE:
@@ -1606,14 +1612,17 @@ int main(int argc, char **argv)
         check(highlighted(levels[2]) && item_colors(levels[0],light[0],RGB(255,255,255)),
             "moving the caret highlights the current deeper item");
         caret_at_line(0);
-        SendMessageW(captured_tree,TVM_SETBKCOLOR,0,RGB(30,30,30));
+        dark_editor = 1;
+        event(NPPN_WORDSTYLESUPDATED, 0);
         for(depth=0;depth<6;++depth)
-            check(item_colors(levels[depth],dark[depth],RGB(30,30,30)),
+            check(item_colors(levels[depth],dark[depth],RGB(23,30,43)),
                 "hierarchy colors follow the dark tree surface");
         SendMessageW(captured_tree,TVM_SELECTITEM,TVGN_DROPHILITE,(LPARAM)levels[1]);
         check(item_colors(levels[1],GetSysColor(COLOR_HIGHLIGHTTEXT),GetSysColor(COLOR_HIGHLIGHT)),
             "drag target keeps native selection colors instead of its hierarchy palette");
         SendMessageW(captured_tree,TVM_SELECTITEM,TVGN_DROPHILITE,0);
+        dark_editor = 0;
+        event(NPPN_WORDSTYLESUPDATED, 0);
         SendMessageW(captured_tree,TVM_SETBKCOLOR,0,saved);
     }
     {

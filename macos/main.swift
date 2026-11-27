@@ -73,10 +73,11 @@ final class SASAppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func openExample(_ sender: Any?) {
         guard let url = Bundle.main.url(forResource: "macOS Example", withExtension: "sas") else { return }
+        let controller = NSDocumentController.shared
+        guard let type = controller.defaultType else { return }
         do {
-            let controller = NSDocumentController.shared
-            let document = try controller.makeUntitledDocument(ofType: "SAS Source")
-            try document.read(from: Data(contentsOf: url), ofType: "SAS Source")
+            let document = try controller.makeUntitledDocument(ofType: type)
+            try document.read(from: Data(contentsOf: url), ofType: type)
             controller.addDocument(document)
             document.makeWindowControllers()
             document.showWindows()
