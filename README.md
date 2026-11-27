@@ -6,6 +6,8 @@ SAS Outline is a 64-bit Notepad++ plugin for Windows. SAS Editor is the native m
 
 The Windows outline panel uses a compact layout and follows the editor colors. In a local checkout, open `release/NotepadSASPortable.exe`. In Windows Explorer, look under **Properties > Details > Product version** to check the EXE.
 
+To preview the actual Windows interface from any platform, run **Capture Windows portable preview** in GitHub Actions and download its PNG artifact. The workflow opens the checked-in portable executable on Windows and captures each SAS theme.
+
 ## Themes
 
 **SAS Light** uses a cool white editor with blue accents. **SAS Dark** uses ink blue with lavender and mint syntax colors. **SAS Dawn** uses muted plum with peach highlights.

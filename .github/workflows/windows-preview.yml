@@ -1,0 +1,23 @@
+name: Capture Windows portable preview
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+      - name: Capture the checked-in portable on Windows
+        shell: pwsh
+        run: |
+          ./tests/capture_windows_preview.ps1 -Launcher release/NotepadSASPortable.exe -OutputDirectory "$env:RUNNER_TEMP/windows-preview"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-portable-preview
+          path: ${{ runner.temp }}/windows-preview
+          if-no-files-found: error
