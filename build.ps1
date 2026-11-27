@@ -3,7 +3,7 @@ $taskRoot = $PSScriptRoot
 $buildRoot = Join-Path $taskRoot '_local\build\windows'
 New-Item -ItemType Directory -Path $buildRoot -Force | Out-Null
 $tccArchive = Join-Path $taskRoot 'build-tools\tcc-0.9.27-win64-bin.zip'
-$headersArchive = Join-Path $buildRoot 'winapi-full-for-0.9.27.zip'
+$headersArchive = Join-Path $taskRoot 'build-tools\winapi-full-for-0.9.27.zip'
 if (-not (Test-Path -LiteralPath (Join-Path $buildRoot 'tcc\tcc.exe'))) {
     Expand-Archive -LiteralPath $tccArchive -DestinationPath $buildRoot
 }

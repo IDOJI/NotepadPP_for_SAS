@@ -1,7 +1,22 @@
 name: Windows build
 on:
   push:
+    branches-ignore:
+      - portable-downloads
+    paths:
+      - '.github/workflows/windows.yml'
+      - 'build.ps1'
+      - 'build-tools/**'
+      - 'src/**'
+      - 'tests/**'
   pull_request:
+    paths:
+      - '.github/workflows/windows.yml'
+      - 'build.ps1'
+      - 'build-tools/**'
+      - 'src/**'
+      - 'tests/**'
+  workflow_dispatch:
 jobs:
   build:
     runs-on: windows-latest
