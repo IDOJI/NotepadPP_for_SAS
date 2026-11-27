@@ -1,15 +1,35 @@
-# SAS Outline for Notepad++
+# SAS Outline and SAS Editor
 
-SAS Outline is a 64-bit Notepad++ plugin for navigating and editing SAS source. It builds an outline from SAS comments and provides optional SAS-aware editing helpers.
+SAS Outline is a 64-bit Notepad++ plugin for Windows. SAS Editor is the native macOS companion. Both use the same parser to build a navigable outline from SAS section comments.
 
-**Windows x64 portable 2.66** · [Download the EXE](https://github.com/IDOJI/NotepadPP_for_SAS/releases/latest/download/NotepadSASPortable.exe) · [Version history](release/versions.json)
+**Windows x64 portable 2.67** · [Download the EXE](https://github.com/IDOJI/NotepadPP_for_SAS/releases/latest/download/NotepadSASPortable.exe) · [Version history](release/versions.json)
 
-Version 2.66 distinguishes `LEFT JOIN` from `LEFT(name)` and a `DM` table alias from a Display Manager command. In a local checkout, open `release/NotepadSASPortable.exe`. In Windows Explorer, look under **Properties > Details > Product version** to check the EXE.
+The Windows outline panel uses a compact layout and follows the editor colors. In a local checkout, open `release/NotepadSASPortable.exe`. In Windows Explorer, look under **Properties > Details > Product version** to check the EXE.
 
-## Features
+## Themes
+
+**SAS Light** uses a cool white editor with blue accents. **SAS Dark** uses ink blue with lavender and mint syntax colors. **SAS Dawn** uses muted plum with peach highlights.
+
+On Windows, choose a palette in **Settings > Style Configurator**. To darken the Notepad++ menus and window chrome, enable Dark Mode in **Settings > Preferences**, then select **SAS Dark** or **SAS Dawn**. On macOS, choose a palette from **View > Appearance** or the Appearance toolbar button.
+
+## macOS
+
+**SAS Editor 1.0** · [Download the macOS app](https://github.com/IDOJI/NotepadPP_for_SAS/releases/latest/download/SASEditor-macOS.zip)
+
+SAS Editor runs on Apple silicon and Intel Macs with macOS 13 or later. It opens and saves `.sas` files, with native document tabs, line numbers, SAS syntax highlighting, a filterable outline with drag-to-reorder, structural diagnostics, comment toggling, indentation formatting, and keyword and current-file macro completion. Choose **Help > Open SAS Example** to try the editor.
+
+Build with the Apple Command Line Tools:
+
+```sh
+./build-macos.sh
+```
+
+Open `release/SAS Editor.app` in Finder. The build script creates an ad hoc signature for local use. The Mac app uses its own macOS menus and shortcuts. See [the macOS usage guide](USAGE.md#macos) for its commands and file encodings.
+
+## Windows features
 
 - Hierarchical sections from configurable `=` separators, star banners, and SAS block comments containing `#` headings. Three-line statement comments framed by `*===*` and `*===*;` also form level-one (`#`) sections. A two-line banner using `*===*` or a stars-only comment above a terminated single-star title forms a level-two (`##`) section. The `#` markers stay inside SAS comments; the outline hides them from displayed titles.
-- In PROC SQL, `LEFT JOIN` and `RIGHT OUTER JOIN` use the keyword color. Calls such as `left (name)` and `right(name)` use the function color. The alias in `AS DM` and qualifier in `DM.id` use ordinary text, while `dm 'log; clear';` uses the statement color for `dm`. The bundled EnhanceAnyLexer rules match the default light theme. To change the two foreground colors for a custom theme, edit the SAS section of `EnhanceAnyLexerConfig.ini` through the EnhanceAnyLexer plugin menu.
+- In PROC SQL, `LEFT JOIN` and `RIGHT OUTER JOIN` use the keyword color. Calls such as `left (name)` and `right(name)` use the function color. The alias in `AS DM` and qualifier in `DM.id` use ordinary text, while `dm 'log; clear';` uses the statement color for `dm`. The plugin reads these colors from the active SAS lexer styles.
 - Click-to-jump, search, current-section marker, fold controls, level-limited expand-all, per-section expand exclusion, drag reorder, rename/delete, and copy section code including descendants.
 - Toggle the SAS Outline panel with **Ctrl+Shift+O**, including reopening it after closing it. Change the **Show/hide SAS Outline** assignment in Shortcuts if desired.
 - Pop-color highlights keyed by `@` count; the markers remain in source and are hidden in outline titles.
@@ -19,7 +39,7 @@ Version 2.66 distinguishes `LEFT JOIN` from `LEFT(name)` and a `DM` table alias 
 - Choose **File > New SAS file...**, immediately below New, to create and open a new `.sas` file; an existing file is never overwritten. The same command is also available under **Plugins > SAS Outline**.
 - The single-file launcher uses a SAS code-editor icon. Its first launch creates `Welcome.sas` beside the launcher and opens that editable SAS file with a runnable `SASHELP.CLASS` example and a tutorial covering outline syntax, navigation, folding, code-block reordering/copying, settings, macro tools, shortcuts, hyphen separators with a before/after example (`----` then Enter), and `@` colors.
 
-## Requirements
+## Windows requirements
 
 - Windows x64 and Notepad++ 8.9.8 or a compatible x64 release.
 - PowerShell 7 or Windows PowerShell 5.1.
@@ -48,7 +68,7 @@ For a non-default Notepad++ location, pass `-NotepadDirectory 'C:\Path\To\Notepa
 
 ## Single-file portable build
 
-Packaging uses the x64 Visual C++ redistributable from Visual Studio Build Tools. Supply `-VCToolsRedistDir` if it is installed separately. The build downloads and verifies EnhanceAnyLexer 1.4.1. For an offline build, pass its x64 PluginAdmin ZIP with `-EnhanceAnyLexerZip`. Both dependencies are included in the EXE.
+Packaging uses Windows .NET Framework and the official Notepad++ binary and source archives. The three SAS palettes are generated from the shared theme file.
 
 Download the [latest NotepadSASPortable.exe for Windows x64](https://github.com/IDOJI/NotepadPP_for_SAS/releases/latest/download/NotepadSASPortable.exe). Versioned downloads are listed under [Releases](https://github.com/IDOJI/NotepadPP_for_SAS/releases).
 
@@ -67,6 +87,6 @@ Build archives are TinyCC 0.9.27 and winapi-full 0.9.27. Their license and notic
 
 Private origin: https://github.com/IDOJI/NotepadPP_for_SAS.git
 
-Develop in D:\github\NotepadPP_for_SAS. The previous working copy, local builds, installation records and backups are preserved under the ignored _local/SAS_Notepad_Outline folder. The installed Notepad++ application remains separate from this source repository.
+Develop in D:\github\NotepadPP_for_SAS on Windows or in ~/Documents/github/NotepadPP_for_SAS on macOS. The previous working copy, local builds, installation records and backups are preserved under the ignored _local/SAS_Notepad_Outline folder. The installed Notepad++ application remains separate from this source repository.
 
 Macro library scanning accepts existing ordinary folders on C: and D:. Other drives, network paths and reparse points remain excluded.

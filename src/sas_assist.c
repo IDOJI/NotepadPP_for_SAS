@@ -48,6 +48,8 @@ static WPARAM suppressed_char[2];
 static wchar_t ini[32768], library_paths[SA_LIBRARY_PATHS][SA_PATH];
 static int path_count, initialized, busy, changed = 1, mode, indicator = -1, rows_count;
 static SaDoc doc;
+static int syntax_indicator = -1;
+static unsigned syntax_generation;
 static HWND doc_view;
 static LRESULT doc_id;
 static unsigned doc_generation, folds_generation, rows_generation;
@@ -286,11 +288,41 @@ static void folds(void) {
     }
     free(fold_cache); fold_cache = levels; fold_cache_lines = doc.lines; fold_cache_valid = 1; folds_generation = doc_generation;
 }
+static void clear_syntax(HWND view) {
+    int previous = (int)SendMessageW(view, SCI_GETINDICATORCURRENT, 0, 0);
+    SendMessageW(view, SCI_SETINDICATORCURRENT, syntax_indicator, 0);
+    SendMessageW(view, SCI_INDICATORCLEARRANGE, 0, SendMessageW(view, SCI_GETLENGTH, 0, 0));
+    SendMessageW(view, SCI_SETINDICATORCURRENT, previous, 0);
+}
+
+static void paint_syntax(void) {
+    HWND view = doc_view;
+    int i, previous, value, color, statement, function;
+    if (syntax_indicator < 0 || syntax_generation == doc_generation) return;
+    previous = (int)SendMessageW(view, SCI_GETINDICATORCURRENT, 0, 0);
+    value = (int)SendMessageW(view, SCI_GETINDICATORVALUE, 0, 0);
+    statement = (int)SendMessageW(view, SCI_STYLEGETFORE, 15, 0);
+    function = (int)SendMessageW(view, SCI_STYLEGETFORE, 13, 0);
+    clear_syntax(view);
+    SendMessageW(view, SCI_SETINDICATORCURRENT, syntax_indicator, 0);
+    for (i = 0; i < doc.nt; ++i) {
+        const SaToken *token = &doc.tokens[i];
+        int style = sa_contextual_style(&doc, i);
+        if (style == SA_STYLE_DEFAULT) continue;
+        color = style == SA_STYLE_FUNCTION ? function : statement;
+        SendMessageW(view, SCI_SETINDICATORVALUE, SC_INDICVALUEBIT | color, 0);
+        SendMessageW(view, SCI_INDICATORFILLRANGE, token->start, token->end - token->start);
+    }
+    SendMessageW(view, SCI_SETINDICATORVALUE, value, 0);
+    SendMessageW(view, SCI_SETINDICATORCURRENT, previous, 0);
+    syntax_generation = doc_generation;
+}
+
 void sa_assist_refresh(void) {
     if (!initialized || busy) return;
     tab_pending = 0;
     if (!sas()) { sa_free(&doc); changed = 1; stop_count = pair_count = 0; if (mode == 4) fill_results(); else { clear_rows(); tell(L"Open a SAS file to use smart editing."); } return; }
-    if (analyze()) { caret_display(); folds(); fill_results(); retry_completion(); }
+    if (analyze()) { paint_syntax(); caret_display(); folds(); fill_results(); retry_completion(); }
 }
 void sa_assist_tick(void) {
     if (!initialized || busy) return;
@@ -872,19 +904,20 @@ void __cdecl sa_assist_settings(void) {
     }
     if (IsWindowVisible(host.npp)) { ShowWindow(settings_window, SW_SHOW); SetForegroundWindow(settings_window); }
 }
-static void enlarge_navigation(void) {
+static void size_navigation(void) {
     LOGFONTW font; HDC dc; HFONT previous; TEXTMETRICW metrics; SIZE label; int i, drop_width = 0;
     if (!GetObjectW(GetStockObject(DEFAULT_GUI_FONT), sizeof(font), &font)) return;
-    font.lfHeight *= 2; font.lfWidth *= 2;
+    font.lfWidth = 0;
+    lstrcpyW(font.lfFaceName, L"Segoe UI");
     navigation_font = CreateFontIndirectW(&font); if (!navigation_font) return;
     SendMessageW(mode_combo, WM_SETFONT, (WPARAM)navigation_font, FALSE);
     SendMessageW(settings_button, WM_SETFONT, (WPARAM)navigation_font, FALSE);
     SendMessageW(shortcuts_button, WM_SETFONT, (WPARAM)navigation_font, FALSE);
     dc = GetDC(mode_combo); previous = SelectObject(dc, navigation_font);
-    GetTextMetricsW(dc, &metrics); navigation_height = metrics.tmHeight + 12;
-    GetTextExtentPoint32W(dc, L"Settings", 8, &label); settings_width = label.cx + 32;
-    GetTextExtentPoint32W(dc, L"Shortcuts", 9, &label); shortcuts_width = label.cx + 32;
-    GetTextExtentPoint32W(dc, L"Macro library", 13, &label); mode_min_width = label.cx + 40;
+    GetTextMetricsW(dc, &metrics); navigation_height = metrics.tmHeight + 10;
+    GetTextExtentPoint32W(dc, L"Settings", 8, &label); settings_width = label.cx + 22;
+    GetTextExtentPoint32W(dc, L"Shortcuts", 9, &label); shortcuts_width = label.cx + 22;
+    GetTextExtentPoint32W(dc, L"Macro library", 13, &label); mode_min_width = label.cx + 30;
     for (i = 0; i < 5; ++i) { wchar_t value[128]; SendMessageW(mode_combo, CB_GETLBTEXT, i, (LPARAM)value); GetTextExtentPoint32W(dc, value, lstrlenW(value), &label); if (label.cx > drop_width) drop_width = label.cx; }
     SelectObject(dc, previous); ReleaseDC(mode_combo, dc);
     SendMessageW(mode_combo, CB_SETITEMHEIGHT, (WPARAM)-1, metrics.tmHeight + 4);
@@ -928,19 +961,19 @@ int sa_assist_command(WPARAM wp, LPARAM lp) {
 void sa_assist_init(NppData data, HINSTANCE module, HWND owner, HWND tree, const wchar_t *settings) {
     int i; const wchar_t *modes[] = {L"Sections", L"DATA / PROC / Macros / Variables", L"Diagnostics", L"References / Definitions", L"Macro library"};
     if (initialized) return; host = data; module_handle = module; owner_panel = owner; outline_tree = tree; wcsncpy(ini, settings, 32767);
-    sa_library_init(&library); load_options(); initialized = 1;
+    sa_library_init(&library); load_options(); initialized = 1; syntax_generation = 0;
     completion_message = RegisterWindowMessageW(L"SASOutline.CompleteAfterInput.v1");
     memset(completion_request, 0, sizeof(completion_request)); memset(input_depth, 0, sizeof(input_depth)); retry_view = NULL;
     mode_combo = control(owner, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP, 0, 0, 180, 180, MODE_ID);
     for (i = 0; i < 5; ++i) SendMessageW(mode_combo, CB_ADDSTRING, 0, (LPARAM)modes[i]); SendMessageW(mode_combo, CB_SETCURSEL, 0, 0);
-    settings_button = control(owner, L"BUTTON", L"Settings", BS_PUSHBUTTON | WS_TABSTOP, 0, 0, 88, 24, SETTINGS_ID);
-    shortcuts_button = control(owner, L"BUTTON", L"Shortcuts", BS_PUSHBUTTON | WS_TABSTOP, 0, 0, 110, 24, SHORTCUTS_ID);
+    settings_button = control(owner, L"BUTTON", L"Settings", BS_OWNERDRAW | WS_TABSTOP, 0, 0, 88, 24, SETTINGS_ID);
+    shortcuts_button = control(owner, L"BUTTON", L"Shortcuts", BS_OWNERDRAW | WS_TABSTOP, 0, 0, 110, 24, SHORTCUTS_ID);
     move_children_checkbox = control(owner,L"BUTTON",L"하위 섹션 함께 이동",BS_AUTOCHECKBOX | WS_TABSTOP,0,0,240,28,MOVE_CHILDREN_ID);
     SendMessageW(move_children_checkbox,BM_SETCHECK,
         GetPrivateProfileIntW(L"Outline",L"MoveChildren",1,ini) ? BST_CHECKED : BST_UNCHECKED,0);
-    enlarge_navigation();
+    size_navigation();
     breadcrumb = control(owner, L"STATIC", L"SAS", SS_LEFTNOWORDWRAP, 0, 0, 200, 24, 201);
-    results = control(owner, L"LISTBOX", L"", LBS_NOTIFY | WS_VSCROLL | WS_HSCROLL | WS_BORDER | WS_TABSTOP, 0, 0, 200, 100, RESULTS_ID);
+    results = control(owner, L"LISTBOX", L"", LBS_NOTIFY | WS_VSCROLL | WS_HSCROLL | WS_TABSTOP, 0, 0, 200, 100, RESULTS_ID);
     SendMessageW(results, LB_SETHORIZONTALEXTENT, 1400, 0); ShowWindow(results, SW_HIDE);
     for (i = 0; i < 2; ++i) { HWND v = i ? host.second_view : host.main_view; wchar_t cls[64];
         /* Do not subclass unrelated host windows. */
@@ -948,6 +981,13 @@ void sa_assist_init(NppData data, HINSTANCE module, HWND owner, HWND tree, const
     }
     if (!SendMessageW(host.npp, NPPM_ALLOCATEINDICATOR, 1, (LPARAM)&indicator)) indicator = -1;
     if (indicator >= 0) for (i = 0; i < 2; ++i) { HWND v = i ? host.second_view : host.main_view; SendMessageW(v, SCI_INDICSETSTYLE, indicator, INDIC_ROUNDBOX); SendMessageW(v, SCI_INDICSETFORE, indicator, RGB(20,120,200)); SendMessageW(v, SCI_INDICSETALPHA, indicator, 60); }
+    if (SendMessageW(host.npp, NPPM_ALLOCATEINDICATOR, 1, (LPARAM)&syntax_indicator) && syntax_indicator != indicator) {
+        for (i = 0; i < 2; ++i) {
+            HWND view = i ? host.second_view : host.main_view;
+            SendMessageW(view, SCI_INDICSETSTYLE, syntax_indicator, INDIC_TEXTFORE);
+            SendMessageW(view, SCI_INDICSETFLAGS, syntax_indicator, SC_INDICFLAG_VALUEFORE);
+        }
+    } else syntax_indicator = -1;
     sa_assist_rescan(); SetTimer(owner, ASSIST_TIMER, 750, NULL);
 }
 void sa_assist_notify(NotificationPrefix *prefix_event) {
@@ -975,6 +1015,8 @@ void sa_assist_notify(NotificationPrefix *prefix_event) {
         }
     }
     if (code == NPPN_BUFFERACTIVATED || code == NPPN_LANGCHANGED) { tab_pending = 1; tab_activated = edit_clock(); changed = 1; fold_cache_valid = 0; stop_count = 0; pair_count = 0; completion_view = NULL; retry_view = NULL; completion_request[0].pending = completion_request[1].pending = 0; clear_rows(); last_breadcrumb[0] = 0; }
+    if (code == NPPN_DARKMODECHANGED || code == NPPN_WORDSTYLESUPDATED) syntax_generation = 0;
+    if (code == NPPN_LANGCHANGED && syntax_indicator >= 0 && !sas()) clear_syntax(active());
     if (busy) return;
     if (code == SCN_UPDATEUI && e->nmhdr.hwndFrom == active()) caret_display();
     if (code == SCN_CHARADDED && e->nmhdr.hwndFrom == active()) {
@@ -991,6 +1033,7 @@ void sa_assist_shutdown(void) {
     int i; if (!initialized) return; KillTimer(owner_panel, ASSIST_TIMER); initialized = 0; retry_view = completion_view = NULL;
     for (i = 0; i < 2; ++i) { HWND v = i ? host.second_view : host.main_view;
         KillTimer(v, completion_message);
+        if (syntax_indicator >= 0) clear_syntax(v);
         if (view_subclassed[i]) { RemoveWindowSubclass(v, editor_proc, (UINT_PTR)module_handle); view_subclassed[i] = 0; }
         if (indicator >= 0) { SendMessageW(v, SCI_SETINDICATORCURRENT, indicator, 0); SendMessageW(v, SCI_INDICATORCLEARRANGE, 0, SendMessageW(v, SCI_GETLENGTH, 0, 0)); }
     }

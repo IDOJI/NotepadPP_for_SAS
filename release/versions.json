@@ -2,6 +2,15 @@
   "product": "Notepad++ for SAS Portable (Windows x64)",
   "versions": [
     {
+      "version": "2.67",
+      "date": "2026-11-27",
+      "changes": [
+        "Redesigned the Windows SAS Outline panel with compact controls, more room for headings, and colors that follow the editor.",
+        "Added SAS Light, SAS Dark, and SAS Dawn. Context-sensitive SAS highlighting follows each palette.",
+        "Added SAS Editor for macOS with the same themes, a native document editor, and the shared SAS parser."
+      ]
+    },
+    {
       "version": "2.66",
       "date": "2026-11-27",
       "changes": [

@@ -5,6 +5,8 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $editorPath = Join-Path $CacheDirectory 'notepad++.exe'
+$palettes = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../themes/SASThemes.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$styleCheck = Join-Path $PSScriptRoot 'portable_sas_styles_test.ps1'
 $fixture = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid()))
 $first = Join-Path $fixture.FullName 'first document.sas'
 $second = Join-Path $fixture.FullName '두 번째 문서.sas'
@@ -28,7 +30,7 @@ Start-Process -FilePath $Launcher -ArgumentList ('"' + $first + '"')
 $original = Wait-ForDocument $first
 $window = $original.MainWindowHandle
 try {
-    & (Join-Path $PSScriptRoot 'portable_sas_styles_test.ps1') -EditorWindow $window -Document $first
+    & $styleCheck -EditorWindow $window -Document $first -EditorBackground ($palettes | Where-Object id -eq 'light').editor
     Start-Process -FilePath $Launcher -ArgumentList ('"' + $second + '"')
     $active = Wait-ForDocument $second
     if ($active.Id -ne $original.Id -or $active.MainWindowHandle -ne $window) {
@@ -44,3 +46,34 @@ if ($tabs -notcontains $first -or $tabs -notcontains $second) {
     throw 'The editor session did not retain both documents as tabs.'
 }
 Write-Host 'Two separate portable launches opened both SAS documents as tabs in the same window.'
+
+
+$configPath = Join-Path $CacheDirectory 'config.xml'
+$originalConfig = [IO.File]::ReadAllBytes($configPath)
+try {
+    foreach ($palette in ($palettes | Where-Object dark)) {
+        $config = [Xml.XmlDocument]::new()
+        $config.Load($configPath)
+        $gui = $config.SelectSingleNode('/NotepadPlus/GUIConfigs')
+        $mode = $gui.SelectSingleNode('GUIConfig[@name="DarkMode"]')
+        if (!$mode) {
+            $mode = $gui.AppendChild($config.CreateElement('GUIConfig'))
+            $mode.SetAttribute('name', 'DarkMode')
+        }
+        $mode.SetAttribute('enable', 'yes')
+        $mode.SetAttribute('enableWindowsMode', 'no')
+        $mode.SetAttribute('darkThemeName', "$($palette.name).xml")
+        $config.Save($configPath)
+        Start-Process -FilePath $Launcher -ArgumentList ('"' + $first + '"')
+        $editor = Wait-ForDocument $first
+        try {
+            & $styleCheck -EditorWindow $editor.MainWindowHandle -Document $first -EditorBackground $palette.editor
+        } finally {
+            $editor.CloseMainWindow() | Out-Null
+            if (!$editor.WaitForExit(15000)) { throw "Timed out closing the $($palette.name) test editor." }
+        }
+    }
+} finally {
+    [IO.File]::WriteAllBytes($configPath, $originalConfig)
+}
+Write-Host 'Verified context colors and editor backgrounds in SAS Light, SAS Dark, and SAS Dawn.'

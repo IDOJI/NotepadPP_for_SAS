@@ -49,6 +49,25 @@ static void symbol(SaDoc *d, int t, int kind, int def) {
     if (s->name[0] == '%' || s->name[0] == '&') memmove(s->name, s->name + 1, strlen(s->name));
 }
 static int next_code(const SaDoc *d, int t) { while (++t < d->nt && d->tokens[t].kind == SA_COMMENT) {} return t; }
+int sa_contextual_style(const SaDoc *d, int t) {
+    int previous, next;
+    size_t start, length;
+    if (t < 0 || t >= d->nt || d->tokens[t].kind != SA_WORD) return SA_STYLE_DEFAULT;
+    start = d->tokens[t].start;
+    length = d->tokens[t].end - start;
+    if (length >= 4 && length <= 5 && (sa_token_is(d, t, "LEFT") || sa_token_is(d, t, "RIGHT"))) {
+        if (start && d->text[start - 1] == '.') return SA_STYLE_DEFAULT;
+        return sa_token_is(d, next_code(d, t), "(") ? SA_STYLE_FUNCTION : SA_STYLE_DEFAULT;
+    }
+    if (length != 2 || !sa_token_is(d, t, "DM")) return SA_STYLE_DEFAULT;
+    previous = t - 1;
+    while (previous >= 0 && d->tokens[previous].kind == SA_COMMENT) --previous;
+    if (previous >= 0 && !sa_token_is(d, previous, ";")) return SA_STYLE_DEFAULT;
+    next = next_code(d, t);
+    if (next < d->nt && d->tokens[next].kind == SA_WORD) next = next_code(d, next);
+    if (next < d->nt && d->tokens[next].kind == SA_STRING) return SA_STYLE_STATEMENT;
+    return SA_STYLE_DEFAULT;
+}
 static int add_block(SaDoc *d, int kind, int t, int parent) {
     SaBlock *b;
     if (!grow((void **)&d->blocks, &d->cb, d->nb, sizeof(*b))) return -1;

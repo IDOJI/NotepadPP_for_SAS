@@ -1,4 +1,4 @@
-/* SAS Outline 2.47 - Uppercase generated SAS keywords and templates. */
+/* SAS Outline for Notepad++. */
 #define UNICODE
 #define _UNICODE
 #define WIN32_LEAN_AND_MEAN
@@ -11,6 +11,7 @@
 #include "npp_api.h"
 #include "sas_outline_parser.h"
 #include "sas_assist.h"
+#include "sas_scintilla.h"
 #include "sas_shortcuts.h"
 
 #define REFRESH_TIMER 1
@@ -89,6 +90,99 @@ static int outline_edit_pending;
 static int tab_pending;
 static DWORD tab_activated;
 static int high_contrast;
+static HBRUSH sidebar_brush, surface_brush;
+static COLORREF sidebar_color, surface_color, text_color, edge_color, accent_color;
+static HWND active_view(void);
+
+static int dark_background(COLORREF color) {
+    return GetRValue(color) * 299 + GetGValue(color) * 587 + GetBValue(color) * 114 < 128000;
+}
+
+static COLORREF mix_color(COLORREF base, COLORREF tone, int percent) {
+    int rest = 100 - percent;
+    return RGB((GetRValue(base) * rest + GetRValue(tone) * percent) / 100,
+               (GetGValue(base) * rest + GetGValue(tone) * percent) / 100,
+               (GetBValue(base) * rest + GetBValue(tone) * percent) / 100);
+}
+
+static void apply_panel_colors(HWND hwnd) {
+    HWND view = active_view();
+    COLORREF surface = (COLORREF)SendMessageW(view, SCI_STYLEGETBACK, STYLE_DEFAULT, 0);
+    COLORREF foreground = (COLORREF)SendMessageW(view, SCI_STYLEGETFORE, STYLE_DEFAULT, 0);
+    COLORREF background = (COLORREF)SendMessageW(view, SCI_STYLEGETBACK, 33, 0);
+    HIGHCONTRASTW contrast = {0};
+    HBRUSH next_sidebar, next_surface;
+    contrast.cbSize = sizeof(contrast);
+    high_contrast = SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0) &&
+        (contrast.dwFlags & HCF_HIGHCONTRASTON);
+    if (high_contrast) {
+        surface = GetSysColor(COLOR_WINDOW);
+        foreground = GetSysColor(COLOR_WINDOWTEXT);
+        background = GetSysColor(COLOR_BTNFACE);
+    } else if (dark_background(foreground) == dark_background(surface)) {
+        surface = RGB(251,252,254);
+        foreground = RGB(33,48,71);
+        background = RGB(240,244,249);
+    } else if (dark_background(background) != dark_background(surface)) {
+        background = mix_color(surface, foreground, 5);
+    }
+    if (sidebar_brush && surface == surface_color && background == sidebar_color && foreground == text_color) return;
+    next_sidebar = CreateSolidBrush(background);
+    next_surface = CreateSolidBrush(surface);
+    if (!next_sidebar || !next_surface) {
+        if (next_sidebar) DeleteObject(next_sidebar);
+        if (next_surface) DeleteObject(next_surface);
+        return;
+    }
+    if (sidebar_brush) DeleteObject(sidebar_brush);
+    if (surface_brush) DeleteObject(surface_brush);
+    sidebar_brush = next_sidebar;
+    surface_brush = next_surface;
+    sidebar_color = background;
+    surface_color = surface;
+    text_color = foreground;
+    accent_color = dark_background(surface) ? RGB(151,188,255) : RGB(37,90,199);
+    if (surface == RGB(33,27,49)) accent_color = RGB(255,194,170);
+    edge_color = mix_color(background, foreground, 19);
+    SendMessageW(tree, TVM_SETBKCOLOR, 0, background);
+    SendMessageW(tree, TVM_SETTEXTCOLOR, 0, foreground);
+    RedrawWindow(hwnd, NULL, NULL, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+}
+
+static void paint_panel_button(const DRAWITEMSTRUCT *item) {
+    RECT bounds = item->rcItem;
+    HDC dc = item->hDC;
+    wchar_t caption[128];
+    int pressed = (item->itemState & ODS_SELECTED) != 0;
+    int focused = (item->itemState & ODS_FOCUS) != 0;
+    HBRUSH brush;
+    HPEN pen;
+    HGDIOBJ old_brush, old_pen, old_font;
+    if (sidebar_brush) FillRect(dc, &bounds, sidebar_brush);
+    GetWindowTextW(item->hwndItem, caption, sizeof(caption) / sizeof(caption[0]));
+    if (high_contrast) {
+        DrawFrameControl(dc, &bounds, DFC_BUTTON, DFCS_BUTTONPUSH | (pressed ? DFCS_PUSHED : 0));
+    } else {
+        brush = CreateSolidBrush(pressed ? mix_color(surface_color, accent_color, 18) : surface_color);
+        pen = CreatePen(PS_SOLID, 1, focused ? accent_color : edge_color);
+        old_brush = SelectObject(dc, brush);
+        old_pen = SelectObject(dc, pen);
+        RoundRect(dc, bounds.left, bounds.top, bounds.right, bounds.bottom, 9, 9);
+        SelectObject(dc, old_pen);
+        SelectObject(dc, old_brush);
+        DeleteObject(pen);
+        DeleteObject(brush);
+    }
+    if (focused && high_contrast) {
+        InflateRect(&bounds, -3, -3);
+        DrawFocusRect(dc, &bounds);
+    }
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, high_contrast ? GetSysColor(COLOR_BTNTEXT) : text_color);
+    old_font = SelectObject(dc, ui_font ? ui_font : GetStockObject(DEFAULT_GUI_FONT));
+    DrawTextW(dc, caption, -1, &bounds, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
+    SelectObject(dc, old_font);
+}
 
 static int title_at_count(const char *title) {
     int count=0;
@@ -101,13 +195,16 @@ static COLORREF at_highlight_color(int count) {
 }
 
 static COLORREF hierarchy_text_color(int level, COLORREF background) {
-    static const COLORREF light[] = {RGB(24,32,20), RGB(0,80,160), RGB(0,110,85),
-        RGB(120,50,160), RGB(155,75,0), RGB(85,100,120)};
-    static const COLORREF dark[] = {RGB(24,32,20), RGB(110,185,255), RGB(95,220,180),
-        RGB(210,155,255), RGB(255,185,95), RGB(190,205,225)};
-    int luminance = GetRValue(background) * 299 + GetGValue(background) * 587 + GetBValue(background) * 114;
-    if (level < 1 || level > 6) level = 1;
-    return luminance < 128000 ? dark[level - 1] : light[level - 1];
+    static const COLORREF light[] = {RGB(33,48,71), RGB(48,78,115), RGB(39,97,86),
+        RGB(97,68,135), RGB(133,76,38), RGB(91,107,128)};
+    static const COLORREF dark[] = {RGB(224,232,245), RGB(165,195,238), RGB(142,206,185),
+        RGB(204,177,239), RGB(233,185,145), RGB(161,176,202)};
+    if (level <= 1 || level > 6) {
+        if (dark_background(background) == dark_background(sidebar_color)) return text_color;
+        return dark_background(background) ? dark[0] : light[0];
+    }
+    if (sidebar_color == RGB(41,33,55) && level == 2) return RGB(255,194,170);
+    return dark_background(background) ? dark[level - 1] : light[level - 1];
 }
 #define COMMAND_COUNT 23
 static FuncItem commands[COMMAND_COUNT];
@@ -187,7 +284,6 @@ static void __cdecl new_sas_file(void) {
 }
 static void search_sections(int next);
 static void __cdecl reveal_current_section(void);
-static HWND active_view(void);
 static HTREEITEM pressed_item, drop_item;
 static POINT pressed_point;
 static LPARAM drag_mouse_position;
@@ -368,9 +464,9 @@ static void paint_marker_column(HDC dc) {
     MapWindowPoints(tree,marker_column,(POINT *)&visible,2);
     if(row.bottom<=visible.top || row.top>=visible.bottom) return;
     {
-        int saved=SaveDC(dc),size=marker_width*3/5,x=(bounds.right-size)/2,y=(row.top+row.bottom-size)/2;
+        int saved=SaveDC(dc),size=marker_width/2,x=(bounds.right-size)/2,y=(row.top+row.bottom-size)/2;
         IntersectClipRect(dc,0,visible.top,bounds.right,visible.bottom);
-        brush=CreateSolidBrush(RGB(220,35,45));old_brush=SelectObject(dc,brush);old_pen=SelectObject(dc,GetStockObject(NULL_PEN));
+        brush=CreateSolidBrush(high_contrast ? GetSysColor(COLOR_WINDOWTEXT) : RGB(220,35,45));old_brush=SelectObject(dc,brush);old_pen=SelectObject(dc,GetStockObject(NULL_PEN));
         Ellipse(dc,x,y,x+size,y+size);
         SelectObject(dc,old_pen);SelectObject(dc,old_brush);DeleteObject(brush);RestoreDC(dc,saved);
     }
@@ -391,11 +487,10 @@ static void apply_outline_font(void) {
     SendMessageW(tree, WM_SETFONT, (WPARAM)outline_font, TRUE);
     { HDC dc=GetDC(tree);TEXTMETRICW metrics={0};HGDIOBJ old=SelectObject(dc,outline_font);
       GetTextMetricsW(dc,&metrics);SelectObject(dc,old);ReleaseDC(tree,dc);
-      marker_width=metrics.tmHeight>12 ? metrics.tmHeight : 12; }
+      marker_width=metrics.tmHeight>12 ? metrics.tmHeight : 12;
+      SendMessageW(tree, TVM_SETITEMHEIGHT, (WPARAM)(metrics.tmHeight + 7), 0); }
     if(panel) layout_panel(panel);
     sa_assist_font(outline_font);
-    /* Recompute row height so larger glyphs do not clip. */
-    SendMessageW(tree, TVM_SETITEMHEIGHT, (WPARAM)-1, 0);
     if (previous) DeleteObject(previous);
     InvalidateRect(tree, NULL, TRUE);
 }
@@ -418,40 +513,46 @@ static HWND number_combo(HWND owner, int id, int minimum, int maximum, int selec
 static void layout_panel(HWND hwnd) {
     RECT rect;
     HDC dc;
-    int dpi, width, height, margin, row, controls_top, tree_top, combo_width, combo_x;
+    int dpi, width, height, margin, gap, row, content, top, tree_top, label_width, combo_width, half;
     GetClientRect(hwnd, &rect);
     dc = GetDC(hwnd); dpi = dc ? GetDeviceCaps(dc, LOGPIXELSY) : 96;
     if (dc) ReleaseDC(hwnd, dc);
     width = rect.right; height = rect.bottom;
-    margin = MulDiv(6, dpi, 96); row = MulDiv(28, dpi, 96);
-    controls_top = MulDiv(44, dpi, 96);
-    combo_width = MulDiv(64, dpi, 96);
-    combo_x = width - combo_width - margin;
-    if (combo_x < margin) combo_x = margin;
-    tree_top = controls_top + row * 2 + margin * 2;
-    MoveWindow(status_label, margin, margin, width > margin * 2 ? width - margin * 2 : 1, controls_top - margin, TRUE);
-    MoveWindow(font_label, margin, controls_top + 3, combo_x - margin > 0 ? combo_x - margin : 1, row, TRUE);
-    MoveWindow(font_size_control, combo_x, controls_top, combo_width, row * 9, TRUE);
-    MoveWindow(dock_button, margin, controls_top + row + margin,
-        width > margin * 2 ? width - margin * 2 : 1, row, TRUE);
-    tree_top += sa_assist_layout(width, height, tree_top, margin);
-    if(width>=MulDiv(450,dpi,96)) {
-        int button_width=(width-margin*4)/3;
-        MoveWindow(collapse_button,margin,tree_top,button_width,row,TRUE);
-        MoveWindow(expand_button,margin*2+button_width,tree_top,button_width,row,TRUE);
-        MoveWindow(expand_current_button,margin*3+button_width*2,tree_top,button_width,row,TRUE);
-        tree_top+=row+margin;
+    margin = MulDiv(12, dpi, 96); gap = MulDiv(6, dpi, 96); row = MulDiv(27, dpi, 96);
+    content = width > margin * 2 ? width - margin * 2 : 1;
+    label_width = MulDiv(52, dpi, 96); combo_width = MulDiv(52, dpi, 96);
+    top = margin;
+    MoveWindow(status_label, margin, top, content, row + gap, TRUE);
+    top += row + gap;
+    MoveWindow(font_label, margin, top + gap / 2, label_width, row, TRUE);
+    MoveWindow(font_size_control, margin + label_width, top, combo_width, row * 9, TRUE);
+    if (content >= MulDiv(225, dpi, 96)) {
+        int dock_x = margin + label_width + combo_width + gap;
+        MoveWindow(dock_button, dock_x, top, margin + content - dock_x, row, TRUE);
     } else {
-        MoveWindow(collapse_button,margin,tree_top,(width-margin*3)/2,row,TRUE);
-        MoveWindow(expand_button,(width+margin)/2,tree_top,(width-margin*3)/2,row,TRUE);
-        tree_top+=row+margin;
-        MoveWindow(expand_current_button,margin,tree_top,width>margin*2 ? width-margin*2 : 1,row,TRUE);
-        tree_top+=row+margin;
+        top += row + gap;
+        MoveWindow(dock_button, margin, top, content, row, TRUE);
     }
-    MoveWindow(expand_limit_combo,margin,tree_top,width>margin*2 ? width-margin*2 : 1,row*9,TRUE);
-    tree_top+=row+margin;
-    MoveWindow(search_box,margin,tree_top,width>margin*2 ? width-margin*2 : 1,row,TRUE);
-    tree_top+=row+margin;
+    top += row + gap * 2;
+    tree_top = top + sa_assist_layout(width, height, top, margin);
+    MoveWindow(search_box, margin, tree_top, content, row, TRUE);
+    tree_top += row + gap;
+    half = content > gap ? (content - gap) / 2 : 1;
+    if (content >= MulDiv(355, dpi, 96)) {
+        int button_width = (content - 2 * gap) / 3;
+        MoveWindow(collapse_button, margin, tree_top, button_width, row, TRUE);
+        MoveWindow(expand_button, margin + button_width + gap, tree_top, button_width, row, TRUE);
+        MoveWindow(expand_current_button, margin + 2 * (button_width + gap), tree_top,
+            content - 2 * (button_width + gap), row, TRUE);
+    } else {
+        MoveWindow(collapse_button, margin, tree_top, half, row, TRUE);
+        MoveWindow(expand_button, margin + half + gap, tree_top, half, row, TRUE);
+        tree_top += row + gap;
+        MoveWindow(expand_current_button, margin, tree_top, content, row, TRUE);
+    }
+    tree_top += row + gap;
+    MoveWindow(expand_limit_combo, margin, tree_top, content, row * 9, TRUE);
+    tree_top += row + gap;
     MoveWindow(tree, margin+marker_width, tree_top, width > margin * 2+marker_width ? width - margin * 2-marker_width : 1,
         height > tree_top + margin ? height - tree_top - margin : 1, TRUE);
     { RECT actual;GetWindowRect(tree,&actual);
@@ -960,7 +1061,7 @@ static void refresh_outline(int force) {
     InvalidateRect(tree, NULL, TRUE);
     rebuilding = 0;
     if (outline.count) {
-        wsprintfW(status, L"Sections %u | Subs %u\nDrag onto a title to nest", (unsigned)sections, (unsigned)subsections);
+        wsprintfW(status, L"%u sections  |  %u subsections", (unsigned)sections, (unsigned)subsections);
         SetWindowTextW(status_label, status);
     } else {
         SetWindowTextW(status_label, L"No section comments found.\nCheck the minimum counts below.");
@@ -1256,15 +1357,15 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         ui_font = make_font(hwnd, 10);
         status_label = CreateWindowExW(0, L"STATIC", L"SAS Outline", WS_CHILD | WS_VISIBLE,
             8, 6, 230, 38, hwnd, NULL, instance, NULL);
-        font_label = CreateWindowExW(0, L"STATIC", L"Font (pt)", WS_CHILD | WS_VISIBLE,
+        font_label = CreateWindowExW(0, L"STATIC", L"Font", WS_CHILD | WS_VISIBLE,
             8, 44, 180, 28, hwnd, NULL, instance, NULL);
         font_size_control = number_combo(hwnd, FONT_SIZE_ID, 8, 28, font_size);
-        dock_button = CreateWindowExW(0, L"BUTTON", L"Dock to editor", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
+        dock_button = CreateWindowExW(0, L"BUTTON", L"Dock to editor", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
             8, 128, 220, 28, hwnd, (HMENU)DOCK_BUTTON_ID, instance, NULL);
         SendMessageW(dock_button, WM_SETFONT, (WPARAM)ui_font, TRUE);
-        collapse_button=CreateWindowExW(0,L"BUTTON",L"전체 접기",WS_CHILD|WS_VISIBLE|WS_TABSTOP,0,0,100,28,hwnd,(HMENU)COLLAPSE_ID,instance,NULL);
-        expand_button=CreateWindowExW(0,L"BUTTON",L"전체 펼치기",WS_CHILD|WS_VISIBLE|WS_TABSTOP,0,0,100,28,hwnd,(HMENU)EXPAND_ID,instance,NULL);
-        expand_current_button=CreateWindowExW(0,L"BUTTON",L"현재 섹션 펼치기",WS_CHILD|WS_VISIBLE|WS_TABSTOP,0,0,140,28,hwnd,(HMENU)EXPAND_CURRENT_ID,instance,NULL);
+        collapse_button=CreateWindowExW(0,L"BUTTON",L"전체 접기",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_OWNERDRAW,0,0,100,28,hwnd,(HMENU)COLLAPSE_ID,instance,NULL);
+        expand_button=CreateWindowExW(0,L"BUTTON",L"전체 펼치기",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_OWNERDRAW,0,0,100,28,hwnd,(HMENU)EXPAND_ID,instance,NULL);
+        expand_current_button=CreateWindowExW(0,L"BUTTON",L"현재 섹션 펼치기",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_OWNERDRAW,0,0,140,28,hwnd,(HMENU)EXPAND_CURRENT_ID,instance,NULL);
         expand_limit_combo=CreateWindowExW(0,L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|WS_VSCROLL|CBS_DROPDOWNLIST,0,0,250,252,hwnd,(HMENU)EXPAND_LIMIT_ID,instance,NULL);
         {
             int level;
@@ -1273,16 +1374,17 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             SendMessageW(expand_limit_combo,CB_SETCURSEL,expand_limit_level,0);
             SendMessageW(expand_limit_combo,WM_SETFONT,(WPARAM)ui_font,TRUE);
         }
-        search_box=CreateWindowExW(WS_EX_CLIENTEDGE,L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|ES_AUTOHSCROLL,0,0,200,28,hwnd,(HMENU)SEARCH_ID,instance,NULL);
+        search_box=CreateWindowExW(0,L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|WS_BORDER|ES_AUTOHSCROLL,0,0,200,28,hwnd,(HMENU)SEARCH_ID,instance,NULL);
         SendMessageW(search_box,EM_SETLIMITTEXT,255,0);
+        SendMessageW(search_box,EM_SETMARGINS,EC_LEFTMARGIN | EC_RIGHTMARGIN,MAKELPARAM(7,7));
         SendMessageW(search_box,0x1501 /* EM_SETCUEBANNER */,TRUE,(LPARAM)L"섹션 제목 검색 · Enter: 다음 결과");
         SendMessageW(search_box,WM_SETFONT,(WPARAM)ui_font,TRUE);
         SendMessageW(collapse_button,WM_SETFONT,(WPARAM)ui_font,TRUE);
         SendMessageW(expand_button,WM_SETFONT,(WPARAM)ui_font,TRUE);
         SendMessageW(expand_current_button,WM_SETFONT,(WPARAM)ui_font,TRUE);
         original_search_proc=(WNDPROC)SetWindowLongPtrW(search_box,GWLP_WNDPROC,(LONG_PTR)search_proc);
-        tree = CreateWindowExW(WS_EX_CLIENTEDGE, WC_TREEVIEWW, L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP |
-            TVS_HASLINES | TVS_LINESATROOT | TVS_HASBUTTONS | TVS_SHOWSELALWAYS | TVS_DISABLEDRAGDROP | TVS_EDITLABELS,
+        tree = CreateWindowExW(0, WC_TREEVIEWW, L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP |
+            TVS_LINESATROOT | TVS_HASBUTTONS | TVS_SHOWSELALWAYS | TVS_DISABLEDRAGDROP | TVS_EDITLABELS,
             4, 48, 240, 400, hwnd, (HMENU)TREE_ID, instance, NULL);
         SendMessageW(status_label, WM_SETFONT, (WPARAM)(ui_font ? ui_font : GetStockObject(DEFAULT_GUI_FONT)), TRUE);
         SendMessageW(font_label, WM_SETFONT, (WPARAM)ui_font, TRUE);
@@ -1290,9 +1392,30 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         SendMessageW(tree,TVM_SETUNICODEFORMAT,TRUE,0);
         sa_assist_init(npp, instance, hwnd, tree, settings_path);
         apply_outline_font();
+        apply_panel_colors(hwnd);
         layout_panel(hwnd);
         return TRUE;
     }
+    case WM_CTLCOLORDLG:
+        return (INT_PTR)sidebar_brush;
+    case WM_CTLCOLORSTATIC:
+    case WM_CTLCOLORBTN:
+    case WM_CTLCOLOREDIT:
+    case WM_CTLCOLORLISTBOX: {
+        int field = msg == WM_CTLCOLOREDIT || msg == WM_CTLCOLORLISTBOX;
+        if (!sidebar_brush || !surface_brush) return FALSE;
+        SetTextColor((HDC)wp, text_color);
+        SetBkColor((HDC)wp, field ? surface_color : sidebar_color);
+        return (INT_PTR)(field ? surface_brush : sidebar_brush);
+    }
+    case WM_DRAWITEM:
+        if (((DRAWITEMSTRUCT *)lp)->CtlType != ODT_BUTTON) return FALSE;
+        paint_panel_button((const DRAWITEMSTRUCT *)lp);
+        return TRUE;
+    case WM_SYSCOLORCHANGE:
+    case WM_SETTINGCHANGE:
+        apply_panel_colors(hwnd);
+        return FALSE;
     case WM_SIZE:
         layout_panel(hwnd);
         return TRUE;
@@ -1334,9 +1457,6 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 NMTVCUSTOMDRAW *draw = (NMTVCUSTOMDRAW *)lp;
                 LRESULT result = CDRF_DODEFAULT;
                 if (draw->nmcd.dwDrawStage == CDDS_PREPAINT) {
-                    HIGHCONTRASTW contrast = {0}; contrast.cbSize = sizeof(contrast);
-                    high_contrast = SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0) &&
-                        (contrast.dwFlags & HCF_HIGHCONTRASTON);
                     result = CDRF_NOTIFYITEMDRAW;
                 }
                 else if (draw->nmcd.dwDrawStage == CDDS_ITEMPREPAINT) {
@@ -1361,7 +1481,7 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                             int level = outline.entries[painted.lParam].level;
                             if (background == CLR_NONE || background == CLR_DEFAULT) background = GetSysColor(COLOR_WINDOW);
                             draw->clrText = hierarchy_text_color(level, background);
-                            draw->clrTextBk = level == 1 ? RGB(235,255,80) : background;
+                            draw->clrTextBk = background;
                             int at_count=title_at_count(outline.entries[painted.lParam].title);
                             if (at_count) {
                                 draw->clrText = at_count==1 ? RGB(255,255,255) : RGB(24,24,40);
@@ -1457,6 +1577,8 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         KillTimer(hwnd,SEARCH_TIMER); free(pending_folds);pending_folds=NULL;
         cancel_tree_drag();
         KillTimer(hwnd, REFRESH_TIMER);
+        if (sidebar_brush) { DeleteObject(sidebar_brush); sidebar_brush = NULL; }
+        if (surface_brush) { DeleteObject(surface_brush); surface_brush = NULL; }
         if (ui_font) { DeleteObject(ui_font); ui_font = NULL; }
         if (outline_font) { DeleteObject(outline_font); outline_font = NULL; }
         panel = NULL; tree = NULL; status_label = NULL;
@@ -1483,7 +1605,7 @@ static void create_panel(void) {
     dock_data.client = panel;
     dock_data.name = L"SAS Outline";
     dock_data.dialog_id = 0;
-    dock_data.mask = 0x10000000;
+    dock_data.mask = 0x10000000 | 0x08; /* Right dock, plugin draws its own colors. */
     dock_data.module_name = L"SASOutline.dll";
     SendMessageW(npp.npp, NPPM_MODELESSDIALOG, 0, (LPARAM)panel);
     SendMessageW(npp.npp, NPPM_DMMREGASDCKDLG, 0, (LPARAM)&dock_data);
@@ -1795,6 +1917,8 @@ __declspec(dllexport) void __cdecl beNotified(NotificationPrefix *event) {
     sa_shortcuts_notify(event);
     if (event->header.code == NPPN_READY) { sa_shortcuts_init(npp, instance, commands, COMMAND_COUNT); add_view_menu(); add_file_menu(); show_outline();
         if(!reveal_hook) reveal_hook=SetWindowsHookExW(WH_GETMESSAGE,reveal_key_hook,NULL,GetWindowThreadProcessId(npp.npp,NULL)); return; }
+    if (panel && (event->header.code == NPPN_DARKMODECHANGED || event->header.code == NPPN_WORDSTYLESUPDATED ||
+        event->header.code == NPPN_BUFFERACTIVATED)) apply_panel_colors(panel);
     if (event->header.code == NPPN_NATIVELANGCHANGED) { add_view_menu(); add_file_menu(); return; }
     if (event->header.code == SCN_UPDATEUI || event->header.code == SCN_FOCUSIN) {
         if (panel && event->header.hwndFrom == active_view()) update_current_item();

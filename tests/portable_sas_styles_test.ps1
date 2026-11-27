@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory)][IntPtr]$EditorWindow,
-    [Parameter(Mandatory)][string]$Document
+    [Parameter(Mandatory)][string]$Document,
+    [Parameter(Mandatory)][string]$EditorBackground
 )
 $ErrorActionPreference = 'Stop'
 Add-Type @'
@@ -22,6 +23,10 @@ do {
     if ($view -eq [IntPtr]::Zero) { throw 'No editor view contains the SQL fixture.' }
 } until ([SasStyleProbe]::SendMessage($view, 2006, 0, 0).ToInt64() -eq $length) # SCI_GETLENGTH
 [SasStyleProbe]::SendMessage($view, 4003, 0, -1) | Out-Null # SCI_COLOURISE
+$expected = [Convert]::ToInt32($EditorBackground.Substring(4, 2) + $EditorBackground.Substring(2, 2) + $EditorBackground.Substring(0, 2), 16)
+$background = [SasStyleProbe]::SendMessage($view, 2482, 32, 0).ToInt32() # SCI_STYLEGETBACK
+if ($background -ne $expected) { throw "Expected editor background $EditorBackground, got COLORREF $background." }
+
 
 function Assert-TokenStyle([int]$style, [string[]]$tokens) {
     foreach ($token in $tokens) {
@@ -42,7 +47,7 @@ Assert-TokenStyle 7 @('"방문 일자"')
 Assert-TokenStyle 4 @('0')
 Assert-TokenStyle 13 @('abs')
 Assert-TokenStyle 12 @('%let')
-# Compare the SAS identifier and global default foreground colors in the packaged light theme.
+# Compare the SAS identifier and global default foreground colors in the active theme.
 if ([SasStyleProbe]::SendMessage($view, 2481, 6, 0) -ne [SasStyleProbe]::SendMessage($view, 2481, 32, 0)) {
     throw 'SAS identifiers do not use the normal text color.'
 }
@@ -53,7 +58,7 @@ function Get-TokenPosition([string]$context) {
     return [Text.Encoding]::UTF8.GetByteCount($source.Substring(0, $index))
 }
 
-# SCI_GETSTYLEAT only reports the underlying lexer style. EnhanceAnyLexer adds
+# SCI_GETSTYLEAT only reports the underlying lexer style. SAS Outline adds
 # INDIC_TEXTFORE to each byte whose foreground should change.
 $call = Get-TokenPosition 'LeFt ('
 $deadline = [DateTime]::UtcNow.AddSeconds(10)

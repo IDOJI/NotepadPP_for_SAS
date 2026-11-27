@@ -4,8 +4,8 @@ This project includes the upstream TinyCC 0.9.27 binary distribution archive and
 
 The portable EXE includes Notepad++ 8.9.8, its matching source archive, and the licenses supplied by Notepad++ and Scintilla.
 
-The portable also includes EnhanceAnyLexer 1.4.1 by Ekopalypse under the MIT license. The license accompanies the plugin DLL. [Source and releases](https://github.com/Ekopalypse/EnhanceAnyLexer) · [License](portable/EnhanceAnyLexer.LICENSE)
+Windows portable versions 2.66 and earlier included EnhanceAnyLexer 1.4.1 by Ekopalypse under the MIT license. [Source and releases](https://github.com/Ekopalypse/EnhanceAnyLexer) · [License](portable/EnhanceAnyLexer.LICENSE)
 
-The portable includes the x64 Microsoft Visual C++ runtime required by EnhanceAnyLexer. [Microsoft Visual C++ redistributable files](https://learn.microsoft.com/en-us/visualstudio/releases/2022/redistribution)
+Those releases also included the x64 Microsoft Visual C++ runtime required by EnhanceAnyLexer. [Microsoft Visual C++ redistributable files](https://learn.microsoft.com/en-us/visualstudio/releases/2022/redistribution)
 
 The distinction between SQL join keywords and SAS function calls follows the SAS extension for Visual Studio Code. The portable supplies its own Notepad++ highlighting rules. [SAS SQL grammar](https://github.com/sassoftware/vscode-sas-extension/blob/main/syntaxes/sassql.tmLanguage.json)

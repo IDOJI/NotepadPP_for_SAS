@@ -4,6 +4,7 @@
 #define SA_MAX_BYTES (4 * 1024 * 1024)
 #define SA_MAX_PARAMS 64
 enum { SA_WORD, SA_MACWORD, SA_VAR, SA_PUNCT, SA_STRING, SA_COMMENT, SA_DATA };
+enum { SA_STYLE_DEFAULT, SA_STYLE_STATEMENT, SA_STYLE_FUNCTION };
 enum { SA_PAREN, SA_DO, SA_MDO, SA_MACRO, SA_SELECT, SA_STEP, SA_PROC };
 enum { SA_SYM_MACRO, SA_SYM_VAR, SA_SYM_DATA, SA_SYM_PROC, SA_SYM_WORD };
 typedef struct { size_t start, end; int line, kind, closed; } SaToken;
@@ -26,6 +27,7 @@ int sa_parse(const char *text, size_t length, SaDoc *doc);
 void sa_free(SaDoc *doc);
 int sa_equal(const char *a, const char *b);
 int sa_token_is(const SaDoc *d, int t, const char *value);
+int sa_contextual_style(const SaDoc *d, int token_index);
 void sa_token_text(const SaDoc *d, int t, char *out, size_t capacity);
 int sa_context(const SaDoc *d, size_t position);
 int sa_token_at(const SaDoc *d, size_t position);

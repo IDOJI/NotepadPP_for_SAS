@@ -1,12 +1,15 @@
 param(
     [Parameter(Mandatory=$true)][string]$UpstreamZip,
     [Parameter(Mandatory=$true)][string]$SourceZip,
-    [string]$EnhanceAnyLexerZip,
-    [string]$VCToolsRedistDir = $env:VCToolsRedistDir,
+    [Parameter(DontShow)][string]$EnhanceAnyLexerZip,
+    [Parameter(DontShow)][string]$VCToolsRedistDir,
     [string]$SourceRepository = $PSScriptRoot,
     [string]$OutputDirectory = (Join-Path $PSScriptRoot 'release')
 )
 $ErrorActionPreference='Stop'
+if ($EnhanceAnyLexerZip -or $VCToolsRedistDir) {
+    Write-Verbose 'SAS Outline now provides contextual coloring directly.'
+}
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $taskRoot=$PSScriptRoot
 $historyPath = Join-Path $taskRoot 'release/versions.json'
@@ -49,17 +52,7 @@ $sqlWords = @(
 $statements.InnerText = (($words + ($sqlWords -split '\s+') | Sort-Object -Unique) -join ' ')
 $languages.Save($languagePath)
 
-# Use the default theme's text color for ordinary SAS names.
-$stylePath = Join-Path $stageRoot 'stylers.model.xml'
-$styles = [System.Xml.XmlDocument]::new()
-$styles.PreserveWhitespace = $true
-$styles.Load($stylePath)
-$textColor = $styles.SelectSingleNode('/NotepadPlus/GlobalStyles/WidgetStyle[@name="Default Style"]').GetAttribute('fgColor')
-$sasStyles = $styles.SelectSingleNode('/NotepadPlus/LexerStyles/LexerType[@name="sas"]')
-foreach ($style in $sasStyles.SelectNodes('WordsStyle[@name="DEFAULT" or @name="IDENTIFIER"]')) {
-    $style.SetAttribute('fgColor', $textColor)
-}
-$styles.Save($stylePath)
+& (Join-Path $taskRoot 'portable/Build-SasThemes.ps1') -StageDirectory $stageRoot -PaletteFile (Join-Path $taskRoot 'themes/SASThemes.json')
 
 $pluginRoot=Join-Path $stageRoot 'plugins\SASOutline'
 $examplesRoot=Join-Path $SourceRepository 'examples'
@@ -67,33 +60,9 @@ $configRoot=Join-Path $stageRoot 'plugins\config'
 $sourceRoot=Join-Path $stageRoot 'sources\SAS_Notepad_Outline'
 New-Item -ItemType Directory -Path $pluginRoot,$configRoot,$sourceRoot -Force|Out-Null
 Copy-Item -LiteralPath $plugin -Destination $pluginRoot
-$enhancerRoot = Join-Path $stageRoot 'plugins/EnhanceAnyLexer'
-if (!$EnhanceAnyLexerZip) {
-    $EnhanceAnyLexerZip = Join-Path $runRoot 'EnhanceAnyLexer_x64_PluginAdmin.zip'
-    Invoke-WebRequest 'https://github.com/Ekopalypse/EnhanceAnyLexer/releases/download/v.1.4.1/EnhanceAnyLexer_x64_PluginAdmin.zip' -OutFile $EnhanceAnyLexerZip
-}
-if ((Get-FileHash -LiteralPath $EnhanceAnyLexerZip -Algorithm SHA256).Hash -ne '2740ec8ba974c9c40d27045638322ef053ae687257d251a4a891f80c36fe9ed7') {
-    throw 'EnhanceAnyLexer 1.4.1 x64 archive checksum mismatch.'
-}
-Expand-Archive -LiteralPath $EnhanceAnyLexerZip -DestinationPath $enhancerRoot
-# The upstream plugin imports vcruntime140.dll. Ship the x64 redistributable
-# app-local so a fresh Windows installation can load the plugin.
-if (!$VCToolsRedistDir) {
-    $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
-    if (!(Test-Path -LiteralPath $vswhere)) { throw 'Set -VCToolsRedistDir to the Visual C++ redistributable directory.' }
-    $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-    if (!$vs) { throw 'Install the x64 Visual C++ build tools or supply -VCToolsRedistDir.' }
-    $redistVersion = (Get-Content -LiteralPath (Join-Path $vs 'VC/Auxiliary/Build/Microsoft.VCRedistVersion.default.txt') -Raw).Trim()
-    $VCToolsRedistDir = Join-Path $vs "VC/Redist/MSVC/$redistVersion"
-}
-$runtime = Get-Item -Path (Join-Path $VCToolsRedistDir 'x64/Microsoft.VC*.CRT/vcruntime140.dll') -ErrorAction Stop
-Copy-Item -LiteralPath $runtime.FullName -Destination $stageRoot
-Copy-Item -LiteralPath (Join-Path $taskRoot 'portable/EnhanceAnyLexer.LICENSE') -Destination $enhancerRoot
-$enhancerConfig = New-Item -ItemType Directory -Path (Join-Path $configRoot 'EnhanceAnyLexer') -Force
-Copy-Item -LiteralPath (Join-Path $taskRoot 'portable/EnhanceAnyLexerConfig.ini') -Destination $enhancerConfig.FullName
 Copy-Item -LiteralPath $icon -Destination (Join-Path $stageRoot 'SASOutline.ico')
 Copy-Item -LiteralPath (Join-Path $examplesRoot 'Welcome.sas') -Destination (Join-Path $stageRoot 'Welcome.sas')
-$ini="[Outline]`r`nFontSize=14`r`nSectionMinEquals=4`r`nSubsectionMinStars=4`r`nExpandLimitLevel=0`r`n"
+$ini="[Outline]`r`nFontSize=12`r`nSectionMinEquals=4`r`nSubsectionMinStars=4`r`nExpandLimitLevel=0`r`n"
 [IO.File]::WriteAllText((Join-Path $configRoot 'SASOutline.ini'),$ini,[Text.UTF8Encoding]::new($false))
 $config=@'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -104,7 +73,7 @@ $config=@'
     <GUIConfig name="MRU">no</GUIConfig>
     <GUIConfig name="RememberLastSession">yes</GUIConfig>
     <GUIConfig name="NewDocDefaultSettings" format="0" encoding="4" lang="93" codepage="-1" openAnsiAsUTF8="yes" />
-    <GUIConfig name="DockingManager" leftWidth="200" rightWidth="420" topHeight="200" bottomHeight="200">
+    <GUIConfig name="DockingManager" leftWidth="200" rightWidth="360" topHeight="200" bottomHeight="200">
       <PluginDlg pluginName="SASOutline.dll" id="0" curr="1" prev="1" isVisible="yes" />
     </GUIConfig>
   </GUIConfigs>
@@ -119,6 +88,7 @@ Share the single EXE NotepadSASPortable.exe for a stable file association.
 For future updates, place the newer versioned EXE in the same folder.
 Ctrl+Tab selects the next tab. Ctrl+Shift+Tab selects the previous tab.
 The tabs wrap at both ends.
+Use Settings > Style Configurator to choose SAS Light, SAS Dark or SAS Dawn.
 It creates no application folder beside the EXE. First launch unpacks into:
 %LOCALAPPDATA%\SAS_Notepad_Outline\NotepadSASPortable-8.9.8-$version-data
 That local folder holds the program and this Windows account's settings.
@@ -137,7 +107,7 @@ TinyCC and winapi-full retain the notices inside their included archives.
 '@
 Set-Content -LiteralPath (Join-Path $sourceRoot 'BUILD-AND-NOTICES.txt') -Value $sourceNote -Encoding UTF8
 $repoFiles=@(& git -C $SourceRepository ls-files)
-if($LASTEXITCODE -ne 0 -or !$repoFiles.Count){throw 'Could not read the selected public source repository.'}
+if($LASTEXITCODE -ne 0 -or !$repoFiles.Count){throw 'Could not read the selected source repository.'}
 foreach($relative in $repoFiles){
     if($relative -match '(^|/)\.git(/|$)|\.exe$|\.dll$|\.log$|installation\.json$|(^|/)release/|(^|/)backups/'){continue}
     $from=Join-Path $SourceRepository ($relative -replace '/', '\')

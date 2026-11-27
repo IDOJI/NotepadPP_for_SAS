@@ -758,7 +758,8 @@ int main(int argc, char **argv)
         check(inside, "advanced setting labels selectors buttons and feedback fit inside the window");
         GetWindowRect(GetDlgItem(captured_panel, FONT_SIZE_ID), &font);
         GetWindowRect(GetDlgItem(captured_panel, 104), &dock);
-        check(dock.top > font.top && dock.top - font.bottom <= 2 * (font.bottom - font.top),
+        check((dock.top == font.top && dock.left >= font.right) ||
+            (dock.top > font.top && dock.top - font.bottom <= 2 * (font.bottom - font.top)),
             "main layout reclaims the two removed recognition rows");
         SendMessageW(captured_panel, SA_OUTLINE_GET_RECOGNITION, 0, (LPARAM)&before);
         SendDlgItemMessageW(advanced_window, SECTION_MIN_ID, CB_SETCURSEL, 7, 0);
@@ -779,7 +780,7 @@ int main(int argc, char **argv)
     default_height = font_height();
     check(default_height < 0, "outline tree has a real point-sized native font");
     check(registrations == 1 && modeless_registered && captured_dock.dialog_id == 0 &&
-        captured_dock.mask == 0x10000000 &&
+        captured_dock.mask == 0x10000008 &&
         lstrcmpW(captured_dock.module_name, L"SASOutline.dll") == 0,
         "register modeless panel with right-dock metadata and DLL filename");
     check(SendMessageW(captured_tree, TVM_GETCOUNT, 0, 0) == 5,
@@ -1575,8 +1576,8 @@ int main(int argc, char **argv)
         check((item_state(root_at(1))&TVIS_EXPANDED)!=0,"current expansion preserves previously expanded unrelated section");
     }
     {
-        COLORREF light[] = {RGB(24,32,20),RGB(0,80,160),RGB(0,110,85),RGB(120,50,160),RGB(155,75,0),RGB(85,100,120)};
-        COLORREF dark[] = {RGB(24,32,20),RGB(110,185,255),RGB(95,220,180),RGB(210,155,255),RGB(255,185,95),RGB(190,205,225)};
+        COLORREF light[] = {RGB(33,48,71),RGB(48,78,115),RGB(39,97,86),RGB(97,68,135),RGB(133,76,38),RGB(91,107,128)};
+        COLORREF dark[] = {RGB(224,232,245),RGB(165,195,238),RGB(142,206,185),RGB(204,177,239),RGB(233,185,145),RGB(161,176,202)};
         HTREEITEM levels[6]; int depth; COLORREF saved;
         source="x=1;\n/* # One */\n/* ## Two */\n/* ### Three */\n/* #### Four */\n/* ##### Five */\n/* ###### Six */\n";
         event(SCN_MODIFIED,SC_MOD_INSERTTEXT); commands[0].function(); caret_at_line(0);
@@ -1585,11 +1586,11 @@ int main(int argc, char **argv)
         for(depth=1;depth<6;++depth) levels[depth]=child_of(levels[depth-1]);
         saved=(COLORREF)SendMessageW(captured_tree,TVM_SETBKCOLOR,0,RGB(255,255,255));
         for(depth=0;depth<6;++depth)
-            check(item_colors(levels[depth],light[depth],depth ? RGB(255,255,255) : RGB(235,255,80)),
-                "each hierarchy depth has its light-background color and only level one has fluorescent fill");
-        check(item_state(levels[0]) & TVIS_BOLD,"level one retains its bold title with fluorescent highlight");
+            check(item_colors(levels[depth],light[depth],RGB(255,255,255)),
+                "each hierarchy depth has its light-palette text color on the shared surface");
+        check(item_state(levels[0]) & TVIS_BOLD,"level one uses a bold title");
         caret_at_line(1);
-        check(highlighted(levels[0]) && !legacy_blue_highlight(levels[0]) && item_colors(levels[0],light[0],RGB(235,255,80)),"current level-one heading uses red marker and keeps fluorescent styling without blue fill");
+        check(highlighted(levels[0]) && !legacy_blue_highlight(levels[0]) && item_colors(levels[0],light[0],RGB(255,255,255)),"current level-one heading uses the red marker and normal fill");
         {
             HWND column=GetDlgItem(captured_panel,111); RECT cr,tr;
             GetWindowRect(column,&cr);GetWindowRect(captured_tree,&tr);
@@ -1602,13 +1603,13 @@ int main(int argc, char **argv)
             SendMessageW(captured_tree,WM_HSCROLL,MAKEWPARAM(SB_THUMBPOSITION,0),0);
         }
         caret_at_line(3);
-        check(highlighted(levels[2]) && item_colors(levels[0],light[0],RGB(235,255,80)),
-            "moving the caret restores top-level fluorescent styling and highlights the current deeper item");
+        check(highlighted(levels[2]) && item_colors(levels[0],light[0],RGB(255,255,255)),
+            "moving the caret highlights the current deeper item");
         caret_at_line(0);
         SendMessageW(captured_tree,TVM_SETBKCOLOR,0,RGB(30,30,30));
         for(depth=0;depth<6;++depth)
-            check(item_colors(levels[depth],dark[depth],depth ? RGB(30,30,30) : RGB(235,255,80)),
-                "dark-background palette uses light text while retaining readable level-one highlight");
+            check(item_colors(levels[depth],dark[depth],RGB(30,30,30)),
+                "hierarchy colors follow the dark tree surface");
         SendMessageW(captured_tree,TVM_SELECTITEM,TVGN_DROPHILITE,(LPARAM)levels[1]);
         check(item_colors(levels[1],GetSysColor(COLOR_HIGHLIGHTTEXT),GetSysColor(COLOR_HIGHLIGHT)),
             "drag target keeps native selection colors instead of its hierarchy palette");
@@ -1623,7 +1624,7 @@ int main(int argc, char **argv)
         special=root_at(0);
         check(label_is(special,L"Final Table") && label_is(child_of(special),L"Child"),"color markers are hidden from root and child labels without changing source titles");
         check(item_colors(special,RGB(255,255,255),RGB(200,40,40)),"at sign anywhere in a first-level title uses red background and white text");
-        check(item_colors(root_at(1),RGB(24,32,20),RGB(235,255,80)),"ordinary first-level title keeps fluorescent yellow");
+        check(item_colors(root_at(1),RGB(33,48,71),RGB(255,255,255)),"ordinary first-level title uses the shared surface");
         check(item_colors(child_of(special),RGB(255,255,255),RGB(200,40,40)),"at sign in a deeper heading also uses red highlighting");
         caret_at_line(1); check(highlighted(special) && !legacy_blue_highlight(special) && item_colors(special,RGB(255,255,255),RGB(200,40,40)),"current at-sign heading retains red title background beside its current marker");
         caret_at_line(0);
@@ -1631,8 +1632,8 @@ int main(int argc, char **argv)
         check(item_colors(special,RGB(255,255,255),RGB(200,40,40)),"red at-sign title remains readable on a dark outline");
         source="x=1;\n/* # Final Table */\n/* ## Child @ */\n/* # Ordinary */\n";
         event(SCN_MODIFIED,SC_MOD_DELETETEXT); commands[0].function(); caret_at_line(0);
-        check(root_at(0)==special && item_colors(special,RGB(24,32,20),RGB(235,255,80)),
-            "removing at sign restores yellow without recreating the item");
+        check(root_at(0)==special && item_colors(special,RGB(224,232,245),RGB(30,30,30)),
+            "removing at sign restores the panel theme without recreating the item");
         SendMessageW(captured_tree,TVM_SETBKCOLOR,0,saved);
     }
     {

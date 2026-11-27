@@ -195,18 +195,18 @@ int main(void) {
         GetObjectW((HFONT)SendDlgItemMessageW(panel, 200, WM_GETFONT, 0, 0), sizeof(combo_font), &combo_font);
         GetObjectW((HFONT)SendDlgItemMessageW(panel, 202, WM_GETFONT, 0, 0), sizeof(button_font), &button_font);
         GetObjectW((HFONT)SendDlgItemMessageW(panel, 204, WM_GETFONT, 0, 0), sizeof(shortcuts_font), &shortcuts_font);
-        check(combo_font.lfHeight == base.lfHeight * 2 && button_font.lfHeight == base.lfHeight * 2,
-            "mode dropdown and Settings use exactly double the previous font height");
-        check(shortcuts_font.lfHeight == base.lfHeight * 2, "Shortcuts button uses the same enlarged navigation font");
+        check(combo_font.lfHeight == base.lfHeight && button_font.lfHeight == base.lfHeight,
+            "mode dropdown and Settings use the system font size");
+        check(shortcuts_font.lfHeight == base.lfHeight, "Shortcuts button uses the same system-size navigation font");
         occupied = sa_assist_layout(700, 600, 100, 6);
         GetWindowRect(GetDlgItem(panel, 200), &combo_rect); GetWindowRect(GetDlgItem(panel, 202), &button_rect); GetWindowRect(GetDlgItem(panel, 203), &list_rect);
         check(combo_rect.right <= button_rect.left && combo_rect.top == button_rect.top && list_rect.top > button_rect.bottom,
-            "enlarged navigation controls fit side by side without overlap on wide panels");
+            "compact navigation controls fit side by side without overlap on wide panels");
         GetWindowRect(GetDlgItem(panel, 204), &shortcuts_rect);
         check(shortcuts_rect.left >= button_rect.right && shortcuts_rect.top == button_rect.top && list_rect.top > shortcuts_rect.bottom,
             "Shortcuts fits beside Settings on wide panels");
         check(SendDlgItemMessageW(panel, 200, CB_GETITEMHEIGHT, (WPARAM)-1, 0) >= abs(combo_font.lfHeight),
-            "closed dropdown row has enough height for enlarged text");
+            "closed dropdown row has enough height for the navigation font");
         check(sa_assist_layout(260, 600, 100, 6) > occupied, "narrow panels allocate a second row for Settings");
         GetWindowRect(GetDlgItem(panel, 200), &combo_rect); GetWindowRect(GetDlgItem(panel, 202), &button_rect); GetWindowRect(GetDlgItem(panel, 203), &list_rect);
         check(button_rect.top >= combo_rect.bottom && list_rect.top > button_rect.bottom,

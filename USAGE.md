@@ -1,5 +1,7 @@
 # Usage guide
 
+## Windows
+
 SAS Outline shows section comments in a dockable Notepad++ panel. It recognizes separator comments, star banners, and `#` hierarchy markers inside SAS block comments. The marker syntax remains valid SAS comments and is hidden from the displayed outline labels.
 
 The following single SAS statement comment also creates a level-one (`#`) section named `2. DATA IMPORTING`. Both borders must meet the configured minimum equals count, and the semicolon belongs only on the final border:
@@ -77,10 +79,23 @@ Macro candidates are restored after native character processing and retain the s
 
 ### Advanced recognition settings
 
-The main panel recognizes supported comment headings automatically. For occasional adjustment, open **Settings → 고급 옵션...** (Advanced options). **등호 구분선의 최소 = 개수** sets the minimum equals count (3–30); **별표 제목·구분선의 최소 * 개수** sets the minimum stars count (2–30). Click **적용** (Apply) to save both values and refresh the outline. Closing without Apply discards edits to these controls. Existing saved values are retained; fresh installations default to 4 and 4. Explicit `#` heading levels are independent of these counts. The main panel keeps the **Font (pt)** control for text size.
+The main panel recognizes supported comment headings automatically. For occasional adjustment, open **Settings → 고급 옵션...** (Advanced options). **등호 구분선의 최소 = 개수** sets the minimum equals count (3–30); **별표 제목·구분선의 최소 * 개수** sets the minimum stars count (2–30). Click **적용** (Apply) to save both values and refresh the outline. Closing without Apply discards edits to these controls. Existing saved values are retained; fresh installations default to 4 and 4. Explicit `#` heading levels are independent of these counts. The main panel keeps the **Font** control for text size.
 
 To create a named SAS source file, choose **File > New SAS file...**, immediately below the standard **New** item. Select a folder and name, and the plugin creates and opens it with a `.sas` extension. It refuses to overwrite an existing file. The same command remains available under **Plugins > SAS Outline > New SAS file...**.
 
 For the portable app, use Windows Open with to associate `.sas` files with `NotepadSASPortable.exe` once. Keep this fixed-name EXE in the same location. To update, place a newer versioned EXE such as `NotepadSASPortable-2.60-x64.exe` beside it; the fixed launcher opens the highest newer version. The fixed EXE works by itself when no newer version is present. Each version has separate settings and keeps earlier settings intact.
 
 See [README.md](README.md) for building and installing the plugin.
+
+
+## macOS
+
+Open one or more `.sas` files with **File > Open**. macOS can group document windows into tabs using the **Window** menu and your tab preferences. The editor reads UTF-8 and BOM-marked UTF-16 and retains the opened file’s byte-order mark when saving.
+
+- **View > Appearance** switches between SAS Light, SAS Dark, and SAS Dawn and remembers the choice.
+- **Outline** uses comments such as `/* # Section */` and `/* ## Subsection */`. The filter matches titles and shows each matching item’s ancestry. Clear the filter before dragging headings to reorder sections, or drop a hash heading on another hash heading to nest it. Right-click a heading to copy its code.
+- **Structure** lists DATA, PROC, and macro blocks. **Diagnostics** shows static parser findings. Select a row to jump to its source.
+- **⌘⇧O** toggles the navigator, **⌘⇧F** filters it, and **⌘F** finds text in the document.
+- **⌘/** toggles a SAS comment on the current line or selection. **Edit > Format SAS Indentation** reformats indentation. **Edit > Complete** suggests keywords and macros defined in the current document.
+
+The Mac app supports the editing and navigation commands above. The macro library index and custom shortcut editor are Windows plug-in features.

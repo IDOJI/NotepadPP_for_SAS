@@ -87,6 +87,25 @@ jobs:
           gh release create "portable-v$version" 'release/packaged/NotepadSASPortable.exe' "release/packaged/NotepadSASPortable-$version-x64.exe" --target $env:GITHUB_SHA --title "Notepad++ for SAS Portable $version (x64)" --notes-file (Join-Path $env:RUNNER_TEMP 'portable-notes.md')
           if ($LASTEXITCODE -ne 0) { throw 'GitHub release publication failed.' }
 
+  macos:
+    needs: release
+    if: github.event_name == 'push'
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Build and verify the native macOS app
+        run: |
+          ./build-macos.sh
+          ditto -c -k --keepParent 'release/SAS Editor.app' 'release/SASEditor-macOS.zip'
+
+      - name: Attach the macOS download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#portable-build-v}"
+          gh release upload "portable-v$version" release/SASEditor-macOS.zip
+
   sync-main:
     needs: release
     if: ${{ !cancelled() && (needs.release.result == 'success' || github.event_name == 'workflow_dispatch') }}

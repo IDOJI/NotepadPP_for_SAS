@@ -75,6 +75,19 @@ int main(void) {
     const char *nested = "%macro CAT(a, b=mean(1,2), label='a,b', blank=);\r\n%let out=abc;\r\ndata result;\r\nif x then do;\r\nx=(1+2);\r\nend;\r\nrun;\r\nproc sql;\r\nselect * from result;\r\nquit;\r\n%do i=1 %to 3;\r\n%put &out;\r\n%end;\r\n%mend cat;";
     macro_templates();
     comment_enter();
+    d = parse("proc sql; select LEFT /* gap */ (name), RIGHT(name), DM.id from t as DM LEFT JOIN q on t.id=q.id; "
+        "quit; DM 'log; clear'; DM output \"clear\"; title 'LEFT(name)'; data x; x = obj.left(1); run;");
+    {
+        int functions = 0, statements = 0;
+        for (i = 0; i < d.nt; ++i) {
+            int style = sa_contextual_style(&d, i);
+            if (style == SA_STYLE_FUNCTION) ++functions;
+            if (style == SA_STYLE_STATEMENT) ++statements;
+        }
+        check(functions == 2 && statements == 2,
+            "contextual colors select calls and DM commands while leaving joins, aliases, qualified names and quotes alone");
+    }
+    sa_free(&d);
     d = parse(nested);
     check(d.nm == 1 && d.macros[0].valid && d.macros[0].count == 4, "multiline-capable macro signature");
     check(!d.macros[0].params[0].keyword && d.macros[0].params[1].keyword, "positional and keyword parameters distinguished");
