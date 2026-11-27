@@ -207,7 +207,10 @@ int main(void) {
             "Shortcuts fits beside Settings on wide panels");
         check(SendDlgItemMessageW(panel, 200, CB_GETITEMHEIGHT, (WPARAM)-1, 0) >= abs(combo_font.lfHeight),
             "closed dropdown row has enough height for the navigation font");
-        check(sa_assist_layout(260, 600, 100, 6) > occupied, "narrow panels allocate a second row for Settings");
+        check(sa_assist_layout(260, 600, 100, 6) == occupied,
+            "compact navigation fits in one row at 260 pixels");
+        check(sa_assist_layout(185, 600, 100, 6) > occupied,
+            "narrow panels allocate a second row for Settings");
         GetWindowRect(GetDlgItem(panel, 200), &combo_rect); GetWindowRect(GetDlgItem(panel, 202), &button_rect); GetWindowRect(GetDlgItem(panel, 203), &list_rect);
         check(button_rect.top >= combo_rect.bottom && list_rect.top > button_rect.bottom,
             "stacked navigation and results do not overlap");

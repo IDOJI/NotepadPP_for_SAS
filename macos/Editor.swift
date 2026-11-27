@@ -43,7 +43,6 @@ final class EditorController: NSWindowController, NSTextViewDelegate, NSSearchFi
                               backing: .buffered, defer: true)
         super.init(window: window)
         window.minSize = NSSize(width: 680, height: 420)
-        window.center()
         window.tabbingMode = .preferred
         window.tabbingIdentifier = "SAS Editor"
         window.title = document.displayName
@@ -55,6 +54,8 @@ final class EditorController: NSWindowController, NSTextViewDelegate, NSSearchFi
         toolbar.delegate = self
         toolbar.displayMode = .iconOnly
         window.toolbar = toolbar
+        window.setContentSize(NSSize(width: 1080, height: 710))
+        window.center()
         window.initialFirstResponder = editor
         NotificationCenter.default.addObserver(self, selector: #selector(applyTheme),
                                                name: Self.themeChanged, object: nil)
@@ -185,7 +186,7 @@ final class EditorController: NSWindowController, NSTextViewDelegate, NSSearchFi
         ])
         split.splitView.isVertical = true
         split.splitView.dividerStyle = .thin
-        let item = NSSplitViewItem(sidebarWithViewController: left)
+        let item = NSSplitViewItem(viewController: left)
         item.minimumThickness = 255
         item.maximumThickness = 440
         item.preferredThicknessFraction = 0.255
@@ -197,6 +198,7 @@ final class EditorController: NSWindowController, NSTextViewDelegate, NSSearchFi
 
     func load(_ source: String) {
         editor.string = source
+        editor.setSelectedRange(NSRange(location: 0, length: 0))
         editor.rebuildLineStarts()
         queueAnalysis()
         updateLocation()
@@ -510,7 +512,7 @@ final class EditorController: NSWindowController, NSTextViewDelegate, NSSearchFi
 
     @objc private func focusEditor() { window?.makeFirstResponder(editor) }
 
-    @objc func toggleOutline(_ sender: Any?) { split.toggleSidebar(sender) }
+    @objc func toggleOutline(_ sender: Any?) { split.splitViewItems.first?.isCollapsed.toggle() }
     @objc func filterOutline(_ sender: Any?) {
         split.splitViewItems.first?.isCollapsed = false
         window?.makeFirstResponder(search)
@@ -587,11 +589,11 @@ final class EditorController: NSWindowController, NSTextViewDelegate, NSSearchFi
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.toggleSidebar, .flexibleSpace, .appearance, .search]
+        [.navigator, .flexibleSpace, .appearance, .search]
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.toggleSidebar, .flexibleSpace, .search, .appearance]
+        [.navigator, .flexibleSpace, .search, .appearance]
     }
 
     func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier,
@@ -604,20 +606,25 @@ final class EditorController: NSWindowController, NSTextViewDelegate, NSSearchFi
             item.menu = Self.appearanceMenu(target: self)
             return item
         }
+        guard id == .search || id == .navigator else { return nil }
+        let item = NSToolbarItem(itemIdentifier: id)
+        item.target = self
         if id == .search {
-            let item = NSToolbarItem(itemIdentifier: id)
             item.label = "Filter Outline"
-            item.toolTip = "Filter the navigator"
             item.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: item.label)
-            item.target = self
             item.action = #selector(filterOutline(_:))
-            return item
+        } else {
+            item.label = "Toggle Outline"
+            item.image = NSImage(systemSymbolName: "sidebar.left", accessibilityDescription: item.label)
+            item.action = #selector(toggleOutline(_:))
         }
-        return nil
+        item.toolTip = item.label
+        return item
     }
 }
 
 private extension NSToolbarItem.Identifier {
+    static let navigator = Self("Navigator")
     static let appearance = Self("Appearance")
     static let search = Self("FilterOutline")
 }
