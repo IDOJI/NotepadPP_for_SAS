@@ -3,6 +3,7 @@ param(
     [Parameter(Mandatory)][string]$Launcher,
     [Parameter(Mandatory)][string]$OutputDirectory,
     [int]$Width = 1240,
+    [int]$SidebarWidth,
     [string]$ThemeId
 )
 $ErrorActionPreference = 'Stop'
@@ -108,6 +109,10 @@ try {
         $gui = $config.SelectSingleNode('/NotepadPlus/GUIConfigs')
         $remember = $gui.SelectSingleNode('GUIConfig[@name="RememberLastSession"]')
         if ($remember) { $remember.InnerText = 'no' }
+        if ($SidebarWidth) {
+            $docking = $gui.SelectSingleNode('GUIConfig[@name="DockingManager"]')
+            $docking.SetAttribute('rightWidth', [string]$SidebarWidth)
+        }
         $mode = $gui.SelectSingleNode('GUIConfig[@name="DarkMode"]')
         if (!$mode) {
             $mode = $gui.AppendChild($config.CreateElement('GUIConfig'))

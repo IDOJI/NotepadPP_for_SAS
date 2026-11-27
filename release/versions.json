@@ -2,6 +2,14 @@
   "product": "Notepad++ for SAS Portable (Windows x64)",
   "versions": [
     {
+      "version": "2.69",
+      "date": "2026-11-27",
+      "changes": [
+        "Restored the depth selector, Expand all, and Collapse all directly above the minimal SAS outline.",
+        "The depth selector shows the saved expansion limit and supports all levels or a limit from one through six."
+      ]
+    },
+    {
       "version": "2.68",
       "date": "2026-11-27",
       "changes": [

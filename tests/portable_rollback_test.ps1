@@ -67,4 +67,4 @@ Close-Editor $editor
 if ((@(Get-MigrationTabs $oldCache) -join '|') -ne ($expected -join '|')) {
     throw 'The published previous executable could not reopen its original tabs.'
 }
-Write-Host 'Opened, migrated, and rolled back a synthetic session using the released 2.67 EXE and actual 2.68 candidate.'
+Write-Host "Opened, migrated, and rolled back a synthetic session from the released $($old.VersionInfo.ProductVersion) EXE to the actual $($new.VersionInfo.ProductVersion) candidate."

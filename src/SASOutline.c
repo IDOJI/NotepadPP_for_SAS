@@ -31,6 +31,7 @@
 #define EXPAND_LIMIT_ID 114
 #define COPY_SECTION_ID 115
 #define COMPACT_MENU_ID 118
+#define COMPACT_DEPTH_ID 119
 #define COMPACT_MODE_FIRST 120
 #define COMPACT_DEPTH_FIRST 130
 #define COMPACT_FONT_FIRST 140
@@ -43,7 +44,7 @@
 #define REVEAL_MESSAGE (WM_APP + 35)
 static HHOOK reveal_hook;
 static HWND search_box, collapse_button, expand_button, expand_current_button;
-static HWND expand_limit_combo, compact_button;
+static HWND expand_limit_combo, compact_button, depth_button;
 static int compact, current_mode, has_notice;
 static int expand_limit_level;
 static WNDPROC original_search_proc;
@@ -170,6 +171,7 @@ static void paint_panel_button(const DRAWITEMSTRUCT *item) {
     if (sidebar_brush) FillRect(dc, &bounds, sidebar_brush);
     GetWindowTextW(item->hwndItem, caption, sizeof(caption) / sizeof(caption[0]));
     if (item->CtlID == COMPACT_MENU_ID) lstrcpyW(caption, L"⋯");
+    else if (item->CtlID == COMPACT_DEPTH_ID && lstrlenW(caption) < 126) lstrcatW(caption, L" ▾");
     if (high_contrast) {
         DrawFrameControl(dc, &bounds, DFC_BUTTON, DFCS_BUTTONPUSH | (pressed ? DFCS_PUSHED : 0));
     } else {
@@ -460,6 +462,22 @@ static int save_settings(void) {
     return success;
 }
 
+static void update_depth_caption(void) {
+    wchar_t caption[32];
+    if (!depth_button) return;
+    if (expand_limit_level) wsprintfW(caption, L"Depth: %d", expand_limit_level);
+    else lstrcpyW(caption, L"Depth: All");
+    SetWindowTextW(depth_button, caption);
+}
+
+static void set_expand_depth(int level) {
+    if (level < 0 || level > 6 || level == expand_limit_level) return;
+    expand_limit_level = level;
+    SendMessageW(expand_limit_combo, CB_SETCURSEL, level, 0);
+    update_depth_caption();
+    save_settings();
+}
+
 static HFONT make_font(HWND hwnd, int points) {
     HDC dc = GetDC(hwnd);
     int dpi = dc ? GetDeviceCaps(dc, LOGPIXELSY) : 96;
@@ -545,6 +563,27 @@ static void layout_panel(HWND hwnd) {
         top = margin + row + margin;
         MoveWindow(search_box, margin, margin, search_width, row, TRUE);
         MoveWindow(compact_button, margin + search_width + gap, margin, button_width, row, TRUE);
+        if (!current_mode) {
+            int fold_row = MulDiv(25, dpi, 96);
+            int fold_top = margin + row + gap;
+            int depth_width, expand_width, actions_x, actions_width;
+            if (content < MulDiv(230, dpi, 96)) {
+                MoveWindow(depth_button, margin, fold_top, content, fold_row, TRUE);
+                fold_top += fold_row + gap;
+                actions_x = margin;
+                actions_width = content;
+            } else {
+                depth_width = MulDiv(78, dpi, 96);
+                MoveWindow(depth_button, margin, fold_top, depth_width, fold_row, TRUE);
+                actions_x = margin + depth_width + gap;
+                actions_width = content - depth_width - gap;
+            }
+            expand_width = actions_width > gap ? (actions_width - gap) / 2 : 1;
+            MoveWindow(expand_button, actions_x, fold_top, expand_width, fold_row, TRUE);
+            MoveWindow(collapse_button, actions_x + expand_width + gap, fold_top,
+                       actions_width - expand_width > gap ? actions_width - expand_width - gap : 1, fold_row, TRUE);
+            top = fold_top + fold_row + margin;
+        }
         MoveWindow(status_label, margin, height > footer ? height - footer : 0, content, row + gap, TRUE);
         ShowWindow(status_label, has_notice ? SW_SHOW : SW_HIDE);
         sa_assist_compact_layout(width, height, top, footer, margin);
@@ -1382,9 +1421,27 @@ static HMENU compact_submenu(HMENU owner, const wchar_t *name) {
     return NULL;
 }
 
+static void show_depth_menu(HWND hwnd) {
+    HMENU menu = CreatePopupMenu();
+    RECT button;
+    int i, choice;
+    wchar_t label[32];
+    if (!menu) return;
+    for (i = 0; i <= 6; ++i) {
+        if (i) wsprintfW(label, L"Show through level %d", i);
+        else lstrcpyW(label, L"All levels");
+        AppendMenuW(menu, MF_STRING | (i == expand_limit_level ? MF_CHECKED : 0), COMPACT_DEPTH_FIRST + i, label);
+    }
+    GetWindowRect(depth_button, &button);
+    choice = TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_LEFTALIGN,
+                              button.left, button.bottom, hwnd, NULL);
+    DestroyMenu(menu);
+    if (choice) set_expand_depth(choice - COMPACT_DEPTH_FIRST);
+}
+
 static void show_compact_menu(HWND hwnd) {
     static const wchar_t *views[] = {L"Sections", L"Code Structure", L"Diagnostics", L"References", L"Macro Library"};
-    HMENU menu = CreatePopupMenu(), modes, depths, fonts;
+    HMENU menu = CreatePopupMenu(), modes, fonts;
     RECT button;
     int i, choice;
     wchar_t label[24];
@@ -1393,15 +1450,7 @@ static void show_compact_menu(HWND hwnd) {
     for (i = 0; modes && i < 5; ++i)
         AppendMenuW(modes, MF_STRING | (i == current_mode ? MF_CHECKED : 0), COMPACT_MODE_FIRST + i, views[i]);
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
-    AppendMenuW(menu, MF_STRING, COLLAPSE_ID, L"Collapse All");
-    AppendMenuW(menu, MF_STRING, EXPAND_ID, L"Expand All");
     AppendMenuW(menu, MF_STRING, EXPAND_CURRENT_ID, L"Expand Current Section");
-    depths = compact_submenu(menu, L"Expand All Depth");
-    for (i = 0; depths && i <= 6; ++i) {
-        if (i) wsprintfW(label, L"Collapse at level %d", i);
-        else lstrcpyW(label, L"No limit");
-        AppendMenuW(depths, MF_STRING | (i == expand_limit_level ? MF_CHECKED : 0), COMPACT_DEPTH_FIRST + i, label);
-    }
     AppendMenuW(menu, MF_STRING | (move_children_checked() ? MF_CHECKED : 0), COMPACT_CHILDREN_ID, L"Move Child Sections");
     fonts = compact_submenu(menu, L"Outline Font Size");
     for (i = 8; fonts && i <= 28; ++i) {
@@ -1418,9 +1467,6 @@ static void show_compact_menu(HWND hwnd) {
 
     if (choice >= COMPACT_MODE_FIRST && choice < COMPACT_MODE_FIRST + 5) {
         sa_assist_show_mode(choice - COMPACT_MODE_FIRST);
-    } else if (choice >= COMPACT_DEPTH_FIRST && choice <= COMPACT_DEPTH_FIRST + 6) {
-        SendMessageW(expand_limit_combo, CB_SETCURSEL, choice - COMPACT_DEPTH_FIRST, 0);
-        SendMessageW(hwnd, WM_COMMAND, MAKEWPARAM(EXPAND_LIMIT_ID, CBN_SELCHANGE), (LPARAM)expand_limit_combo);
     } else if (choice >= COMPACT_FONT_FIRST && choice <= COMPACT_FONT_FIRST + 20) {
         SendMessageW(font_size_control, CB_SETCURSEL, choice - COMPACT_FONT_FIRST, 0);
         SendMessageW(hwnd, WM_COMMAND, MAKEWPARAM(FONT_SIZE_ID, CBN_SELCHANGE), (LPARAM)font_size_control);
@@ -1442,7 +1488,11 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         current_mode = (int)wp;
         ShowWindow(marker_column, current_mode ? SW_HIDE : SW_SHOW);
         if (compact) {
+            int visible = current_mode ? SW_HIDE : SW_SHOW;
             EnableWindow(search_box, !current_mode);
+            ShowWindow(depth_button, visible);
+            ShowWindow(expand_button, visible);
+            ShowWindow(collapse_button, visible);
             layout_panel(hwnd);
         }
         return TRUE;
@@ -1488,8 +1538,6 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         dock_button = CreateWindowExW(0, L"BUTTON", L"Dock to editor", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
             8, 128, 220, 28, hwnd, (HMENU)DOCK_BUTTON_ID, instance, NULL);
         SendMessageW(dock_button, WM_SETFONT, (WPARAM)ui_font, TRUE);
-        collapse_button=CreateWindowExW(0,L"BUTTON",L"전체 접기",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_OWNERDRAW,0,0,100,28,hwnd,(HMENU)COLLAPSE_ID,instance,NULL);
-        expand_button=CreateWindowExW(0,L"BUTTON",L"전체 펼치기",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_OWNERDRAW,0,0,100,28,hwnd,(HMENU)EXPAND_ID,instance,NULL);
         expand_current_button=CreateWindowExW(0,L"BUTTON",L"현재 섹션 펼치기",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_OWNERDRAW,0,0,140,28,hwnd,(HMENU)EXPAND_CURRENT_ID,instance,NULL);
         expand_limit_combo=CreateWindowExW(0,L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|WS_VSCROLL|CBS_DROPDOWNLIST,0,0,250,252,hwnd,(HMENU)EXPAND_LIMIT_ID,instance,NULL);
         {
@@ -1505,6 +1553,19 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         SendMessageW(search_box, 0x1501 /* EM_SETCUEBANNER */, TRUE,
             (LPARAM)(compact ? L"Find a section" : L"섹션 제목 검색 · Enter: 다음 결과"));
         SendMessageW(search_box,WM_SETFONT,(WPARAM)ui_font,TRUE);
+        if (compact) {
+            compact_button = CreateWindowExW(0, L"BUTTON", L"Outline options",
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 34, 28,
+                hwnd, (HMENU)COMPACT_MENU_ID, instance, NULL);
+            depth_button = CreateWindowExW(0, L"BUTTON", L"",
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 78, 25,
+                hwnd, (HMENU)COMPACT_DEPTH_ID, instance, NULL);
+            update_depth_caption();
+        }
+        expand_button = CreateWindowExW(0, L"BUTTON", compact ? L"Expand all" : L"전체 펼치기",
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 100, 28, hwnd, (HMENU)EXPAND_ID, instance, NULL);
+        collapse_button = CreateWindowExW(0, L"BUTTON", compact ? L"Collapse all" : L"전체 접기",
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 100, 28, hwnd, (HMENU)COLLAPSE_ID, instance, NULL);
         SendMessageW(collapse_button,WM_SETFONT,(WPARAM)ui_font,TRUE);
         SendMessageW(expand_button,WM_SETFONT,(WPARAM)ui_font,TRUE);
         SendMessageW(expand_current_button,WM_SETFONT,(WPARAM)ui_font,TRUE);
@@ -1518,15 +1579,10 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         SendMessageW(tree,TVM_SETUNICODEFORMAT,TRUE,0);
         sa_assist_init(npp, instance, hwnd, tree, settings_path);
         if (compact) {
-            compact_button = CreateWindowExW(0, L"BUTTON", L"Outline options",
-                WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 34, 28,
-                hwnd, (HMENU)COMPACT_MENU_ID, instance, NULL);
             ShowWindow(status_label, SW_HIDE);
             ShowWindow(font_label, SW_HIDE);
             ShowWindow(font_size_control, SW_HIDE);
             ShowWindow(dock_button, SW_HIDE);
-            ShowWindow(collapse_button, SW_HIDE);
-            ShowWindow(expand_button, SW_HIDE);
             ShowWindow(expand_current_button, SW_HIDE);
             ShowWindow(expand_limit_combo, SW_HIDE);
         }
@@ -1646,6 +1702,7 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_COMMAND:
         if (LOWORD(wp) == COMPACT_MENU_ID) { show_compact_menu(hwnd); return TRUE; }
+        if (LOWORD(wp) == COMPACT_DEPTH_ID) { show_depth_menu(hwnd); return TRUE; }
         if (!compact && LOWORD(wp)==200 && HIWORD(wp)==CBN_SELCHANGE) {
             int visible=SendDlgItemMessageW(hwnd,200,CB_GETCURSEL,0,0)==0 ? SW_SHOW : SW_HIDE;
             ShowWindow(search_box,visible); ShowWindow(collapse_button,visible); ShowWindow(expand_button,visible);
@@ -1665,8 +1722,7 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return TRUE;
         }
         if(LOWORD(wp)==EXPAND_LIMIT_ID && HIWORD(wp)==CBN_SELCHANGE) {
-            int level=(int)SendMessageW(expand_limit_combo,CB_GETCURSEL,0,0);
-            if(level>=0 && level<=6) {expand_limit_level=level;save_settings();}
+            set_expand_depth((int)SendMessageW(expand_limit_combo, CB_GETCURSEL, 0, 0));
             return TRUE;
         }
         if(LOWORD(wp)==EXCLUDE_EXPAND_ID) {
@@ -1722,6 +1778,7 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (ui_font) { DeleteObject(ui_font); ui_font = NULL; }
         if (outline_font) { DeleteObject(outline_font); outline_font = NULL; }
         panel = NULL; tree = NULL; status_label = NULL;
+        compact_button = NULL; depth_button = NULL;
         return TRUE;
     }
     return FALSE;

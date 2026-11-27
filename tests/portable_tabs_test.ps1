@@ -11,6 +11,7 @@ $fixture = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath
 $first = Join-Path $fixture.FullName 'first document.sas'
 $second = Join-Path $fixture.FullName '두 번째 문서.sas'
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'proc_sql_styles.sas') -Destination $first
+Add-Content -LiteralPath $first -Value "`n/* # Fold test */`n/* ## Child */`n/* ### Grandchild */" -Encoding UTF8
 Set-Content -LiteralPath $second -Value '/* portable tab test */'
 
 Add-Type @'
@@ -26,6 +27,22 @@ public static class WorkspaceProbe {
     public static extern IntPtr GetProp(IntPtr window, string name);
     [DllImport("user32.dll")]
     public static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr wp, IntPtr lp);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageW")]
+    public static extern IntPtr ReadText(IntPtr window, uint message, IntPtr capacity, StringBuilder text);
+    [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr parent, int id);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
+    private delegate bool ChildCallback(IntPtr window, IntPtr parameter);
+    [DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr parent, ChildCallback callback, IntPtr parameter);
+    public static IntPtr FindOutline(IntPtr window) {
+        IntPtr panel = IntPtr.Zero;
+        EnumChildWindows(window, (child, unused) => {
+            if (GetDlgItem(child, 100) == IntPtr.Zero || GetDlgItem(child, 108) == IntPtr.Zero)
+                return true;
+            panel = child;
+            return false;
+        }, IntPtr.Zero);
+        return panel;
+    }
 }
 '@
 
@@ -51,6 +68,62 @@ function Assert-Workspace([IntPtr]$Window, [int]$Mode) {
     } elseif ($count -lt 10) { throw 'The full workspace is missing the original application menus.' }
 }
 
+function Assert-OutlineFolding([IntPtr]$Window) {
+    $panel = [WorkspaceProbe]::FindOutline($Window)
+    $tree = [WorkspaceProbe]::GetDlgItem($panel, 100)
+    $expand = [WorkspaceProbe]::GetDlgItem($panel, 110)
+    $collapse = [WorkspaceProbe]::GetDlgItem($panel, 109)
+    $depth = [WorkspaceProbe]::GetDlgItem($panel, 119)
+    $levelCombo = [WorkspaceProbe]::GetDlgItem($panel, 114)
+    if ($panel -eq [IntPtr]::Zero -or $tree -eq [IntPtr]::Zero -or $levelCombo -eq [IntPtr]::Zero -or
+        ![WorkspaceProbe]::IsWindowVisible($expand) -or
+        ![WorkspaceProbe]::IsWindowVisible($collapse) -or
+        ![WorkspaceProbe]::IsWindowVisible($depth)) {
+        throw 'The minimal outline is missing one of its three visible fold controls.'
+    }
+
+    $deadline = [DateTime]::UtcNow.AddSeconds(10)
+    do {
+        $root = [WorkspaceProbe]::SendMessage($tree, 0x110A, 0, 0) # TVM_GETNEXTITEM, TVGN_ROOT
+        $child = [WorkspaceProbe]::SendMessage($tree, 0x110A, 4, $root) # TVGN_CHILD
+        $grandchild = [WorkspaceProbe]::SendMessage($tree, 0x110A, 4, $child)
+        if ($grandchild -eq [IntPtr]::Zero) { Start-Sleep -Milliseconds 100 }
+    } while ($grandchild -eq [IntPtr]::Zero -and [DateTime]::UtcNow -lt $deadline)
+    if ($root -eq [IntPtr]::Zero -or $child -eq [IntPtr]::Zero -or $grandchild -eq [IntPtr]::Zero) {
+        throw 'The fold fixture did not produce three outline levels.'
+    }
+
+    [WorkspaceProbe]::SendMessage($panel, 0x0111, 109, $collapse) | Out-Null # WM_COMMAND, BN_CLICKED
+    if ([WorkspaceProbe]::SendMessage($tree, 0x1127, $root, 0x20) -ne [IntPtr]::Zero) {
+        throw 'Collapse all did not collapse the top-level section.'
+    }
+    [WorkspaceProbe]::SendMessage($levelCombo, 0x014e, 2, 0) | Out-Null # CB_SETCURSEL
+    [WorkspaceProbe]::SendMessage($panel, 0x0111, 0x10072, $levelCombo) | Out-Null # CBN_SELCHANGE, EXPAND_LIMIT_ID
+    $caption = [Text.StringBuilder]::new(32)
+    [WorkspaceProbe]::ReadText($depth, 0x000D, $caption.Capacity, $caption) | Out-Null # WM_GETTEXT
+    if ($caption.ToString() -ne 'Depth: 2' -or
+        [WorkspaceProbe]::SendMessage($tree, 0x1127, $root, 0x20) -ne [IntPtr]::Zero) {
+        throw 'The depth control did not reflect the selected limit, or it changed the tree before Expand all.'
+    }
+    [WorkspaceProbe]::SendMessage($panel, 0x0111, 110, $expand) | Out-Null
+    $root = [WorkspaceProbe]::SendMessage($tree, 0x110A, 0, 0)
+    $child = [WorkspaceProbe]::SendMessage($tree, 0x110A, 4, $root)
+    if ($root -eq [IntPtr]::Zero -or $child -eq [IntPtr]::Zero -or
+        [WorkspaceProbe]::SendMessage($tree, 0x1127, $root, 0x20).ToInt32() -ne 0x20 -or
+        [WorkspaceProbe]::SendMessage($tree, 0x1127, $child, 0x20) -ne [IntPtr]::Zero) {
+        throw 'Expand all did not show through level two.'
+    }
+    [WorkspaceProbe]::SendMessage($levelCombo, 0x014e, 0, 0) | Out-Null
+    [WorkspaceProbe]::SendMessage($panel, 0x0111, 0x10072, $levelCombo) | Out-Null
+    [WorkspaceProbe]::SendMessage($panel, 0x0111, 110, $expand) | Out-Null
+    $root = [WorkspaceProbe]::SendMessage($tree, 0x110A, 0, 0)
+    $child = [WorkspaceProbe]::SendMessage($tree, 0x110A, 4, $root)
+    if ($child -eq [IntPtr]::Zero -or [WorkspaceProbe]::SendMessage($tree, 0x1127, $child, 0x20).ToInt32() -ne 0x20) {
+        throw 'Depth: All did not expand the second level.'
+    }
+    Write-Host 'Verified the visible fold controls, Collapse all, and Expand all with depth two and all levels.'
+}
+
 function Wait-ForDocument([string]$path) {
     $name = [IO.Path]::GetFileName($path)
     $deadline = [DateTime]::UtcNow.AddSeconds(30)
@@ -70,6 +143,7 @@ $window = $original.MainWindowHandle
 try {
     Assert-Workspace $window 1
     & $styleCheck -EditorWindow $window -Document $first -EditorBackground ($palettes | Where-Object id -eq 'light').editor
+    Assert-OutlineFolding $window
     $conflicting = Start-Process -FilePath $Launcher -ArgumentList '--full' -PassThru
     $deadline = [DateTime]::UtcNow.AddSeconds(10)
     do {

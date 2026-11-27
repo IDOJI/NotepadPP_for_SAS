@@ -2,7 +2,7 @@
 
 ## Windows
 
-The portable opens in the minimal workspace. The right side contains section search and the outline. Use **⋯** for structure, diagnostics, references, the macro library, folding, outline font size, docking, settings, and shortcuts. Use **SAS** for editor commands and **View > Theme** for the three palettes. After closing the app, run `NotepadSASPortable.exe --full` to use the complete Notepad++ workspace with the same profile.
+The portable opens in the minimal workspace. The right side contains section search and the outline. Use **Depth**, **Expand all**, and **Collapse all** just under the search field. Use **⋯** for structure, diagnostics, references, the macro library, expanding the current section, outline font size, docking, settings, and shortcuts. Use **SAS** for editor commands and **View > Theme** for the three palettes. After closing the app, run `NotepadSASPortable.exe --full` to use the complete Notepad++ workspace with the same profile.
 
 SAS Outline shows section comments in a dockable Notepad++ panel. It recognizes separator comments, star banners, and `#` hierarchy markers inside SAS block comments. The marker syntax remains valid SAS comments and is hidden from the displayed outline labels.
 
@@ -42,7 +42,7 @@ These controls show or hide descendant titles in the outline list. They do not d
 | 전체 펼치기 (Expand All) | Expands branches according to the dropdown below the buttons. |
 | 현재 섹션 펼치기 (Expand Current Section) | Expands the section containing the code cursor and all its descendants, regardless of the dropdown limit or its Expand All exclusion. |
 
-Choose a dropdown value, then click **전체 펼치기**. Changing the dropdown alone saves the setting without changing the current outline. The selected level's headings remain visible; their descendants are hidden:
+In the minimal workspace, choose **Depth: All** or a level from 1 to 6 and click **Expand all**. The full workspace shows the same setting as a dropdown. Changing the depth alone saves the setting without changing the current outline. The selected level's headings remain visible; their descendants are hidden:
 
 | Dropdown value | Titles shown after Expand All |
 | --- | --- |
