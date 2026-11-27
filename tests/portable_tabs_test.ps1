@@ -33,6 +33,27 @@ public static class WorkspaceProbe {
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
     private delegate bool ChildCallback(IntPtr window, IntPtr parameter);
     [DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr parent, ChildCallback callback, IntPtr parameter);
+    [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr wp, IntPtr lp);
+    [DllImport("user32.dll")] private static extern bool EnumWindows(ChildCallback callback, IntPtr parameter);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetWindowText(IntPtr window, StringBuilder title, int capacity);
+    public static IntPtr FindStyleConfigurator(IntPtr editor) {
+        uint editorPid;
+        GetWindowThreadProcessId(editor, out editorPid);
+        IntPtr dialog = IntPtr.Zero;
+        EnumWindows((window, unused) => {
+            uint pid;
+            GetWindowThreadProcessId(window, out pid);
+            if (pid != editorPid || !IsWindowVisible(window)) return true;
+            StringBuilder title = new StringBuilder(80);
+            GetWindowText(window, title, title.Capacity);
+            if (title.ToString() != "Style Configurator") return true;
+            dialog = window;
+            return false;
+        }, IntPtr.Zero);
+        return dialog;
+    }
     public static IntPtr FindOutline(IntPtr window) {
         IntPtr panel = IntPtr.Zero;
         EnumChildWindows(window, (child, unused) => {
@@ -94,23 +115,25 @@ function Assert-OutlineFolding([IntPtr]$Window) {
     }
 
     [WorkspaceProbe]::SendMessage($panel, 0x0111, 109, $collapse) | Out-Null # WM_COMMAND, BN_CLICKED
-    if ([WorkspaceProbe]::SendMessage($tree, 0x1127, $root, 0x20) -ne [IntPtr]::Zero) {
-        throw 'Collapse all did not collapse the top-level section.'
+    $root = [WorkspaceProbe]::SendMessage($tree, 0x110A, 0, 0)
+    $visible = [WorkspaceProbe]::SendMessage($tree, 0x110A, 6, $root) # TVGN_NEXTVISIBLE
+    if ($root -eq [IntPtr]::Zero -or $visible -ne [IntPtr]::Zero) {
+        throw "Collapse all did not leave only the root visible (root=$root next=$visible)."
     }
     [WorkspaceProbe]::SendMessage($levelCombo, 0x014e, 2, 0) | Out-Null # CB_SETCURSEL
     [WorkspaceProbe]::SendMessage($panel, 0x0111, 0x10072, $levelCombo) | Out-Null # CBN_SELCHANGE, EXPAND_LIMIT_ID
     $caption = [Text.StringBuilder]::new(32)
     [WorkspaceProbe]::ReadText($depth, 0x000D, $caption.Capacity, $caption) | Out-Null # WM_GETTEXT
     if ($caption.ToString() -ne 'Depth: 2' -or
-        [WorkspaceProbe]::SendMessage($tree, 0x1127, $root, 0x20) -ne [IntPtr]::Zero) {
+        [WorkspaceProbe]::SendMessage($tree, 0x110A, 6, $root) -ne [IntPtr]::Zero) {
         throw 'The depth control did not reflect the selected limit, or it changed the tree before Expand all.'
     }
     [WorkspaceProbe]::SendMessage($panel, 0x0111, 110, $expand) | Out-Null
     $root = [WorkspaceProbe]::SendMessage($tree, 0x110A, 0, 0)
     $child = [WorkspaceProbe]::SendMessage($tree, 0x110A, 4, $root)
     if ($root -eq [IntPtr]::Zero -or $child -eq [IntPtr]::Zero -or
-        [WorkspaceProbe]::SendMessage($tree, 0x1127, $root, 0x20).ToInt32() -ne 0x20 -or
-        [WorkspaceProbe]::SendMessage($tree, 0x1127, $child, 0x20) -ne [IntPtr]::Zero) {
+        [WorkspaceProbe]::SendMessage($tree, 0x110A, 6, $root) -ne $child -or
+        [WorkspaceProbe]::SendMessage($tree, 0x110A, 6, $child) -ne [IntPtr]::Zero) {
         throw 'Expand all did not show through level two.'
     }
     [WorkspaceProbe]::SendMessage($levelCombo, 0x014e, 0, 0) | Out-Null
@@ -118,10 +141,27 @@ function Assert-OutlineFolding([IntPtr]$Window) {
     [WorkspaceProbe]::SendMessage($panel, 0x0111, 110, $expand) | Out-Null
     $root = [WorkspaceProbe]::SendMessage($tree, 0x110A, 0, 0)
     $child = [WorkspaceProbe]::SendMessage($tree, 0x110A, 4, $root)
-    if ($child -eq [IntPtr]::Zero -or [WorkspaceProbe]::SendMessage($tree, 0x1127, $child, 0x20).ToInt32() -ne 0x20) {
+    $grandchild = [WorkspaceProbe]::SendMessage($tree, 0x110A, 4, $child)
+    if ($grandchild -eq [IntPtr]::Zero -or [WorkspaceProbe]::SendMessage($tree, 0x110A, 6, $child) -ne $grandchild) {
         throw 'Depth: All did not expand the second level.'
     }
     Write-Host 'Verified the visible fold controls, Collapse all, and Expand all with depth two and all levels.'
+}
+
+function Assert-OutlineThemeButton([IntPtr]$Window) {
+    $panel = [WorkspaceProbe]::FindOutline($Window)
+    $button = [WorkspaceProbe]::GetDlgItem($panel, 165)
+    if (![WorkspaceProbe]::IsWindowVisible($button) -or ![WorkspaceProbe]::PostMessage($panel, 0x0111, 165, $button)) {
+        throw 'The outline Theme button was missing or did not respond.'
+    }
+    $deadline = [DateTime]::UtcNow.AddSeconds(8)
+    do {
+        $dialog = [WorkspaceProbe]::FindStyleConfigurator($Window)
+        if ($dialog -eq [IntPtr]::Zero) { Start-Sleep -Milliseconds 100 }
+    } while ($dialog -eq [IntPtr]::Zero -and [DateTime]::UtcNow -lt $deadline)
+    if ($dialog -eq [IntPtr]::Zero) { throw 'The Theme button did not open the editor theme selector.' }
+    [WorkspaceProbe]::SendMessage($dialog, 0x0010, 0, 0) | Out-Null # WM_CLOSE
+    Write-Host 'The outline Theme button opened the native theme selector.'
 }
 
 function Wait-ForDocument([string]$path) {
@@ -144,6 +184,7 @@ try {
     Assert-Workspace $window 1
     & $styleCheck -EditorWindow $window -Document $first -EditorBackground ($palettes | Where-Object id -eq 'light').editor
     Assert-OutlineFolding $window
+    Assert-OutlineThemeButton $window
     $conflicting = Start-Process -FilePath $Launcher -ArgumentList '--full' -PassThru
     $deadline = [DateTime]::UtcNow.AddSeconds(10)
     do {

@@ -2,7 +2,7 @@
 
 ## Windows
 
-The portable opens in the minimal workspace. The right side contains section search and the outline. Use **Depth**, **Expand all**, and **Collapse all** just under the search field. Use **⋯** for structure, diagnostics, references, the macro library, expanding the current section, outline font size, docking, settings, and shortcuts. Use **SAS** for editor commands and **View > Theme** for the three palettes. After closing the app, run `NotepadSASPortable.exe --full` to use the complete Notepad++ workspace with the same profile.
+The portable opens in the minimal workspace. The right side contains section search and the outline. Use **Depth**, **Expand all**, and **Collapse all** just under the search field. Use **⋯** for structure, diagnostics, references, the macro library, expanding the current section, outline font size, docking, settings, and shortcuts. Use **SAS** for editor commands and the **Theme** button next to search for the three palettes. After closing the app, run `NotepadSASPortable.exe --full` to use the complete Notepad++ workspace with the same profile.
 
 SAS Outline shows section comments in a dockable Notepad++ panel. It recognizes separator comments, star banners, and `#` hierarchy markers inside SAS block comments. The marker syntax remains valid SAS comments and is hidden from the displayed outline labels.
 

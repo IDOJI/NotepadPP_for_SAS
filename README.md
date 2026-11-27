@@ -12,7 +12,7 @@ To preview the actual Windows interface from any platform, run **Capture Windows
 
 **SAS Light** uses a cool white editor with blue accents. **SAS Dark** uses ink blue with lavender and mint syntax colors. **SAS Dawn** uses muted plum with peach highlights.
 
-In the Windows minimal workspace, choose a palette under **View > Theme**. To darken the window chrome, open the preferences from the same theme menu and enable Dark Mode, then select **SAS Dark** or **SAS Dawn**. On macOS, choose a palette from **View > Appearance** or the Appearance toolbar button.
+In the Windows minimal workspace, choose a palette with the **Theme** button next to outline search or under **View > Theme**. To darken the window chrome, open the preferences from the same theme menu and enable Dark Mode, then select **SAS Dark** or **SAS Dawn**. On macOS, choose a palette from **View > Appearance** or the Appearance toolbar button.
 
 ## macOS
 

@@ -38,13 +38,14 @@
 #define COMPACT_CHILDREN_ID 162
 #define COMPACT_SETTINGS_ID 163
 #define COMPACT_SHORTCUTS_ID 164
+#define COMPACT_THEME_ID 165
 #define INCREASE_SECTION_LEVEL_ID 116
 #define DECREASE_SECTION_LEVEL_ID 117
 #define SEARCH_TIMER 43
 #define REVEAL_MESSAGE (WM_APP + 35)
 static HHOOK reveal_hook;
 static HWND search_box, collapse_button, expand_button, expand_current_button;
-static HWND expand_limit_combo, compact_button, depth_button;
+static HWND expand_limit_combo, compact_button, depth_button, theme_button;
 static int compact, current_mode, has_notice;
 static int expand_limit_level;
 static WNDPROC original_search_proc;
@@ -557,15 +558,23 @@ static void layout_panel(HWND hwnd) {
     margin = MulDiv(12, dpi, 96); gap = MulDiv(6, dpi, 96); row = MulDiv(27, dpi, 96);
     content = width > margin * 2 ? width - margin * 2 : 1;
     if (compact) {
-        int button_width = MulDiv(34, dpi, 96);
+        int options_width = MulDiv(34, dpi, 96);
+        int theme_width = MulDiv(57, dpi, 96);
+        int header_top = margin;
         int footer = has_notice ? row + gap + margin : margin;
-        int search_width = content > button_width + gap ? content - button_width - gap : 1;
-        top = margin + row + margin;
+        int search_width = content - theme_width - options_width - gap * 2;
+        if (search_width < MulDiv(72, dpi, 96)) {
+            search_width = content;
+            header_top += row + gap;
+        }
         MoveWindow(search_box, margin, margin, search_width, row, TRUE);
-        MoveWindow(compact_button, margin + search_width + gap, margin, button_width, row, TRUE);
+        MoveWindow(theme_button, margin + content - options_width - gap - theme_width,
+                   header_top, theme_width, row, TRUE);
+        MoveWindow(compact_button, margin + content - options_width, header_top, options_width, row, TRUE);
+        top = header_top + row + margin;
         if (!current_mode) {
             int fold_row = MulDiv(25, dpi, 96);
-            int fold_top = margin + row + gap;
+            int fold_top = header_top + row + gap;
             int depth_width, expand_width, actions_x, actions_width;
             if (content < MulDiv(230, dpi, 96)) {
                 MoveWindow(depth_button, margin, fold_top, content, fold_row, TRUE);
@@ -1554,6 +1563,9 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             (LPARAM)(compact ? L"Find a section" : L"섹션 제목 검색 · Enter: 다음 결과"));
         SendMessageW(search_box,WM_SETFONT,(WPARAM)ui_font,TRUE);
         if (compact) {
+            theme_button = CreateWindowExW(0, L"BUTTON", L"Theme…",
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 57, 28,
+                hwnd, (HMENU)COMPACT_THEME_ID, instance, NULL);
             compact_button = CreateWindowExW(0, L"BUTTON", L"Outline options",
                 WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 34, 28,
                 hwnd, (HMENU)COMPACT_MENU_ID, instance, NULL);
@@ -1703,6 +1715,10 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_COMMAND:
         if (LOWORD(wp) == COMPACT_MENU_ID) { show_compact_menu(hwnd); return TRUE; }
         if (LOWORD(wp) == COMPACT_DEPTH_ID) { show_depth_menu(hwnd); return TRUE; }
+        if (LOWORD(wp) == COMPACT_THEME_ID) {
+            SendMessageW(npp.npp, NPPM_MENUCOMMAND, 0, IDM_LANGSTYLE_CONFIG_DLG);
+            return TRUE;
+        }
         if (!compact && LOWORD(wp)==200 && HIWORD(wp)==CBN_SELCHANGE) {
             int visible=SendDlgItemMessageW(hwnd,200,CB_GETCURSEL,0,0)==0 ? SW_SHOW : SW_HIDE;
             ShowWindow(search_box,visible); ShowWindow(collapse_button,visible); ShowWindow(expand_button,visible);
@@ -1778,7 +1794,7 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (ui_font) { DeleteObject(ui_font); ui_font = NULL; }
         if (outline_font) { DeleteObject(outline_font); outline_font = NULL; }
         panel = NULL; tree = NULL; status_label = NULL;
-        compact_button = NULL; depth_button = NULL;
+        compact_button = NULL; depth_button = NULL; theme_button = NULL;
         return TRUE;
     }
     return FALSE;

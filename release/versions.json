@@ -6,7 +6,8 @@
       "date": "2026-11-27",
       "changes": [
         "Restored the depth selector, Expand all, and Collapse all directly above the minimal SAS outline.",
-        "The depth selector shows the saved expansion limit and supports all levels or a limit from one through six."
+        "The depth selector shows the saved expansion limit and supports all levels or a limit from one through six.",
+        "Added a Theme button next to outline search that opens the SAS theme selector."
       ]
     },
     {
