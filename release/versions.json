@@ -2,6 +2,14 @@
   "product": "Notepad++ for SAS Portable (Windows x64)",
   "versions": [
     {
+      "version": "2.70",
+      "date": "2026-11-27",
+      "changes": [
+        "Restored thin hierarchy guides in the SAS outline to connect parents and nested sections.",
+        "The guides follow the active palette and use the system text color in high-contrast mode."
+      ]
+    },
+    {
       "version": "2.69",
       "date": "2026-11-27",
       "changes": [

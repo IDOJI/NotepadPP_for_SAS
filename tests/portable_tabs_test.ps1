@@ -31,6 +31,8 @@ public static class WorkspaceProbe {
     public static extern IntPtr ReadText(IntPtr window, uint message, IntPtr capacity, StringBuilder text);
     [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr parent, int id);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern int GetWindowLong(IntPtr window, int index);
     private delegate bool ChildCallback(IntPtr window, IntPtr parameter);
     [DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr parent, ChildCallback callback, IntPtr parameter);
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr wp, IntPtr lp);
@@ -87,6 +89,17 @@ function Assert-Workspace([IntPtr]$Window, [int]$Mode) {
             throw 'The native toolbar is visible in the minimal workspace.'
         }
     } elseif ($count -lt 10) { throw 'The full workspace is missing the original application menus.' }
+}
+
+function Assert-OutlineGuides([IntPtr]$Window) {
+    $panel = [WorkspaceProbe]::FindOutline($Window)
+    $tree = [WorkspaceProbe]::GetDlgItem($panel, 100)
+    if ($tree -eq [IntPtr]::Zero -or ([WorkspaceProbe]::GetWindowLong($tree, -16) -band 0x6) -ne 0x6) {
+        throw 'The outline is missing its hierarchy guides.'
+    }
+    $background = [WorkspaceProbe]::SendMessage($tree, 0x111f, 0, 0).ToInt32() # TVM_GETBKCOLOR
+    $line = [WorkspaceProbe]::SendMessage($tree, 0x1129, 0, 0).ToInt32() # TVM_GETLINECOLOR
+    if ($line -eq -1 -or $line -eq $background) { throw 'The outline guide color does not follow the active palette.' }
 }
 
 function Assert-OutlineFolding([IntPtr]$Window) {
@@ -183,6 +196,7 @@ $window = $original.MainWindowHandle
 try {
     Assert-Workspace $window 1
     & $styleCheck -EditorWindow $window -Document $first -EditorBackground ($palettes | Where-Object id -eq 'light').editor
+    Assert-OutlineGuides $window
     Assert-OutlineFolding $window
     Assert-OutlineThemeButton $window
     $conflicting = Start-Process -FilePath $Launcher -ArgumentList '--full' -PassThru
@@ -232,6 +246,7 @@ try {
         $editor = Wait-ForDocument $first
         try {
             & $styleCheck -EditorWindow $editor.MainWindowHandle -Document $first -EditorBackground $palette.editor
+            Assert-OutlineGuides $editor.MainWindowHandle
         } finally {
             $editor.CloseMainWindow() | Out-Null
             if (!$editor.WaitForExit(15000)) { throw "Timed out closing the $($palette.name) test editor." }
@@ -240,7 +255,7 @@ try {
 } finally {
     [IO.File]::WriteAllBytes($configPath, $originalConfig)
 }
-Write-Host 'Verified context colors and editor backgrounds in SAS Light, SAS Dark, and SAS Dawn.'
+Write-Host 'Verified context colors, editor backgrounds, and outline hierarchy guides in SAS Light, SAS Dark, and SAS Dawn.'
 
 Start-Process -FilePath $Launcher -ArgumentList ('--full "' + $first + '"')
 $full = Wait-ForDocument $first

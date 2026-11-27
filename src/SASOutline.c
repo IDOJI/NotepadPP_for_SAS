@@ -122,6 +122,7 @@ static void apply_panel_colors(HWND hwnd) {
     COLORREF foreground = (COLORREF)SendMessageW(view, SCI_STYLEGETFORE, STYLE_DEFAULT, 0);
     COLORREF background = (COLORREF)SendMessageW(view, SCI_STYLEGETBACK, 33, 0);
     HIGHCONTRASTW contrast = {0};
+    int previous_contrast = high_contrast;
     HBRUSH next_sidebar, next_surface;
     contrast.cbSize = sizeof(contrast);
     high_contrast = SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0) &&
@@ -137,7 +138,8 @@ static void apply_panel_colors(HWND hwnd) {
     } else if (dark_background(background) != dark_background(surface)) {
         background = mix_color(surface, foreground, 5);
     }
-    if (sidebar_brush && surface == surface_color && background == sidebar_color && foreground == text_color) return;
+    if (sidebar_brush && surface == surface_color && background == sidebar_color &&
+        foreground == text_color && high_contrast == previous_contrast) return;
     next_sidebar = CreateSolidBrush(background);
     next_surface = CreateSolidBrush(surface);
     if (!next_sidebar || !next_surface) {
@@ -157,6 +159,8 @@ static void apply_panel_colors(HWND hwnd) {
     edge_color = mix_color(background, foreground, 19);
     SendMessageW(tree, TVM_SETBKCOLOR, 0, background);
     SendMessageW(tree, TVM_SETTEXTCOLOR, 0, foreground);
+    SendMessageW(tree, TVM_SETLINECOLOR, 0,
+        high_contrast ? GetSysColor(COLOR_BTNTEXT) : mix_color(background, foreground, 45));
     RedrawWindow(hwnd, NULL, NULL, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
 }
 
@@ -1583,7 +1587,7 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         SendMessageW(expand_current_button,WM_SETFONT,(WPARAM)ui_font,TRUE);
         original_search_proc=(WNDPROC)SetWindowLongPtrW(search_box,GWLP_WNDPROC,(LONG_PTR)search_proc);
         tree = CreateWindowExW(0, WC_TREEVIEWW, L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP |
-            TVS_LINESATROOT | TVS_HASBUTTONS | TVS_SHOWSELALWAYS | TVS_DISABLEDRAGDROP | TVS_EDITLABELS,
+            TVS_HASLINES | TVS_LINESATROOT | TVS_HASBUTTONS | TVS_SHOWSELALWAYS | TVS_DISABLEDRAGDROP | TVS_EDITLABELS,
             4, 48, 240, 400, hwnd, (HMENU)TREE_ID, instance, NULL);
         SendMessageW(status_label, WM_SETFONT, (WPARAM)(ui_font ? ui_font : GetStockObject(DEFAULT_GUI_FONT)), TRUE);
         SendMessageW(font_label, WM_SETFONT, (WPARAM)ui_font, TRUE);

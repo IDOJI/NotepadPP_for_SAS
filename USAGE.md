@@ -24,7 +24,7 @@ Both two-line formats below create level-two (`##`) sections. The equals border 
 * 부모의 키 SDS 계산 위한 IMPORT;
 ```
 
-These headings nest below the preceding level-one section. Selecting, copying, or moving a section includes its border and descendants and stops before the next same-or-higher-level heading.
+These headings nest below the preceding level-one section. Thin branches in the outline connect each parent to its nested sections. Selecting, copying, or moving a section includes its border and descendants and stops before the next same-or-higher-level heading.
 
 Use the panel controls to search headings, change outline font size, collapse or expand sections, and set a maximum expanded hierarchy level. Right-click a heading to rename/delete it, exclude it from Expand All, or copy its complete code block including descendants.
 
