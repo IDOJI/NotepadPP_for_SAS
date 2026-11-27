@@ -51,6 +51,8 @@ Levels 4–6 follow the same rule. Use a heading's arrow to expand or collapse j
 
 ### Editing aids and shortcuts
 
+In the portable app, **Ctrl+Tab** selects the next tab in tab-bar order and **Ctrl+Shift+Tab** selects the previous tab. In a single editor view, the last tab wraps to the first and the first wraps to the last. In an existing Notepad++ installation, open **Settings > Preferences > MISC.** and clear **Enable** under **Document Switcher (Ctrl+TAB)** to use the same behavior.
+
 Press **Ctrl+Shift+O** to show or hide the SAS Outline panel. The same shortcut reopens a hidden or closed panel and keeps its docked or floating placement. Change the **Show/hide SAS Outline** entry in **Shortcuts** to assign another key. The command is also available under **Plugins > SAS Outline > Show/hide SAS Outline**.
 
 The plugin also offers optional editing aids. Select text and press **Ctrl+Shift+C** to comment it; press the same shortcut again with that selection to uncomment it. Open **Settings** in the panel for macro completion, snippets, comment toggling, indentation, structural completion, and related controls. Press **Ctrl+Alt+Shift+S** or click **Shortcuts** to open the shortcut assignment window. It shows current assignments and accepts new key combinations by double-clicking a shortcut cell and pressing and releasing the desired keys. These are default shortcuts; use the current assignments if you have changed them.
