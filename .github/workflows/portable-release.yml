@@ -1,6 +1,7 @@
 name: Publish Windows portable
 
 on:
+  workflow_dispatch:
   push:
     tags:
       - 'portable-build-v*'
@@ -10,6 +11,7 @@ permissions:
 
 jobs:
   release:
+    if: github.event_name == 'push'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v6
@@ -82,3 +84,40 @@ jobs:
           $version = $env:PORTABLE_VERSION
           gh release create "portable-v$version" 'release/packaged/NotepadSASPortable.exe' "release/packaged/NotepadSASPortable-$version-x64.exe" --target $env:GITHUB_SHA --title "Notepad++ for SAS Portable $version (x64)" --notes-file (Join-Path $env:RUNNER_TEMP 'portable-notes.md')
           if ($LASTEXITCODE -ne 0) { throw 'GitHub release publication failed.' }
+
+  sync-main:
+    needs: release
+    if: ${{ !cancelled() && (needs.release.result == 'success' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+
+      - name: Sync the published portable EXE to main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(jq -er '.versions[0].version' release/versions.json)
+          release=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest")
+          tag=$(jq -r '.tag_name' <<< "$release")
+          if [[ "$tag" != "portable-v$version" ]]; then
+            echo "::error::Latest release $tag does not match version $version on main."
+            exit 1
+          fi
+          name=NotepadSASPortable.exe
+          digest=$(jq -er --arg name "$name" '.assets[] | select(.name == $name and .state == "uploaded") | .digest | select(startswith("sha256:"))' <<< "$release")
+          gh release download "$tag" --pattern "$name" --dir "$RUNNER_TEMP"
+          printf '%s  %s\n' "${digest#sha256:}" "$RUNNER_TEMP/$name" | sha256sum --check
+          cp "$RUNNER_TEMP/$name" "release/$name"
+          git add -- "release/$name"
+          if ! git diff --cached --quiet; then
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git commit -m "Sync the Windows portable EXE to $version"
+            git push origin HEAD:refs/heads/main
+          fi
+          git fetch --quiet origin main
+          git show "FETCH_HEAD:release/$name" | sha256sum | grep -Fqx "${digest#sha256:}  -"
