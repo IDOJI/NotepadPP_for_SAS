@@ -118,6 +118,13 @@ internal static class PortableLauncher
         return result.ToString();
     }
 
+    static string DocumentArguments(string[] args, string callerDirectory)
+    {
+        // Resolve each document before changing the editor's working directory.
+        return String.Join(" ", Array.ConvertAll(args, arg =>
+            Quote(Path.GetFullPath(Path.Combine(callerDirectory, arg)))));
+    }
+
 #if STABLE_LAUNCHER
     // A stable file association can follow newer, separately distributed builds.
     static string FindNewerBuild(string directory, Version current)
@@ -155,14 +162,7 @@ internal static class PortableLauncher
                 string next = FindNewerBuild(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location), new Version(PortableVersion));
                 if (next != null)
                 {
-                    var forwarded = new StringBuilder();
-                    foreach (string arg in args)
-                    {
-                        string path = Path.GetFullPath(Path.IsPathRooted(arg) ? arg : Path.Combine(callerDirectory, arg));
-                        if (forwarded.Length != 0) forwarded.Append(' ');
-                        forwarded.Append(Quote(path));
-                    }
-                    var newer = new ProcessStartInfo(next, forwarded.ToString());
+                    var newer = new ProcessStartInfo(next, DocumentArguments(args, callerDirectory));
                     newer.WorkingDirectory = callerDirectory;
                     newer.UseShellExecute = false;
                     using (var process = Process.Start(newer)) { process.WaitForExit(); return process.ExitCode; }
@@ -192,16 +192,10 @@ internal static class PortableLauncher
                 finally { if (held) mutex.ReleaseMutex(); }
             }
             if (extractOnly) return 0;
-            var command = new StringBuilder("-multiInst");
-            if ((firstRun || welcomeCreated) && args.Length == 0)
-                command.Append(" ").Append(Quote(welcome));
-            foreach (string arg in args)
-            {
-                // Launcher arguments are document paths, never Notepad++ switches.
-                string path = Path.GetFullPath(Path.IsPathRooted(arg) ? arg : Path.Combine(callerDirectory, arg));
-                command.Append(" ").Append(Quote(path));
-            }
-            var start = new ProcessStartInfo(Path.Combine(root, "notepad++.exe"), command.ToString());
+            string documents = args.Length == 0 && (firstRun || welcomeCreated)
+                ? Quote(welcome)
+                : DocumentArguments(args, callerDirectory);
+            var start = new ProcessStartInfo(Path.Combine(root, "notepad++.exe"), documents);
             start.WorkingDirectory = root;
             start.UseShellExecute = false;
             using (var editor = Process.Start(start))

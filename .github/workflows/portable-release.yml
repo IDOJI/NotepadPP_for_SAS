@@ -74,6 +74,8 @@ jobs:
               (Get-FileHash $dll).Hash -ne (Get-FileHash 'release/SASOutline.dll').Hash) {
             throw 'The extracted application does not contain the built plugin.'
           }
+          ./tests/portable_launcher_test.ps1 -Launcher $launcher.Path
+          ./tests/portable_tabs_test.ps1 -Launcher $launcher.Path -CacheDirectory $cache
           "PORTABLE_VERSION=$version" >> $env:GITHUB_ENV
 
       - name: Publish download files

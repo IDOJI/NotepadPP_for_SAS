@@ -2,6 +2,13 @@
   "product": "Notepad++ for SAS Portable (Windows x64)",
   "versions": [
     {
+      "version": "2.64",
+      "date": "2026-11-27",
+      "changes": [
+        "Opening another SAS file through the portable launcher now opens it in a tab in the existing Notepad++ window."
+      ]
+    },
+    {
       "version": "2.63",
       "date": "2026-11-27",
       "changes": [

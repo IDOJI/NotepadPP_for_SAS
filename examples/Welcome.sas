@@ -55,6 +55,7 @@
 
 /* ## Files, tabs, and settings */
 /* Choose File > New SAS file... to name and open a new file. */
+/* With .sas files associated with the portable launcher, double-click another file to open it in a new tab. */
 /* Ctrl+Tab moves right through the open tabs. On the last tab it takes you back to the first. */
 /* Ctrl+Shift+Tab moves left. On the first tab it takes you to the last. */
 /* Use the view list to switch between sections, SAS structure, diagnostics, references, and the macro library. */

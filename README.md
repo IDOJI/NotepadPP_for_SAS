@@ -2,9 +2,9 @@
 
 SAS Outline is a 64-bit Notepad++ plugin for navigating and editing SAS source. It builds an outline from SAS comments and provides optional SAS-aware editing helpers.
 
-**Windows x64 portable 2.63** · [Download the EXE](https://github.com/IDOJI/NotepadPP_for_SAS/releases/latest/download/NotepadSASPortable.exe) · [Version history](release/versions.json)
+**Windows x64 portable 2.64** · [Download the EXE](https://github.com/IDOJI/NotepadPP_for_SAS/releases/latest/download/NotepadSASPortable.exe) · [Version history](release/versions.json)
 
-Version 2.63 includes the English [Welcome.sas](examples/Welcome.sas) guide. In a local checkout, open `release/NotepadSASPortable.exe`. In Windows Explorer, look under **Properties > Details > Product version** to check the EXE.
+In version 2.64, double-clicking another associated SAS file opens it as a tab in the existing Notepad++ window. In a local checkout, open `release/NotepadSASPortable.exe`. In Windows Explorer, look under **Properties > Details > Product version** to check the EXE.
 
 ## Features
 

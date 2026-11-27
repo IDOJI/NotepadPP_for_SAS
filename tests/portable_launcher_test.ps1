@@ -96,12 +96,12 @@ $process = Start-Process -FilePath $syntheticLauncher -WorkingDirectory $fixture
 if ($process.ExitCode -ne 0) { throw 'Initial synthetic launch failed.' }
 $expectedWelcome = Join-Path $launchFolder 'Welcome.sas'
 $opened = [IO.File]::ReadAllLines($env:SAS_LAUNCH_TEST_OUTPUT)
-if ($opened.Count -ne 2 -or $opened[0] -ne '-multiInst' -or $opened[1] -ne $expectedWelcome) { throw 'Initial launch opened the wrong welcome path.' }
+if ($opened.Count -ne 1 -or $opened[0] -ne $expectedWelcome) { throw 'Initial launch opened the wrong welcome path.' }
 [IO.File]::WriteAllText($expectedWelcome, '/* Changed locally */')
 $process = Start-Process -FilePath $syntheticLauncher -WorkingDirectory $fixture -WindowStyle Hidden -PassThru -Wait
 if ($process.ExitCode -ne 0) { throw 'Repeat synthetic launch failed.' }
 $opened = [IO.File]::ReadAllLines($env:SAS_LAUNCH_TEST_OUTPUT)
-if ($opened.Count -ne 1 -or $opened[0] -ne '-multiInst' -or [IO.File]::ReadAllText($expectedWelcome) -ne '/* Changed locally */') { throw 'Repeat launch changed the welcome file or normal session behavior.' }
+if ($opened.Count -ne 0 -or [IO.File]::ReadAllText($expectedWelcome) -ne '/* Changed locally */') { throw 'Repeat launch changed the welcome file or normal session behavior.' }
 $movedFolder = Join-Path $fixture '캐시 생성 후 다른 폴더'
 New-Item -ItemType Directory -Path $movedFolder | Out-Null
 $movedLauncher = Join-Path $movedFolder 'NotepadSASPortable.exe'
@@ -109,11 +109,11 @@ Copy-Item -LiteralPath $syntheticLauncher -Destination $movedLauncher
 $process = Start-Process -FilePath $movedLauncher -WorkingDirectory $fixture -WindowStyle Hidden -PassThru -Wait
 if ($process.ExitCode -ne 0) { throw 'Warm-cache synthetic launch failed.' }
 $opened = [IO.File]::ReadAllLines($env:SAS_LAUNCH_TEST_OUTPUT)
-if ($opened.Count -ne 2 -or $opened[1] -ne (Join-Path $movedFolder 'Welcome.sas')) { throw 'Warm-cache launch did not create and open the adjacent welcome file.' }
+if ($opened.Count -ne 1 -or $opened[0] -ne (Join-Path $movedFolder 'Welcome.sas')) { throw 'Warm-cache launch did not create and open the adjacent welcome file.' }
 $process = Start-Process -FilePath $movedLauncher -ArgumentList '"한글 문서.sas"' -WorkingDirectory $fixture -WindowStyle Hidden -PassThru -Wait
 if ($process.ExitCode -ne 0) { throw 'Explicit-document synthetic launch failed.' }
 $opened = [IO.File]::ReadAllLines($env:SAS_LAUNCH_TEST_OUTPUT)
-if ($opened.Count -ne 2 -or $opened[1] -ne (Join-Path $fixture '한글 문서.sas')) { throw 'Explicit document arguments were not preserved.' }
+if ($opened.Count -ne 1 -or $opened[0] -ne (Join-Path $fixture '한글 문서.sas')) { throw 'Explicit document arguments were not preserved.' }
 Write-Host 'Adjacent welcome: first launch, warm cache, Unicode paths, user edits, repeat sessions, and explicit document launch passed.'
 $extractFolder = Join-Path $fixture '압축 해제 전용'
 New-Item -ItemType Directory -Path $extractFolder | Out-Null
