@@ -46,4 +46,55 @@ Assert-TokenStyle 12 @('%let')
 if ([SasStyleProbe]::SendMessage($view, 2481, 6, 0) -ne [SasStyleProbe]::SendMessage($view, 2481, 32, 0)) {
     throw 'SAS identifiers do not use the normal text color.'
 }
-Write-Host 'Verified SQL, identifier, comment, string, number, function and macro styles in Notepad++.'
+
+function Get-TokenPosition([string]$context) {
+    $index = $source.IndexOf($context, [StringComparison]::Ordinal)
+    if ($index -lt 0) { throw "Missing fixture text '$context'." }
+    return [Text.Encoding]::UTF8.GetByteCount($source.Substring(0, $index))
+}
+
+# SCI_GETSTYLEAT only reports the underlying lexer style. EnhanceAnyLexer adds
+# INDIC_TEXTFORE to each byte whose foreground should change.
+$call = Get-TokenPosition 'LeFt ('
+$deadline = [DateTime]::UtcNow.AddSeconds(10)
+$indicator = $null
+do {
+    foreach ($id in 0..43) {
+        if ([SasStyleProbe]::SendMessage($view, 2081, $id, 0).ToInt32() -eq 17 -and
+            [SasStyleProbe]::SendMessage($view, 2507, $id, $call).ToInt32() -ne 0) {
+            $indicator = $id
+            break
+        }
+    }
+    if ($null -eq $indicator) { Start-Sleep -Milliseconds 100 }
+} while ($null -eq $indicator -and [DateTime]::UtcNow -lt $deadline)
+if ($null -eq $indicator) { throw 'The packaged editor did not color the LEFT function call.' }
+
+function Assert-ContextColor([string]$context, [int]$count, [int]$expectedStyle, [int]$offset = 0) {
+    $start = (Get-TokenPosition $context) + $offset
+    for ($position = $start; $position -lt ($start + $count); $position++) {
+        $overlay = [SasStyleProbe]::SendMessage($view, 2507, $indicator, $position).ToInt32()
+        if ($expectedStyle -lt 0) {
+            if ($overlay -ne 0) { throw "Unexpected color override in '$context' at byte $position." }
+            continue
+        }
+        $style = [SasStyleProbe]::SendMessage($view, 2010, $position, 0).ToInt32()
+        $color = [SasStyleProbe]::SendMessage($view, 2481, $style, 0).ToInt32()
+        if ($overlay -band 0x1000000) { $color = $overlay -band 0xFFFFFF }
+        $expected = [SasStyleProbe]::SendMessage($view, 2481, $expectedStyle, 0).ToInt32()
+        if ($color -ne $expected) { throw "Unexpected foreground in '$context' at byte $position (expected $expected, got $color)." }
+    }
+}
+Assert-ContextColor 'LEFT join' 4 15
+Assert-ContextColor 'RIGHT OUTER' 5 15
+Assert-ContextColor 'LeFt (' 4 13
+Assert-ContextColor 'right(EN' 5 13
+Assert-ContextColor 'left /*' 4 13
+Assert-ContextColor 'Dm ''log;' 2 15
+Assert-ContextColor 'dm output' 2 15
+Assert-ContextColor 'as DM' 2 6 3
+Assert-ContextColor 'DM.id' 2 6
+Assert-ContextColor 'left(comment)' 4 -1
+Assert-ContextColor 'right(quoted)' 5 -1
+Assert-ContextColor 'left(literal)' 4 -1
+Write-Host 'Verified SQL clauses, function calls, aliases, DM commands and quoted examples in the packaged editor.'

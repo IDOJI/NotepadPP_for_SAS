@@ -64,6 +64,10 @@
 /* Click Apply to use the new lengths. Explicit # headings always use the depth you type. */
 /* To change a shortcut, press Ctrl+Alt+Shift+S, double-click its shortcut cell, then press and release the new keys. */
 
+/* ## Read PROC SQL colors */
+/* LEFT JOIN uses the keyword color. In left(name), LEFT uses the function color. */
+/* DM is a table name or alias in DM.id. At the start of dm 'log; clear'; it is a command. */
+
 /* # Macro completion */
 /* ## Write a definition */
 /* On a blank line, type %ma and choose %MACRO with Tab, Enter, or a click. */

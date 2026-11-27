@@ -1,6 +1,8 @@
 param(
     [Parameter(Mandatory=$true)][string]$UpstreamZip,
     [Parameter(Mandatory=$true)][string]$SourceZip,
+    [string]$EnhanceAnyLexerZip,
+    [string]$VCToolsRedistDir = $env:VCToolsRedistDir,
     [string]$SourceRepository = $PSScriptRoot,
     [string]$OutputDirectory = (Join-Path $PSScriptRoot 'release')
 )
@@ -36,7 +38,7 @@ $languages = [System.Xml.XmlDocument]::new()
 $languages.PreserveWhitespace = $true
 $languages.Load($languagePath)
 $statements = $languages.SelectSingleNode('/NotepadPlus/Languages/Language[@name="sas"]/Keywords[@name="type2"]')
-# The native lexer matches bare words. Prefer the common DM table alias over the Display Manager command.
+# Use ordinary text for DM aliases. The packaged context rules color DM commands.
 $words = @($statements.InnerText -split '\s+' | Where-Object { $_ -and $_ -ne 'dm' })
 $sqlWords = @(
     'proc sql quit create table view index as select distinct unique from where group by having order asc desc'
@@ -65,6 +67,30 @@ $configRoot=Join-Path $stageRoot 'plugins\config'
 $sourceRoot=Join-Path $stageRoot 'sources\SAS_Notepad_Outline'
 New-Item -ItemType Directory -Path $pluginRoot,$configRoot,$sourceRoot -Force|Out-Null
 Copy-Item -LiteralPath $plugin -Destination $pluginRoot
+$enhancerRoot = Join-Path $stageRoot 'plugins/EnhanceAnyLexer'
+if (!$EnhanceAnyLexerZip) {
+    $EnhanceAnyLexerZip = Join-Path $runRoot 'EnhanceAnyLexer_x64_PluginAdmin.zip'
+    Invoke-WebRequest 'https://github.com/Ekopalypse/EnhanceAnyLexer/releases/download/v.1.4.1/EnhanceAnyLexer_x64_PluginAdmin.zip' -OutFile $EnhanceAnyLexerZip
+}
+if ((Get-FileHash -LiteralPath $EnhanceAnyLexerZip -Algorithm SHA256).Hash -ne '2740ec8ba974c9c40d27045638322ef053ae687257d251a4a891f80c36fe9ed7') {
+    throw 'EnhanceAnyLexer 1.4.1 x64 archive checksum mismatch.'
+}
+Expand-Archive -LiteralPath $EnhanceAnyLexerZip -DestinationPath $enhancerRoot
+# The upstream plugin imports vcruntime140.dll. Ship the x64 redistributable
+# app-local so a fresh Windows installation can load the plugin.
+if (!$VCToolsRedistDir) {
+    $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+    if (!(Test-Path -LiteralPath $vswhere)) { throw 'Set -VCToolsRedistDir to the Visual C++ redistributable directory.' }
+    $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+    if (!$vs) { throw 'Install the x64 Visual C++ build tools or supply -VCToolsRedistDir.' }
+    $redistVersion = (Get-Content -LiteralPath (Join-Path $vs 'VC/Auxiliary/Build/Microsoft.VCRedistVersion.default.txt') -Raw).Trim()
+    $VCToolsRedistDir = Join-Path $vs "VC/Redist/MSVC/$redistVersion"
+}
+$runtime = Get-Item -Path (Join-Path $VCToolsRedistDir 'x64/Microsoft.VC*.CRT/vcruntime140.dll') -ErrorAction Stop
+Copy-Item -LiteralPath $runtime.FullName -Destination $stageRoot
+Copy-Item -LiteralPath (Join-Path $taskRoot 'portable/EnhanceAnyLexer.LICENSE') -Destination $enhancerRoot
+$enhancerConfig = New-Item -ItemType Directory -Path (Join-Path $configRoot 'EnhanceAnyLexer') -Force
+Copy-Item -LiteralPath (Join-Path $taskRoot 'portable/EnhanceAnyLexerConfig.ini') -Destination $enhancerConfig.FullName
 Copy-Item -LiteralPath $icon -Destination (Join-Path $stageRoot 'SASOutline.ico')
 Copy-Item -LiteralPath (Join-Path $examplesRoot 'Welcome.sas') -Destination (Join-Path $stageRoot 'Welcome.sas')
 $ini="[Outline]`r`nFontSize=14`r`nSectionMinEquals=4`r`nSubsectionMinStars=4`r`nExpandLimitLevel=0`r`n"

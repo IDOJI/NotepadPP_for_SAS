@@ -2,6 +2,14 @@
   "product": "Notepad++ for SAS Portable (Windows x64)",
   "versions": [
     {
+      "version": "2.66",
+      "date": "2026-11-27",
+      "changes": [
+        "LEFT and RIGHT use the function color in calls, including LEFT (name), and the SQL keyword color in JOIN clauses.",
+        "DM uses the statement color in Display Manager commands and the ordinary identifier color in table aliases and qualified columns."
+      ]
+    },
+    {
       "version": "2.65",
       "date": "2026-11-27",
       "changes": [

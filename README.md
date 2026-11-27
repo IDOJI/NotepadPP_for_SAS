@@ -2,14 +2,14 @@
 
 SAS Outline is a 64-bit Notepad++ plugin for navigating and editing SAS source. It builds an outline from SAS comments and provides optional SAS-aware editing helpers.
 
-**Windows x64 portable 2.65** · [Download the EXE](https://github.com/IDOJI/NotepadPP_for_SAS/releases/latest/download/NotepadSASPortable.exe) · [Version history](release/versions.json)
+**Windows x64 portable 2.66** · [Download the EXE](https://github.com/IDOJI/NotepadPP_for_SAS/releases/latest/download/NotepadSASPortable.exe) · [Version history](release/versions.json)
 
-Version 2.65 highlights PROC SQL clauses and displays table aliases such as `DM` and `EN` as ordinary identifiers. In a local checkout, open `release/NotepadSASPortable.exe`. In Windows Explorer, look under **Properties > Details > Product version** to check the EXE.
+Version 2.66 distinguishes `LEFT JOIN` from `LEFT(name)` and a `DM` table alias from a Display Manager command. In a local checkout, open `release/NotepadSASPortable.exe`. In Windows Explorer, look under **Properties > Details > Product version** to check the EXE.
 
 ## Features
 
 - Hierarchical sections from configurable `=` separators, star banners, and SAS block comments containing `#` headings. Three-line statement comments framed by `*===*` and `*===*;` also form level-one (`#`) sections. A two-line banner using `*===*` or a stars-only comment above a terminated single-star title forms a level-two (`##`) section. The `#` markers stay inside SAS comments; the outline hides them from displayed titles.
-- The portable editor uses the SAS lexer for PROC SQL. Its keyword lists match whole words regardless of case or context. It colors `LEFT` as a keyword in both `LEFT JOIN` and `LEFT(...)`, and uses ordinary text for `DM`, including the SAS Display Manager command.
+- In PROC SQL, `LEFT JOIN` and `RIGHT OUTER JOIN` use the keyword color. Calls such as `left (name)` and `right(name)` use the function color. The alias in `AS DM` and qualifier in `DM.id` use ordinary text, while `dm 'log; clear';` uses the statement color for `dm`. The bundled EnhanceAnyLexer rules match the default light theme. To change the two foreground colors for a custom theme, edit the SAS section of `EnhanceAnyLexerConfig.ini` through the EnhanceAnyLexer plugin menu.
 - Click-to-jump, search, current-section marker, fold controls, level-limited expand-all, per-section expand exclusion, drag reorder, rename/delete, and copy section code including descendants.
 - Toggle the SAS Outline panel with **Ctrl+Shift+O**, including reopening it after closing it. Change the **Show/hide SAS Outline** assignment in Shortcuts if desired.
 - Pop-color highlights keyed by `@` count; the markers remain in source and are hidden in outline titles.
@@ -47,6 +47,8 @@ Close Notepad++ before installing, or stage an update while it is open:
 For a non-default Notepad++ location, pass `-NotepadDirectory 'C:\Path\To\Notepad++'`. The installer uses `release/SASOutline.dll`, checks the installed DLL hash, and stores the installation record and any backups under `_local/install/`.
 
 ## Single-file portable build
+
+Packaging uses the x64 Visual C++ redistributable from Visual Studio Build Tools. Supply `-VCToolsRedistDir` if it is installed separately. The build downloads and verifies EnhanceAnyLexer 1.4.1. For an offline build, pass its x64 PluginAdmin ZIP with `-EnhanceAnyLexerZip`. Both dependencies are included in the EXE.
 
 Download the [latest NotepadSASPortable.exe for Windows x64](https://github.com/IDOJI/NotepadPP_for_SAS/releases/latest/download/NotepadSASPortable.exe). Versioned downloads are listed under [Releases](https://github.com/IDOJI/NotepadPP_for_SAS/releases).
 
