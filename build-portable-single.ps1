@@ -30,6 +30,35 @@ Get-ChildItem -LiteralPath $officialRoot -File|ForEach-Object{Copy-Item -Literal
 foreach($folder in @('autoCompletion','functionList','localization','themes','userDefineLangs')){
     Copy-Item -LiteralPath (Join-Path $officialRoot $folder) -Destination $stageRoot -Recurse
 }
+# Notepad++ seeds each fresh portable profile from these model files.
+$languagePath = Join-Path $stageRoot 'langs.model.xml'
+$languages = [System.Xml.XmlDocument]::new()
+$languages.PreserveWhitespace = $true
+$languages.Load($languagePath)
+$statements = $languages.SelectSingleNode('/NotepadPlus/Languages/Language[@name="sas"]/Keywords[@name="type2"]')
+# The native lexer matches bare words. Prefer the common DM table alias over the Display Manager command.
+$words = @($statements.InnerText -split '\s+' | Where-Object { $_ -and $_ -ne 'dm' })
+$sqlWords = @(
+    'proc sql quit create table view index as select distinct unique from where group by having order asc desc'
+    'inner left right full outer natural cross join on and or not in between is like escape exists'
+    'case when then else end calculated into insert values set update delete drop alter add modify'
+    'union all except intersect corr corresponding connection connect disconnect to using'
+)
+$statements.InnerText = (($words + ($sqlWords -split '\s+') | Sort-Object -Unique) -join ' ')
+$languages.Save($languagePath)
+
+# Use the default theme's text color for ordinary SAS names.
+$stylePath = Join-Path $stageRoot 'stylers.model.xml'
+$styles = [System.Xml.XmlDocument]::new()
+$styles.PreserveWhitespace = $true
+$styles.Load($stylePath)
+$textColor = $styles.SelectSingleNode('/NotepadPlus/GlobalStyles/WidgetStyle[@name="Default Style"]').GetAttribute('fgColor')
+$sasStyles = $styles.SelectSingleNode('/NotepadPlus/LexerStyles/LexerType[@name="sas"]')
+foreach ($style in $sasStyles.SelectNodes('WordsStyle[@name="DEFAULT" or @name="IDENTIFIER"]')) {
+    $style.SetAttribute('fgColor', $textColor)
+}
+$styles.Save($stylePath)
+
 $pluginRoot=Join-Path $stageRoot 'plugins\SASOutline'
 $examplesRoot=Join-Path $SourceRepository 'examples'
 $configRoot=Join-Path $stageRoot 'plugins\config'

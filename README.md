@@ -2,13 +2,14 @@
 
 SAS Outline is a 64-bit Notepad++ plugin for navigating and editing SAS source. It builds an outline from SAS comments and provides optional SAS-aware editing helpers.
 
-**Windows x64 portable 2.64** · [Download the EXE](https://github.com/IDOJI/NotepadPP_for_SAS/releases/latest/download/NotepadSASPortable.exe) · [Version history](release/versions.json)
+**Windows x64 portable 2.65** · [Download the EXE](https://github.com/IDOJI/NotepadPP_for_SAS/releases/latest/download/NotepadSASPortable.exe) · [Version history](release/versions.json)
 
-In version 2.64, double-clicking another associated SAS file opens it as a tab in the existing Notepad++ window. In a local checkout, open `release/NotepadSASPortable.exe`. In Windows Explorer, look under **Properties > Details > Product version** to check the EXE.
+Version 2.65 highlights PROC SQL clauses and displays table aliases such as `DM` and `EN` as ordinary identifiers. In a local checkout, open `release/NotepadSASPortable.exe`. In Windows Explorer, look under **Properties > Details > Product version** to check the EXE.
 
 ## Features
 
 - Hierarchical sections from configurable `=` separators, star banners, and SAS block comments containing `#` headings. Three-line statement comments framed by `*===*` and `*===*;` also form level-one (`#`) sections. A two-line banner using `*===*` or a stars-only comment above a terminated single-star title forms a level-two (`##`) section. The `#` markers stay inside SAS comments; the outline hides them from displayed titles.
+- The portable editor uses the SAS lexer for PROC SQL. Its keyword lists match whole words regardless of case or context. It colors `LEFT` as a keyword in both `LEFT JOIN` and `LEFT(...)`, and uses ordinary text for `DM`, including the SAS Display Manager command.
 - Click-to-jump, search, current-section marker, fold controls, level-limited expand-all, per-section expand exclusion, drag reorder, rename/delete, and copy section code including descendants.
 - Toggle the SAS Outline panel with **Ctrl+Shift+O**, including reopening it after closing it. Change the **Show/hide SAS Outline** assignment in Shortcuts if desired.
 - Pop-color highlights keyed by `@` count; the markers remain in source and are hidden in outline titles.

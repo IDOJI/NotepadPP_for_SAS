@@ -2,6 +2,14 @@
   "product": "Notepad++ for SAS Portable (Windows x64)",
   "versions": [
     {
+      "version": "2.65",
+      "date": "2026-11-27",
+      "changes": [
+        "Added missing PROC SQL keywords to SAS syntax highlighting, including CREATE TABLE, LEFT JOIN, ON, AND, ORDER BY, and QUIT.",
+        "DM and EN use the identifier style when used as table aliases. Ordinary SAS names use the normal text color in the default light theme."
+      ]
+    },
+    {
       "version": "2.64",
       "date": "2026-11-27",
       "changes": [

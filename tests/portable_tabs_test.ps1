@@ -8,7 +8,8 @@ $editorPath = Join-Path $CacheDirectory 'notepad++.exe'
 $fixture = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid()))
 $first = Join-Path $fixture.FullName 'first document.sas'
 $second = Join-Path $fixture.FullName '두 번째 문서.sas'
-Set-Content -LiteralPath $first, $second -Value '/* portable tab test */'
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'proc_sql_styles.sas') -Destination $first
+Set-Content -LiteralPath $second -Value '/* portable tab test */'
 
 function Wait-ForDocument([string]$path) {
     $name = [IO.Path]::GetFileName($path)
@@ -27,6 +28,7 @@ Start-Process -FilePath $Launcher -ArgumentList ('"' + $first + '"')
 $original = Wait-ForDocument $first
 $window = $original.MainWindowHandle
 try {
+    & (Join-Path $PSScriptRoot 'portable_sas_styles_test.ps1') -EditorWindow $window -Document $first
     Start-Process -FilePath $Launcher -ArgumentList ('"' + $second + '"')
     $active = Wait-ForDocument $second
     if ($active.Id -ne $original.Id -or $active.MainWindowHandle -ne $window) {
