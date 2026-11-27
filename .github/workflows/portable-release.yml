@@ -12,7 +12,7 @@ jobs:
   release:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: Build plugin and run checks
         shell: pwsh
@@ -39,12 +39,12 @@ jobs:
             throw 'Expected a portable-build-v<major>.<minor> tag.'
           }
           $version = $Matches.version
-          ./build-portable-single.ps1 -UpstreamZip (Join-Path $env:RUNNER_TEMP 'npp.8.9.8.portable.x64.zip') -SourceZip (Join-Path $env:RUNNER_TEMP 'notepad-plus-plus-8.9.8-source.zip')
-          $versioned = "release/NotepadSASPortable-$version-x64.exe"
+          ./build-portable-single.ps1 -OutputDirectory 'release/packaged' -UpstreamZip (Join-Path $env:RUNNER_TEMP 'npp.8.9.8.portable.x64.zip') -SourceZip (Join-Path $env:RUNNER_TEMP 'notepad-plus-plus-8.9.8-source.zip')
+          $versioned = "release/packaged/NotepadSASPortable-$version-x64.exe"
           if (!(Test-Path $versioned -PathType Leaf)) { throw 'The build version does not match the tag.' }
-          $launcher = Resolve-Path 'release/NotepadSASPortable.exe'
+          $launcher = Resolve-Path 'release/packaged/NotepadSASPortable.exe'
           $process = Start-Process -FilePath $launcher.Path -ArgumentList '--extract-only' -Wait -PassThru
-          if ($process.ExitCode -ne 0 -or !(Test-Path 'release/Welcome.sas' -PathType Leaf)) {
+          if ($process.ExitCode -ne 0 -or !(Test-Path 'release/packaged/Welcome.sas' -PathType Leaf)) {
             throw 'The portable launcher did not extract its embedded application.'
           }
           $cache = Join-Path $env:LOCALAPPDATA "SAS_Notepad_Outline/NotepadSASPortable-8.9.8-$version-data"
@@ -61,5 +61,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $version = $env:PORTABLE_VERSION
-          gh release create "portable-v$version" 'release/NotepadSASPortable.exe' "release/NotepadSASPortable-$version-x64.exe" --target $env:GITHUB_SHA --title "Notepad++ for SAS Portable $version (x64)" --notes 'Download NotepadSASPortable.exe for a standalone Windows x64 installation. To update an existing fixed launcher, download the versioned EXE and place it alongside that launcher.'
+          gh release create "portable-v$version" 'release/packaged/NotepadSASPortable.exe' "release/packaged/NotepadSASPortable-$version-x64.exe" --target $env:GITHUB_SHA --title "Notepad++ for SAS Portable $version (x64)" --notes 'Download NotepadSASPortable.exe for a standalone Windows x64 installation. To update an existing fixed launcher, download the versioned EXE and place it alongside that launcher.'
           if ($LASTEXITCODE -ne 0) { throw 'GitHub release publication failed.' }
