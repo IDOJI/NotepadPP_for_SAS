@@ -19,6 +19,8 @@
 #define FONT_SIZE_ID 101
 #define SECTION_MIN_ID 102
 #define SUBSECTION_MIN_ID 103
+#define INCREASE_SECTION_LEVEL_ID 116
+#define DECREASE_SECTION_LEVEL_ID 117
 #define TEST_COMMAND_COUNT 23
 #ifndef NPPM_GETPLUGINSCONFIGDIR
 #define NPPM_GETPLUGINSCONFIGDIR (NPPMSG + 46)
@@ -390,18 +392,20 @@ static void click_item(HTREEITEM item)
     else reset_jump();
 }
 
-static void drag_items(HTREEITEM from, HTREEITEM to, int mode)
+static void drag_items(HTREEITEM from, HTREEITEM to, int mode, int into)
 {
     RECT a, b;
+    LPARAM target;
     if (!item_rectangle(from, &a) || !item_rectangle(to, &b)) {
         check(0, "drag endpoints are visible"); return;
     }
     SendMessageW(captured_tree, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(a.left + 2, a.top + 2));
-    SendMessageW(captured_tree, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(b.left + 2, b.bottom - 2));
+    target = MAKELPARAM(b.left + 2, into ? (b.top + b.bottom) / 2 : b.bottom - 2);
+    SendMessageW(captured_tree, WM_MOUSEMOVE, MK_LBUTTON, target);
     if (mode == 1) SendMessageW(captured_tree, WM_KEYDOWN, VK_ESCAPE, 0);
     if (mode == 3) event(SCN_MODIFIED, SC_MOD_INSERTTEXT);
     SendMessageW(captured_tree, WM_LBUTTONUP, 0,
-        mode == 2 ? MAKELPARAM(-10, -10) : MAKELPARAM(b.left + 2, b.bottom - 2));
+        mode == 2 ? MAKELPARAM(-10, -10) : target);
     pump_messages();
 }
 
@@ -1300,7 +1304,7 @@ int main(int argc, char **argv)
             strcpy(edit_text, original); event(SCN_MODIFIED, SC_MOD_INSERTTEXT); commands[0].function();
             edits = replacement_calls; groups = undo_groups;
             read_only = mode == 4;
-            drag_items(root_at(0), root_at(1), mode);
+            drag_items(root_at(0), root_at(1), mode, 0);
             if (!mode) {
                 check(!strcmp(edit_text, expected) && replacement_calls == edits + 1,
                     "dragging a section after another moves its banner description code and child together");
@@ -1322,7 +1326,7 @@ int main(int argc, char **argv)
             strcpy(edit_text, original); event(SCN_MODIFIED, SC_MOD_INSERTTEXT); commands[0].function();
             groups = undo_groups; edits = replacement_calls;
             commands[1].function();
-            drag_items(child_of(root_at(0)), mode ? child_of(root_at(1)) : root_at(1), 0);
+            drag_items(child_of(root_at(0)), mode ? child_of(root_at(1)) : root_at(1), 0, 0);
             check(!strcmp(edit_text, cross_expected) && replacement_calls == edits + 1 &&
                   undo_groups == groups + 1 && !strcmp(undo_text, original),
                 "dropping a child on a different section or its child moves code in one undo action");
@@ -1342,7 +1346,7 @@ int main(int argc, char **argv)
         event(SCN_MODIFIED,SC_MOD_INSERTTEXT); commands[0].function();
         SendMessageW(checkbox,BM_CLICK,0,0);
         groups=undo_groups;
-        drag_items(root_at(0),root_at(1),0);
+        drag_items(root_at(0),root_at(1),0, 0);
         check(!strcmp(edit_text,"preamble;\n/* ## Child */\nb=2;\n/* # B */\nc=3;\n/* # A */\na=1;\n") && undo_groups==groups+1 && !strcmp(undo_text,original),
               "unchecked drag moves only own body and leaves child source untouched with single undo");
         strcpy(edit_text,original); event(SCN_MODIFIED,SC_MOD_INSERTTEXT); commands[0].function();
@@ -1417,7 +1421,7 @@ int main(int argc, char **argv)
         check(highlighted(root),"caret inside a deep descendant highlights the highest collapsed ancestor");
         SendMessageW(captured_tree,TVM_EXPAND,TVE_EXPAND,(LPARAM)root);
         groups=undo_groups;
-        drag_items(grandchild,root_at(1),0);
+        drag_items(grandchild,root_at(1),0, 0);
         check(!strcmp(edit_text,"/* # Main */\n/* ## Child */\n/* # Other */\n/* ### Grandchild */\nx=1;\n/* #### Four */\ny=2;\n") &&
               undo_groups==groups+1 && !strcmp(undo_text,hash_doc),
               "deep drag preserves original descendant hash levels in a single undo action");
@@ -1426,12 +1430,51 @@ int main(int argc, char **argv)
         editing_enabled=0;
     }
     {
+        const char *original = "/* # Mock-up macro */\n/* ## Placeholders @ */\nx=1;\n"
+            "/* # Mock-up-related */\n/* ## Existing */\ny=2;\n";
+        const char *nested = "/* # Mock-up-related */\n/* ## Existing */\ny=2;\n"
+            "/* ## Mock-up macro */\n/* ### Placeholders @ */\nx=1;\n";
+        HTREEITEM target, moved;
+        HWND checkbox = GetDlgItem(captured_panel, 205);
+        int edits = replacement_calls, groups = undo_groups;
+        editing_enabled = 1; source = edit_text; strcpy(edit_text, original);
+        event(SCN_MODIFIED, SC_MOD_INSERTTEXT); commands[0].function(); commands[1].function();
+        target = root_at(1);
+        SendMessageW(captured_tree, TVM_EXPAND, TVE_COLLAPSE, (LPARAM)target);
+        drag_items(root_at(0), target, 0, 1);
+        target = root_at(0);
+        moved = (HTREEITEM)SendMessageW(captured_tree, TVM_GETNEXTITEM, TVGN_NEXT, (LPARAM)child_of(target));
+        check(!strcmp(edit_text, nested) && replacement_calls == edits + 1 &&
+              undo_groups == groups + 1 && !strcmp(undo_text, original),
+              "dropping on the middle of a title nests the full source block in one undo group");
+        check(label_is(target, L"Mock-up-related") && (item_state(target) & TVIS_EXPANDED) &&
+              label_is(moved, L"Mock-up macro") && label_is(child_of(moved), L"Placeholders"),
+              "the destination opens and displays the moved hierarchy under its existing children");
+
+        SendMessageW(captured_tree, TVM_SELECTITEM, TVGN_CARET, (LPARAM)moved);
+        SendMessageW(captured_panel, WM_COMMAND, INCREASE_SECTION_LEVEL_ID, 0);
+        check(strstr(edit_text, "/* ### Mock-up macro */\n/* #### Placeholders @ */") &&
+              undo_groups == groups + 2 && !strcmp(undo_text, nested),
+              "adding a hash from the outline menu shifts descendants and creates one undo group");
+        SendMessageW(captured_panel, WM_COMMAND, DECREASE_SECTION_LEVEL_ID, 0);
+        check(!strcmp(edit_text, nested) && undo_groups == groups + 3,
+              "removing a hash from the outline menu shifts the same descendants back");
+
+        SendMessageW(checkbox, BM_CLICK, 0, 0);
+        SendMessageW(captured_panel, WM_COMMAND, INCREASE_SECTION_LEVEL_ID, 0);
+        check(strstr(edit_text, "/* ### Mock-up macro */\n/* ### Placeholders @ */") &&
+              undo_groups == groups + 4,
+              "unchecking move descendants limits the menu change to the selected title");
+        SendMessageW(checkbox, BM_CLICK, 0, 0);
+        editing_enabled = 0;
+    }
+    {
         const char *s="/* # Same */\na=1;\n/* ## ChildA */\na=2;\n/* # Same */\nb=1;\n/* ## ChildB */\nb=2;\n/* # Third */\n/* ## Needle 한글 */\nz=3;\n";
         HWND search=GetDlgItem(captured_panel,108); LRESULT caret;
         editing_enabled=1;source=edit_text;strcpy(edit_text,s);
         event(SCN_MODIFIED,SC_MOD_INSERTTEXT);commands[0].function();
         SendMessageW(captured_tree,TVM_EXPAND,TVE_COLLAPSE,(LPARAM)root_at(0));
-        drag_items(root_at(0),root_at(1),0);
+        drag_items(root_at(0),root_at(1),0, 0);
         check((item_state(root_at(0))&TVIS_EXPANDED) && !(item_state(root_at(1))&TVIS_EXPANDED) && label_is(child_of(root_at(1)),L"ChildA"),"drag preserves individual folds even for duplicate parent titles and same tree shape");
         SendMessageW(captured_tree,TVM_SELECTITEM,TVGN_CARET,(LPARAM)root_at(0));
         SendMessageW(captured_panel,WM_COMMAND,107,0);

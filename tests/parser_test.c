@@ -684,6 +684,105 @@ static void hash_headings(void)
     }
 }
 
+static void nest_hash_subtrees(void)
+{
+    struct NestCase {
+        const char *source, *expected, *moved;
+        size_t from, to, target_index;
+    } cases[] = {
+        {"\357\273\277/* # Mock-up-related */\r\n\t/* # Mock-up macro @ */\r\n"
+         "title '/* ## literal */';\r\n/* ## Placeholders */\r\n/* # Next */",
+         "\357\273\277/* # Mock-up-related */\r\n\t/* ## Mock-up macro @ */\r\n"
+         "title '/* ## literal */';\r\n/* ### Placeholders */\r\n/* # Next */",
+         "\t/* ## Mock-up macro", 1, 0, 0},
+        {"/* # Source */\r\n/* ## Child */\r\n/* # Target */\r\n/* ## Existing */",
+         "/* # Target */\r\n/* ## Existing */\r\n/* ## Source */\r\n/* ### Child */\r\n",
+         "/* ## Source", 0, 2, 0},
+        {"/* # Target */\n/* ## Existing */\n/* # Other */\n/* #### Source */\n/* ###### Child */",
+         "/* # Target */\n/* ## Existing */\n/* ## Source */\n/* #### Child */\n/* # Other */\n",
+         "/* ## Source", 3, 0, 0},
+        {"/* # A */\n/* ### Source */\n/* #### Child */\n/* # Next */",
+         "/* # A */\n/* ## Source */\n/* ### Child */\n/* # Next */",
+         "/* ## Source", 1, 0, 0},
+        {"/* # A */\n/* # Target */\n/* ### Destination */\n",
+         "/* # Target */\n/* ### Destination */\n/* #### A */\n",
+         "/* #### A", 0, 2, 1}
+    };
+    size_t i, start, end, caret;
+    char *out = NULL;
+    for (i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        struct NestCase *test = &cases[i];
+        CHECK(sas_outline_move(test->source, strlen(test->source), NULL, test->from, test->to,
+                               SAS_OUTLINE_INTO, &out, &start, &end, &caret));
+        if (out) {
+            char actual[512];
+            SASOutline moved;
+            size_t j;
+            sprintf(actual, "%.*s%s%s", (int)start, test->source, out, test->source + end);
+            CHECK(!strcmp(actual, test->expected));
+            CHECK(caret == (size_t)(strstr(test->expected, test->moved) - test->expected));
+            moved = parse(actual);
+            for (j = 0; j < moved.count; ++j)
+                if (moved.entries[j].hash_offset >= caret) break;
+            CHECK(j < moved.count && moved.entries[j].parent_index == (int)test->target_index);
+            sas_outline_free(&moved);
+            free(out);
+        }
+    }
+    {
+        const char *source = "/* # Source */\n/* ###### Child */\n/* # Target */\n";
+        SASOutline model = parse(source);
+        CHECK(!sas_outline_can_nest(&model, 0, 1, 0));
+        CHECK(!sas_outline_can_nest(&model, 0, 2, 1));
+        CHECK(!sas_outline_move_parsed(source, strlen(source), &model, 0, 2, SAS_OUTLINE_INTO,
+                                       &out, &start, &end, &caret) && !out);
+        CHECK(sas_outline_move_parsed_ex(source, strlen(source), &model, 0, 2, SAS_OUTLINE_INTO,
+                                         0, &out, &start, &end, &caret));
+        CHECK(out && !strcmp(out, "/* ###### Child */\n/* # Target */\n/* ## Source */\n"));
+        free(out);
+        sas_outline_free(&model);
+    }
+    {
+        const char *source = "/* # Source */\n**** Legacy child;\n/* # Target */\n/* ###### Leaf */\n";
+        SASOutline model = parse(source);
+        CHECK(!sas_outline_can_nest(&model, 0, 2, 1));
+        CHECK(!sas_outline_can_nest(&model, 0, 3, 1));
+        CHECK(!sas_outline_can_nest(&model, 1, 2, 1));
+        sas_outline_free(&model);
+    }
+}
+
+static void shift_whole_section(void)
+{
+    const char *source = "/* ## Parent */\r\n/*   ### Child @ */\r\nx=1;\r\n"
+        "/* #### Grandchild */\r\n/* ## Sibling */";
+    const char *expected[] = {
+        "/* # Parent */\r\n/*   ## Child @ */\r\nx=1;\r\n/* ### Grandchild */\r\n/* ## Sibling */",
+        "/* ### Parent */\r\n/*   #### Child @ */\r\nx=1;\r\n/* ##### Grandchild */\r\n/* ## Sibling */"
+    };
+    SASOutline model = parse(source);
+    char *out = NULL, actual[256];
+    size_t start, end;
+    int delta;
+    for (delta = -1; delta <= 1; delta += 2) {
+        CHECK(sas_outline_shift_section(source, strlen(source), &model, 0, delta, 1, &out, &start, &end));
+        if (out) {
+            sprintf(actual, "%.*s%s%s", (int)start, source, out, source + end);
+            CHECK(!strcmp(actual, expected[delta > 0]));
+            free(out);
+        }
+    }
+    CHECK(sas_outline_shift_section(source, strlen(source), &model, 0, -1, 0, &out, &start, &end));
+    CHECK(out && !strcmp(out, "#") && start == 3 && end == 5);
+    free(out);
+    sas_outline_free(&model);
+    source = "/* # Parent */\n/* ###### Child */";
+    model = parse(source);
+    CHECK(!sas_outline_shift_section(source, strlen(source), &model, 0, -1, 1, &out, &start, &end) && !out);
+    CHECK(!sas_outline_shift_section(source, strlen(source), &model, 0, 1, 1, &out, &start, &end) && !out);
+    sas_outline_free(&model);
+}
+
 static void shift_selected_hierarchy(void)
 {
     const char *original="/* ### SF 36 재투여 */\r\n/* #### PP Set */\r\n/* #### FA Set */";
@@ -967,6 +1066,8 @@ int main(void)
     move_between_parents();
     macro_framed_sections();
     hash_headings();
+    nest_hash_subtrees();
+    shift_whole_section();
     shift_selected_hierarchy();
     short_star_banners();
     statement_comment_banners();

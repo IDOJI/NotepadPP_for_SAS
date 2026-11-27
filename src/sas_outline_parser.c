@@ -253,6 +253,7 @@ static int append_entry(SASOutline *out, size_t *capacity,
     entry->line = line;
     entry->start_line = line;
     entry->parent_index = parent;
+    entry->hash_offset = 0;
     return 1;
 }
 
@@ -635,12 +636,14 @@ int sas_outline_parse_with_options(const char *text, size_t length,
                 if (block_body(current, &body, &n)) {
                     while (hashes < n && body[hashes] == '#') ++hashes;
                     if (hashes >= 1 && hashes <= 6 && hashes < n && horizontal_space(body[hashes])) {
+                        size_t hash_offset = (size_t)(body - text);
                         body += hashes; n -= hashes; trim_horizontal(&body, &n);
                         if (n) {
                             if (!append_entry(out, &capacity, hashes == 1 ? SAS_OUTLINE_SECTION : SAS_OUTLINE_SUBSECTION,
                                               body, n, line_number, -1)) goto failure;
                             out->entries[out->count - 1].level = (int)hashes;
                             out->entries[out->count - 1].hash_heading = 1;
+                            out->entries[out->count - 1].hash_offset = hash_offset;
                             scan_line(current, &state);
                             goto next_line;
                         }
@@ -692,8 +695,49 @@ static size_t move_span_end(const SASOutline *model, size_t index)
     return next;
 }
 
+static int can_shift_entries(const SASOutlineEntry *first, const SASOutlineEntry *last, int delta)
+{
+    for (; first != last; ++first)
+        if (!first->hash_heading || first->level + delta < 1 || first->level + delta > 6)
+            return 0;
+    return 1;
+}
+
+int sas_outline_can_nest(const SASOutline *parsed, size_t from, size_t to, int children)
+{
+    const SASOutlineEntry *entries;
+    int ancestor, delta;
+    if (!parsed || from >= parsed->count || to >= parsed->count || from == to)
+        return 0;
+    entries = parsed->entries;
+    if (!entries[from].hash_heading || entries[to].level >= 6) return 0;
+    for (ancestor = entries[to].parent_index; ancestor >= 0; ancestor = entries[ancestor].parent_index)
+        if ((size_t)ancestor == from) return 0;
+    delta = entries[to].level + 1 - entries[from].level;
+    return !delta || can_shift_entries(entries + from,
+        entries + (children ? move_span_end(parsed, from) : from + 1), delta);
+}
+
+/* Copy the range, replacing only the complete hash runs inside it. */
+static void copy_shifted_hashes(char *out, const char *text, size_t start, size_t end,
+                                const SASOutlineEntry *first, const SASOutlineEntry *last, int delta)
+{
+    for (; first != last; ++first) {
+        size_t position = first->hash_offset, old_level = (size_t)first->level;
+        size_t new_level = (size_t)(first->level + delta);
+        if (!first->hash_heading || position < start || position > end || old_level > end - position)
+            continue;
+        memcpy(out, text + start, position - start);
+        out += position - start;
+        memset(out, '#', new_level);
+        out += new_level;
+        start = position + old_level;
+    }
+    memcpy(out, text + start, end - start);
+}
+
 int sas_outline_move(const char *text, size_t length, const SASOutlineOptions *options,
-                     size_t from, size_t to, int after, char **replacement,
+                     size_t from, size_t to, int placement, char **replacement,
                      size_t *start, size_t *end, size_t *caret)
 {
     SASOutline model = {0};
@@ -701,24 +745,25 @@ int sas_outline_move(const char *text, size_t length, const SASOutlineOptions *o
     if (!replacement) return 0;
     *replacement = NULL;
     if (!sas_outline_parse_with_options(text, length, options, &model)) return 0;
-    result = sas_outline_move_parsed(text,length,&model,from,to,after,replacement,start,end,caret);
+    result = sas_outline_move_parsed(text,length,&model,from,to,placement,replacement,start,end,caret);
     sas_outline_free(&model); return result;
 }
 
 int sas_outline_move_parsed(const char *text, size_t length, const SASOutline *parsed,
-                     size_t from, size_t to, int after, char **replacement,
+                     size_t from, size_t to, int placement, char **replacement,
                      size_t *start, size_t *end, size_t *caret)
 {
-    return sas_outline_move_parsed_ex(text,length,parsed,from,to,after,1,replacement,start,end,caret);
+    return sas_outline_move_parsed_ex(text,length,parsed,from,to,placement,1,replacement,start,end,caret);
 }
 
 int sas_outline_move_parsed_ex(const char *text, size_t length, const SASOutline *parsed,
-                     size_t from, size_t to, int after, int children, char **replacement,
+                     size_t from, size_t to, int placement, int children, char **replacement,
                      size_t *start, size_t *end, size_t *caret)
 {
     SASOutline model;
-    size_t *positions = NULL, offset = 0, i = 0, s, e, dest, a, an, b, bn, extra = 0;
-    int line = 0, found_eol = 0, into;
+    size_t *positions = NULL, offset = 0, i = 0, s, e, dest, extra = 0;
+    size_t moved_length, other_start, other_length, moved_offset, other_offset, first_end;
+    int line = 0, found_eol = 0, delta = 0, moved_first;
     char *out = NULL;
     size_t span_end;
     const char *eol = "\n";
@@ -727,12 +772,16 @@ int sas_outline_move_parsed_ex(const char *text, size_t length, const SASOutline
     *replacement = NULL;
     if (!text || !parsed || length > (size_t)-1 - 3 || memchr(text, 0, length)) return 0;
     model = *parsed;
-    if (from >= model.count || to >= model.count || from == to ||
+    if (placement < SAS_OUTLINE_BEFORE || placement > SAS_OUTLINE_INTO ||
+        from >= model.count || to >= model.count || from == to ||
         (!model.entries[from].hash_heading && model.entries[from].kind == SAS_OUTLINE_SECTION &&
          model.entries[to].kind != SAS_OUTLINE_SECTION)) goto done;
+    if (placement == SAS_OUTLINE_INTO) {
+        if (!sas_outline_can_nest(parsed, from, to, children)) goto done;
+        delta = model.entries[to].level + 1 - model.entries[from].level;
+    }
     span_end = children ? move_span_end(&model, from) : from + 1;
     if (to > from && to < span_end) goto done;
-    into = model.entries[from].level > model.entries[to].level;
     positions = (size_t *)malloc((model.count + 1) * sizeof(size_t));
     if (!positions) goto done;
     if (length >= 3 && (unsigned char)text[0] == 0xef &&
@@ -750,19 +799,36 @@ int sas_outline_move_parsed_ex(const char *text, size_t length, const SASOutline
     if (i != model.count) goto done;
     positions[model.count] = length;
     s = positions[from]; e = positions[span_end];
-    dest = positions[(after || into) ? move_span_end(&model, to) : to];
-    if (dest >= s && dest <= e) goto done;
-    if (dest < s) { *start = dest; *end = e; a = s; an = e - s; b = dest; bn = s - dest; }
-    else { *start = s; *end = dest; a = e; an = dest - e; b = s; bn = e - s; }
+    dest = positions[(placement != SAS_OUTLINE_BEFORE || model.entries[from].level > model.entries[to].level)
+        ? move_span_end(&model, to) : to];
+    if ((dest > s && dest < e) || (!delta && (dest == s || dest == e))) goto done;
+    moved_length = e - s;
+    if (delta > 0) {
+        if (span_end - from > ((size_t)-1 - length - 3) / (size_t)delta) goto done;
+        moved_length += (span_end - from) * (size_t)delta;
+    } else if (delta < 0) {
+        moved_length -= (span_end - from) * (size_t)-delta;
+    }
+    moved_first = dest <= s;
+    other_start = moved_first ? dest : e;
+    other_length = moved_first ? s - dest : dest - e;
+    first_end = moved_first ? e : dest;
     /* A final block without EOL needs a separator when moved before text. */
-    if (an && bn && text[a + an - 1] != '\n' && text[a + an - 1] != '\r') extra = eol_length;
-    out = (char *)malloc(an + bn + extra + 1);
+    if (other_length && text[first_end - 1] != '\n' && text[first_end - 1] != '\r') extra = eol_length;
+    moved_offset = moved_first ? 0 : other_length + extra;
+    other_offset = moved_first ? moved_length + extra : 0;
+    out = (char *)malloc(moved_length + other_length + extra + 1);
     if (!out) goto done;
-    memcpy(out, text + a, an);
-    if (extra) memcpy(out + an, eol, extra);
-    memcpy(out + an + extra, text + b, bn);
-    out[an + extra + bn] = 0;
-    *caret = *start + (dest < s ? 0 : an + extra);
+    if (delta)
+        copy_shifted_hashes(out + moved_offset, text, s, e, model.entries + from, model.entries + span_end, delta);
+    else
+        memcpy(out + moved_offset, text + s, moved_length);
+    memcpy(out + other_offset, text + other_start, other_length);
+    if (extra) memcpy(out + (moved_first ? moved_length : other_length), eol, extra);
+    out[moved_length + other_length + extra] = 0;
+    *start = moved_first ? dest : s;
+    *end = moved_first ? e : dest;
+    *caret = *start + moved_offset;
     *replacement = out;
 done:
     free(positions);
@@ -834,46 +900,63 @@ int sas_outline_select_section(const char *text, size_t length, const SASOutline
     sas_outline_free(&model); return *start<*end;
 }
 
+static int shift_hash_range(const char *text, size_t start, size_t end,
+                            const SASOutlineEntry *first, const SASOutlineEntry *last,
+                            int delta, char **replacement, size_t *replacement_length)
+{
+    const SASOutlineEntry *entry;
+    size_t count = 0, used = end - start;
+    char *out;
+    for (entry = first; entry != last; ++entry) {
+        if (!entry->hash_heading || entry->hash_offset < start || entry->hash_offset >= end ||
+            (size_t)entry->level > end - entry->hash_offset)
+            continue;
+        if (entry->level + delta < 1 || entry->level + delta > 6) return -2;
+        ++count;
+    }
+    if (!count) return 0;
+    if (used > (size_t)-1 - count - 1) return -1;
+    used = delta > 0 ? used + count : used - count;
+    out = (char *)malloc(used + 1);
+    if (!out) return -1;
+    copy_shifted_hashes(out, text, start, end, first, last, delta);
+    out[used] = 0;
+    *replacement = out;
+    *replacement_length = used;
+    return 1;
+}
+
+int sas_outline_shift_section(const char *text, size_t length, const SASOutline *parsed,
+                     size_t index, int delta, int children, char **replacement,
+                     size_t *start, size_t *end)
+{
+    const SASOutlineEntry *first, *last;
+    size_t replacement_length;
+    if (!replacement || !start || !end) return 0;
+    *replacement = NULL;
+    if (!text || !parsed || index >= parsed->count || (delta != 1 && delta != -1) ||
+        memchr(text, 0, length))
+        return 0;
+    first = parsed->entries + index;
+    last = parsed->entries + (children ? move_span_end(parsed, index) : index + 1);
+    if (!can_shift_entries(first, last, delta)) return 0;
+    *start = first->hash_offset;
+    *end = (last - 1)->hash_offset + (size_t)(last - 1)->level;
+    return shift_hash_range(text, *start, *end, first, last, delta, replacement, &replacement_length) == 1;
+}
+
 int sas_outline_shift_levels(const char *text, size_t length, size_t start, size_t end,
                             int delta, char **replacement, size_t *replacement_length)
 {
-    SASOutline model = {0}; size_t *hashes = NULL, offset = 0, i = 0, count = 0, cursor, used = 0, k;
-    int line = 0, result = -1; char *out = NULL;
+    SASOutline model = {0};
+    int result = 0;
     if (!replacement || !replacement_length) return -1;
     *replacement = NULL; *replacement_length = 0;
     if (!text || start >= end || end > length || (delta != 1 && delta != -1) ||
         memchr(text, 0, length) || !sas_outline_parse(text, length, &model)) return -1;
-    hashes = (size_t *)malloc((model.count + 1) * sizeof(size_t));
-    if (!hashes) goto done;
-    if (length >= 3 && (unsigned char)text[0] == 0xef && (unsigned char)text[1] == 0xbb && (unsigned char)text[2] == 0xbf) offset = 3;
-    while (offset < end && i < model.count) {
-        Line current = read_line(text, length, offset);
-        while (i < model.count && model.entries[i].line == line) {
-            if (model.entries[i].hash_heading) {
-                const char *body; size_t n, position;
-                if (!block_body(current, &body, &n)) goto done;
-                position = (size_t)(body - text);
-                if (position >= start && position + model.entries[i].level <= end) {
-                    if (model.entries[i].level + delta < 1 || model.entries[i].level + delta > 6) { result = -2; goto done; }
-                    hashes[count++] = position;
-                }
-            }
-            ++i;
-        }
-        offset = current.next; ++line;
-    }
-    if (!count) { result = 0; goto done; }
-    if (end - start > (size_t)-1 - count - 1) goto done;
-    out = (char *)malloc(end - start + count + 1);
-    if (!out) goto done;
-    cursor = start;
-    for (k = 0; k < count; ++k) {
-        memcpy(out + used, text + cursor, hashes[k] - cursor); used += hashes[k] - cursor;
-        if (delta > 0) { out[used++] = '#'; cursor = hashes[k]; }
-        else cursor = hashes[k] + 1;
-    }
-    memcpy(out + used, text + cursor, end - cursor); used += end - cursor; out[used] = 0;
-    *replacement = out; *replacement_length = used; result = 1;
-done:
-    free(hashes); sas_outline_free(&model); return result;
+    if (model.count)
+        result = shift_hash_range(text, start, end, model.entries, model.entries + model.count,
+                                  delta, replacement, replacement_length);
+    sas_outline_free(&model);
+    return result;
 }

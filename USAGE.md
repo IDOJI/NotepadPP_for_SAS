@@ -22,7 +22,11 @@ Both two-line formats below create level-two (`##`) sections. The equals border 
 
 These headings nest below the preceding level-one section. Selecting, copying, or moving a section includes its border and descendants and stops before the next same-or-higher-level heading.
 
-Use the panel controls to search headings, change outline font size, collapse or expand sections, and set a maximum expanded hierarchy level. Right-click a heading to rename/delete it, exclude it from Expand All, or copy its complete code block including descendants. Drag headings to reorder code blocks.
+Use the panel controls to search headings, change outline font size, collapse or expand sections, and set a maximum expanded hierarchy level. Right-click a heading to rename/delete it, exclude it from Expand All, or copy its complete code block including descendants.
+
+Drop a `#` heading on the middle of another title to move it below that title's existing children. For example, dropping `# Mock-up macro` onto `# Mock-up-related` changes the moved title to `## Mock-up macro` and its `##` children to `###`. Drop near a row edge to use the usual reordering behavior.
+
+Right-click a `#` heading and choose **# 추가 (한 단계 아래)** or **# 제거 (한 단계 위)** to change its level in place. Both the drag and menu commands adjust descendants by default. Clear **하위 섹션 함께 이동** to affect only the selected section. A change is refused if it would push any affected title outside levels 1–6 or require changing a legacy heading's level. Each successful change can be undone in one step.
 
 ### Outline collapse and expansion
 

@@ -20,6 +20,7 @@ typedef struct SASOutlineEntry {
     int line;          /* Zero-based line containing the title. */
     int start_line;    /* First line of the heading, including a banner border. */
     int parent_index;  /* Index of the nearest preceding shallower heading, or -1. */
+    size_t hash_offset; /* Byte position of the first # for explicit hash headings. */
 } SASOutlineEntry;
 
 typedef struct SASOutline {
@@ -55,23 +56,35 @@ void sas_outline_free(SASOutline *outline);
 int sas_outline_shift_levels(const char *text, size_t length, size_t start, size_t end,
                             int delta, char **replacement, size_t *replacement_length);
 
-/* Headings carry all descendants. Dropping on a shallower heading appends
-   to its body; otherwise before/after places it beside the target.
-   Heading text and levels remain unchanged. Legacy headings retain
-   their original syntax as well.
+enum {
+    SAS_OUTLINE_BEFORE = 0,
+    SAS_OUTLINE_AFTER = 1,
+    SAS_OUTLINE_INTO = 2
+};
+
+/* Before/after retain heading levels and the existing append behavior for
+   shallower targets. Into appends an explicit hash heading as a direct child
+   and shifts the moved headings by the same level difference.
    Returns 1 with an owned replacement for [start,end),
    or 0 for an invalid/no-op move. caret is the moved block's new byte start. */
 int sas_outline_move(const char *text, size_t length, const SASOutlineOptions *options,
-                     size_t from, size_t to, int after, char **replacement,
+                     size_t from, size_t to, int placement, char **replacement,
                      size_t *start, size_t *end, size_t *caret);
 /* Reuse a model parsed from exactly this unchanged text. Caller validates
    document identity and snapshot before using this synchronous fast path. */
 int sas_outline_move_parsed(const char *text, size_t length, const SASOutline *parsed,
-                     size_t from, size_t to, int after, char **replacement,
+                     size_t from, size_t to, int placement, char **replacement,
                      size_t *start, size_t *end, size_t *caret);
 int sas_outline_move_parsed_ex(const char *text, size_t length, const SASOutline *parsed,
-                     size_t from, size_t to, int after, int children, char **replacement,
+                     size_t from, size_t to, int placement, int children, char **replacement,
                      size_t *start, size_t *end, size_t *caret);
+/* Validate the hierarchy for an into move using only the parsed outline. */
+int sas_outline_can_nest(const SASOutline *parsed, size_t from, size_t to, int children);
+/* Shift one hash heading and optionally its descendants, preserving their relative levels.
+   All affected headings must use hash syntax and remain within levels 1..6. */
+int sas_outline_shift_section(const char *text, size_t length, const SASOutline *parsed,
+                     size_t index, int delta, int children, char **replacement,
+                     size_t *start, size_t *end);
 /* Byte ranges from an unchanged parsed snapshot. title_only excludes syntax. */
 int sas_outline_range(const char *text, size_t length, const SASOutline *parsed,
                      size_t index, int title_only, size_t *start, size_t *end);

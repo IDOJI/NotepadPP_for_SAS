@@ -28,6 +28,8 @@
 #define EXCLUDE_EXPAND_ID 113
 #define EXPAND_LIMIT_ID 114
 #define COPY_SECTION_ID 115
+#define INCREASE_SECTION_LEVEL_ID 116
+#define DECREASE_SECTION_LEVEL_ID 117
 #define SEARCH_TIMER 43
 #define REVEAL_MESSAGE (WM_APP + 35)
 static HHOOK reveal_hook;
@@ -190,7 +192,9 @@ static HTREEITEM pressed_item, drop_item;
 static POINT pressed_point;
 static LPARAM drag_mouse_position;
 static DWORD drag_scroll_tick;
-static int dragging, drop_after;
+static int dragging, drop_placement, drag_children;
+static HTREEITEM checked_nest_target;
+static int can_nest_at_target;
 static HTREEITEM shown_insert, shown_drop;
 static int shown_after;
 static void show_drag_target(HTREEITEM insert, int after, HTREEITEM drop) {
@@ -207,8 +211,12 @@ static HWND drag_view;
 static LRESULT drag_buffer;
 static void finish_tree_drag(int commit);
 
+static int move_children_checked(void) {
+    return SendDlgItemMessageW(panel, 205, BM_GETCHECK, 0, 0) == BST_CHECKED;
+}
+
 static void cancel_tree_drag(void) {
-    pressed_item = NULL; drop_item = NULL; dragging = 0;
+    pressed_item = NULL; drop_item = NULL; checked_nest_target = NULL; dragging = 0;
     if (tree) {
         KillTimer(tree, DRAG_SCROLL_TIMER); show_drag_target(NULL, 0, NULL);
     }
@@ -481,6 +489,7 @@ static LRESULT tree_action(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         hit.pt.x = (short)LOWORD(lp); hit.pt.y = (short)HIWORD(lp);
         if (!dragging && (abs(hit.pt.x - pressed_point.x) >= GetSystemMetrics(SM_CXDRAG) ||
             abs(hit.pt.y - pressed_point.y) >= GetSystemMetrics(SM_CYDRAG))) {
+            drag_children = move_children_checked();
             dragging = 1; SetTimer(hwnd, DRAG_SCROLL_TIMER, 50, NULL);
         }
         if (dragging) {
@@ -504,12 +513,30 @@ static LRESULT tree_action(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                         (outline.entries[src.lParam].hash_heading || outline.entries[src.lParam].kind == SAS_OUTLINE_SUBSECTION ||
                          outline.entries[dst.lParam].kind == SAS_OUTLINE_SECTION) &&
                         SendMessageW(hwnd, TVM_GETITEMRECT, TRUE, (LPARAM)&row)) {
-                        drop_item = hit.hItem; drop_after = hit.pt.y >= (row.top + row.bottom) / 2;
-                        into_section = outline.entries[src.lParam].level > outline.entries[dst.lParam].level;
+                        int edge = (row.bottom - row.top) / 4;
+                        if (outline.entries[src.lParam].hash_heading && (hit.flags & TVHT_ONITEMLABEL) &&
+                            hit.pt.y >= row.top + edge && hit.pt.y < row.bottom - edge) {
+                            if (checked_nest_target != hit.hItem) {
+                                checked_nest_target = hit.hItem;
+                                can_nest_at_target = sas_outline_can_nest(&outline,
+                                    (size_t)src.lParam, (size_t)dst.lParam, drag_children);
+                            }
+                            if (can_nest_at_target) {
+                                drop_item = hit.hItem;
+                                drop_placement = SAS_OUTLINE_INTO;
+                                into_section = 1;
+                            }
+                        } else {
+                            drop_item = hit.hItem;
+                            drop_placement = hit.pt.y >= (row.top + row.bottom) / 2 ?
+                                SAS_OUTLINE_AFTER : SAS_OUTLINE_BEFORE;
+                            into_section = outline.entries[src.lParam].level > outline.entries[dst.lParam].level;
+                        }
                     }
                 }
             }
-            show_drag_target(into_section ? NULL : drop_item, drop_after, into_section ? drop_item : NULL);
+            show_drag_target(into_section ? NULL : drop_item, drop_placement == SAS_OUTLINE_AFTER,
+                into_section ? drop_item : NULL);
         }
         return 0;
     }
@@ -703,7 +730,7 @@ static void toggle_expand_exclusion(size_t index) {
 }
 
 /* Carry state by the exact entry permutation, including duplicate titles. */
-static void remember_folds(size_t from, size_t to, int after, int children, int deleting) {
+static void remember_folds(size_t from, size_t to, int placement, int children, int deleting) {
     size_t i,end=deleting || children ? entry_span(from) : from+1, dest=0, used=0;
     int *old=(int *)malloc(outline.count*sizeof(int));
     free(pending_folds); pending_folds=NULL; pending_fold_count=0;
@@ -715,7 +742,10 @@ static void remember_folds(size_t from, size_t to, int after, int children, int 
         SendMessageW(tree,TVM_GETITEMW,0,(LPARAM)&item);
         old[i]=(item.state&TVIS_EXPANDED)!=0;
     }
-    if(!deleting) dest=(after || outline.entries[from].level>outline.entries[to].level) ? entry_span(to) : to;
+    if(!deleting) {
+        dest=(placement != SAS_OUTLINE_BEFORE || outline.entries[from].level>outline.entries[to].level) ? entry_span(to) : to;
+        if(placement == SAS_OUTLINE_INTO) old[to]=1;
+    }
     for(i=0;i<=outline.count;++i) {
         size_t j;
         if(!deleting && i==dest) for(j=from;j<end;++j) pending_folds[used++]=old[j];
@@ -930,12 +960,25 @@ static void refresh_outline(int force) {
     InvalidateRect(tree, NULL, TRUE);
     rebuilding = 0;
     if (outline.count) {
-        wsprintfW(status, L"Sections %u | Subs %u\nClick to jump; drag to reorder", (unsigned)sections, (unsigned)subsections);
+        wsprintfW(status, L"Sections %u | Subs %u\nDrag onto a title to nest", (unsigned)sections, (unsigned)subsections);
         SetWindowTextW(status_label, status);
     } else {
         SetWindowTextW(status_label, L"No section comments found.\nCheck the minimum counts below.");
     }
     update_current_item();
+}
+
+static void replace_outline_range(HWND view, size_t start, size_t end, const char *replacement, size_t caret) {
+    SendMessageW(view, WM_SETREDRAW, FALSE, 0);
+    SendMessageW(view, SCI_BEGINUNDOACTION, 0, 0);
+    SendMessageW(view, SCI_SETSEL, start, end);
+    SendMessageW(view, SCI_REPLACESEL, 0, (LPARAM)replacement);
+    SendMessageW(view, SCI_ENDUNDOACTION, 0, 0);
+    SendMessageW(view, SCI_SETSEL, caret, caret);
+    SendMessageW(view, WM_SETREDRAW, TRUE, 0);
+    InvalidateRect(view, NULL, FALSE);
+    dirty = 1;
+    refresh_outline(1);
 }
 
 static void finish_tree_drag(int commit) {
@@ -944,7 +987,7 @@ static void finish_tree_drag(int commit) {
     LRESULT buffer = drag_buffer, length;
     char *snapshot = NULL, *replacement = NULL;
     size_t start, end, caret;
-    int after = drop_after, valid;
+    int placement = drop_placement, children = drag_children, valid;
     source_item.mask = target_item.mask = TVIF_PARAM;
     source_item.hItem = pressed_item; target_item.hItem = drop_item;
     valid = commit && source_item.hItem && target_item.hItem &&
@@ -964,23 +1007,13 @@ static void finish_tree_drag(int commit) {
     snapshot[last_length] = 0;
     if (memcmp(snapshot, last_text, last_length) ||
         !sas_outline_move_parsed_ex(snapshot, last_length, &outline,
-                          (size_t)source_item.lParam, (size_t)target_item.lParam, after,
-                          SendDlgItemMessageW(panel,205,BM_GETCHECK,0,0)==BST_CHECKED,
+                          (size_t)source_item.lParam, (size_t)target_item.lParam, placement, children,
                           &replacement, &start, &end, &caret)) {
         free(snapshot); return;
     }
-    remember_folds((size_t)source_item.lParam,(size_t)target_item.lParam,after,
-        SendDlgItemMessageW(panel,205,BM_GETCHECK,0,0)==BST_CHECKED,0);
-    SendMessageW(view, WM_SETREDRAW, FALSE, 0);
-    SendMessageW(view, SCI_BEGINUNDOACTION, 0, 0);
-    SendMessageW(view, SCI_SETSEL, start, end);
-    SendMessageW(view, SCI_REPLACESEL, 0, (LPARAM)replacement);
-    SendMessageW(view, SCI_ENDUNDOACTION, 0, 0);
-    SendMessageW(view, SCI_SETSEL, caret, caret);
-    SendMessageW(view, WM_SETREDRAW, TRUE, 0);
-    InvalidateRect(view, NULL, FALSE);
+    remember_folds((size_t)source_item.lParam, (size_t)target_item.lParam, placement, children, 0);
+    replace_outline_range(view, start, end, replacement, caret);
     free(replacement); free(snapshot);
-    dirty = 1; refresh_outline(1);
     SendMessageW(view, SCI_ENSUREVISIBLE,
         SendMessageW(view, SCI_LINEFROMPOSITION, caret, 0), 0);
     update_current_item();
@@ -1024,6 +1057,30 @@ static int section_editable(void) {
         !SendMessageW(parsed_view,SCI_GETREADONLY,0,0) &&
         SendMessageW(parsed_view,SCI_GETSELECTIONS,0,0)==1 &&
         !SendMessageW(parsed_view,SCI_SELECTIONISRECTANGLE,0,0);
+}
+
+static int shift_outline_section(size_t index, int delta) {
+    size_t start, end;
+    char *snapshot, *replacement = NULL;
+    int children = move_children_checked(), changed = 0;
+    HWND view = parsed_view;
+    if (!section_editable() || (size_t)SendMessageW(view, SCI_GETLENGTH, 0, 0) != last_length) return 0;
+    snapshot = (char *)malloc(last_length + 1);
+    if (!snapshot) return 0;
+    SendMessageW(view, SCI_GETTEXT, last_length + 1, (LPARAM)snapshot);
+    if (!memcmp(snapshot, last_text, last_length)) {
+        if (sas_outline_shift_section(snapshot, last_length, &outline, index, delta, children,
+                                      &replacement, &start, &end)) {
+            /* The source order is unchanged, so keep folds at their current indices. */
+            remember_folds(index, index, SAS_OUTLINE_BEFORE, children, 0);
+            replace_outline_range(view, start, end, replacement, start);
+            changed = 1;
+        } else {
+            SetWindowTextW(status_label, L"선택 범위에 # 형식이 아닌 제목이 있거나 1–6단계를 벗어납니다.");
+        }
+    }
+    free(snapshot); free(replacement);
+    return changed;
 }
 
 /* Both context actions validate the exact document snapshot before writing. */
@@ -1091,7 +1148,7 @@ static int copy_section(size_t index) {
 }
 
 static void section_context_menu(LPARAM lp) {
-    POINT pt; TVHITTESTINFO hit={0}; TVITEMW item={0}; HMENU menu; UINT command;
+    POINT pt; TVHITTESTINFO hit={0}; TVITEMW item={0}; HMENU menu; UINT command, edit_flags;
     cancel_tree_drag();
     if(dirty) refresh_outline(1);
     if(!items || !outline.count) return;
@@ -1107,13 +1164,18 @@ static void section_context_menu(LPARAM lp) {
         if(!(hit.flags & TVHT_ONITEM)) return;
     }
     item.mask=TVIF_PARAM; item.hItem=hit.hItem;
-    if(!item.hItem || !SendMessageW(tree,TVM_GETITEMW,0,(LPARAM)&item)) return;
+    if(!item.hItem || !SendMessageW(tree,TVM_GETITEMW,0,(LPARAM)&item) || (size_t)item.lParam>=outline.count) return;
     SendMessageW(tree,TVM_SELECTITEM,TVGN_CARET,(LPARAM)item.hItem);
     menu=CreatePopupMenu(); if(!menu) return;
     AppendMenuW(menu,MF_STRING,COPY_SECTION_ID,L"코드 복사 (하위 섹션 포함)");
     AppendMenuW(menu,MF_SEPARATOR,0,NULL);
-    AppendMenuW(menu,MF_STRING | (section_editable()?0:MF_GRAYED),RENAME_SECTION_ID,L"이름 변경");
-    AppendMenuW(menu,MF_STRING | (section_editable()?0:MF_GRAYED),DELETE_SECTION_ID,L"섹션 삭제 (하위 섹션 포함)");
+    edit_flags=MF_STRING | (section_editable()?0:MF_GRAYED);
+    AppendMenuW(menu,edit_flags,RENAME_SECTION_ID,L"이름 변경");
+    if(outline.entries[item.lParam].hash_heading) {
+        AppendMenuW(menu,edit_flags,INCREASE_SECTION_LEVEL_ID,L"# 추가 (한 단계 아래)");
+        AppendMenuW(menu,edit_flags,DECREASE_SECTION_LEVEL_ID,L"# 제거 (한 단계 위)");
+    }
+    AppendMenuW(menu,edit_flags,DELETE_SECTION_ID,L"섹션 삭제 (하위 섹션 포함)");
     AppendMenuW(menu,MF_SEPARATOR,0,NULL);
     AppendMenuW(menu,MF_STRING | (expand_exclusion((size_t)item.lParam)?MF_CHECKED:0),EXCLUDE_EXPAND_ID,L"전체 펼치기에서 제외");
     /* Freeze the model while the popup's nested message loop is running. */
@@ -1285,7 +1347,8 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     SendMessageW(tree, TVM_GETITEMW, 0, (LPARAM)&painted);
                     native_selection = (painted.state & TVIS_DROPHILITED) ||
                         ((draw->nmcd.uItemState & CDIS_SELECTED) && (GetFocus() == tree || GetFocus() == search_box));
-                    if (native_selection && (HTREEITEM)draw->nmcd.dwItemSpec != current_item) {
+                    if (native_selection && ((painted.state & TVIS_DROPHILITED) ||
+                        (HTREEITEM)draw->nmcd.dwItemSpec != current_item)) {
                         draw->clrText = GetSysColor(COLOR_HIGHLIGHTTEXT);
                         draw->clrTextBk = GetSysColor(COLOR_HIGHLIGHT);
                         result = CDRF_NEWFONT;
@@ -1353,12 +1416,15 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 toggle_expand_exclusion((size_t)item.lParam);
             return TRUE;
         }
-        if(LOWORD(wp)==RENAME_SECTION_ID || LOWORD(wp)==DELETE_SECTION_ID) {
+        if(LOWORD(wp)==RENAME_SECTION_ID || LOWORD(wp)==DELETE_SECTION_ID ||
+           LOWORD(wp)==INCREASE_SECTION_LEVEL_ID || LOWORD(wp)==DECREASE_SECTION_LEVEL_ID) {
             TVITEMW item={0}; item.mask=TVIF_PARAM;
             item.hItem=(HTREEITEM)SendMessageW(tree,TVM_GETNEXTITEM,TVGN_CARET,0);
             if(section_editable() && item.hItem && SendMessageW(tree,TVM_GETITEMW,0,(LPARAM)&item)) {
                 if(LOWORD(wp)==RENAME_SECTION_ID) SendMessageW(tree,TVM_EDITLABELW,0,(LPARAM)item.hItem);
-                else { edit_section((size_t)item.lParam,NULL); refresh_outline(1); }
+                else if(LOWORD(wp)==DELETE_SECTION_ID) { edit_section((size_t)item.lParam,NULL); refresh_outline(1); }
+                else if(shift_outline_section((size_t)item.lParam, LOWORD(wp)==INCREASE_SECTION_LEVEL_ID ? 1 : -1))
+                    reveal_index((size_t)item.lParam);
             }
             return TRUE;
         }
