@@ -1,11 +1,11 @@
-# Build outputs and local installation state
-/dist/
+# Release files
+/release/
+
+# Local build, test, installation and preservation files
+/_local/
 /tests/*.exe
 /tests/*-fixture-*/
-/backups/
-/release/
-/portable-build/
-/installation.json
+/tests/settings-fixture/
 /build-*.log
 /SMART_EDITING.md
 /PERFORMANCE.md
@@ -14,10 +14,11 @@
 .DS_Store
 Thumbs.db
 
-# Local preservation and migration validation outputs
-/_local/
-
+# Legacy output paths retained for existing working copies
+/dist/
+/backups/
+/portable-build/
+/installation.json
 /build-tools/tcc/
 /build-tools/winapi-full/
 /portable/*.exe
-/tests/settings-fixture/

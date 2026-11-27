@@ -9,11 +9,12 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $taskRoot=$PSScriptRoot
 $launcher=Join-Path $taskRoot 'portable\PortableLauncher.cs'
 $icon=Join-Path $taskRoot 'portable\SASOutline.ico'
-$plugin=Join-Path $taskRoot 'dist\SASOutline.dll'
-if(!(Test-Path -LiteralPath $plugin)){throw 'Build dist\SASOutline.dll before building the launcher.'}
+$plugin=Join-Path $taskRoot 'release\SASOutline.dll'
+if(!(Test-Path -LiteralPath $plugin -PathType Leaf)){throw 'Build release\SASOutline.dll before building the launcher.'}
 if(!(Test-Path -LiteralPath $launcher)){throw 'portable\PortableLauncher.cs is missing.'}
 if(!(Test-Path -LiteralPath $icon)){throw 'portable\SASOutline.ico is missing.'}
-$runRoot=Join-Path $taskRoot ('portable-build\single-' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
+$runName='single-' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff')
+$runRoot=Join-Path (Join-Path $taskRoot '_local\build\portable') $runName
 $officialRoot=Join-Path $runRoot 'official'
 $stageRoot=Join-Path $runRoot 'NotepadSASPortable'
 $releaseRoot=[IO.Path]::GetFullPath($OutputDirectory)
@@ -99,9 +100,13 @@ $stableExe=Join-Path $releaseRoot 'NotepadSASPortable.exe'
 $stableCandidate=Join-Path $runRoot 'NotepadSASPortable.exe'
 & (Join-Path $framework 'csc.exe') /nologo /target:winexe /platform:x64 /optimize+ /define:STABLE_LAUNCHER "/out:$stableCandidate" "/win32icon:$icon" "/resource:$payload,payload.zip" /reference:System.Windows.Forms.dll /reference:System.IO.Compression.dll $launcher
 if($LASTEXITCODE -ne 0){throw 'Stable launcher compilation failed.'}
-if(!(Test-Path -LiteralPath $stableExe)){
-    Copy-Item -LiteralPath $stableCandidate -Destination $stableExe
-} else { Write-Host "Existing stable launcher preserved. Refreshed single EXE: $stableCandidate" }
-$manifest=[ordered]@{file=(Split-Path -Leaf $exe);bytes=(Get-Item -LiteralPath $exe).Length;sha256=(Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash;stableCandidate=$stableCandidate}
+if(Test-Path -LiteralPath $stableExe){
+    $freshRelease=Join-Path $releaseRoot $runName
+    New-Item -ItemType Directory -Path $freshRelease | Out-Null
+    $stableExe=Join-Path $freshRelease 'NotepadSASPortable.exe'
+}
+Copy-Item -LiteralPath $stableCandidate -Destination $stableExe
+Write-Host "Single portable EXE: $stableExe"
+$manifest=[ordered]@{file=(Split-Path -Leaf $exe);bytes=(Get-Item -LiteralPath $exe).Length;sha256=(Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash;stableCandidate=$stableExe}
 $manifest|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $runRoot 'build-result.json') -Encoding UTF8
 $manifest|ConvertTo-Json
