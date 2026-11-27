@@ -5,6 +5,8 @@
    SET returns 1 when saved, 2 when applied without persistence, or 0 on failure. */
 #define SA_OUTLINE_GET_RECOGNITION (WM_APP + 36)
 #define SA_OUTLINE_SET_RECOGNITION (WM_APP + 37)
+#define SA_OUTLINE_MODE_CHANGED (WM_APP + 38)
+#define SA_OUTLINE_FEEDBACK (WM_APP + 39)
 typedef struct SaOutlineRecognition {
     int minimum_equals;
     int minimum_stars;
@@ -16,6 +18,8 @@ void *sa_assist_test_library(void);
 void sa_assist_test_advance_time(DWORD ms);
 #endif
 void sa_assist_font(HFONT font);
+void sa_assist_compact_layout(int width, int height, int top, int bottom, int margin);
+void sa_assist_show_mode(int mode);
 void sa_assist_section(const char *title);
 int sa_assist_command(WPARAM wp, LPARAM lp);
 void sa_assist_notify(NotificationPrefix *event);

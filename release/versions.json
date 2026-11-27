@@ -2,6 +2,15 @@
   "product": "Notepad++ for SAS Portable (Windows x64)",
   "versions": [
     {
+      "version": "2.68",
+      "date": "2026-11-27",
+      "changes": [
+        "Starts in a minimal SAS workspace with five menus, editor tabs, and the right-hand outline.",
+        "Keeps all SAS commands available through the SAS menu, outline actions, and existing shortcuts. Use --full for the standard Notepad++ workspace.",
+        "Verifies a local backup before importing the previous portable profile's SAS settings, shortcuts, theme, and session."
+      ]
+    },
+    {
       "version": "2.67",
       "date": "2026-11-27",
       "changes": [

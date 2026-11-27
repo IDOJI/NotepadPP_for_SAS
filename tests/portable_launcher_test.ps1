@@ -37,7 +37,13 @@ $process = Start-Process -FilePath (Join-Path $fixture 'NotepadSASPortable.exe')
 if ($process.ExitCode -ne 0) { throw 'Forwarding process failed.' }
 $forwarded = [IO.File]::ReadAllLines($env:SAS_LAUNCH_TEST_OUTPUT)
 if ($forwarded.Count -ne 1 -or $forwarded[0] -ne $document) { throw 'Document path was not forwarded intact.' }
-Write-Host 'Stable launcher: numeric version selection, fallback, and Unicode document forwarding passed.'
+$process = Start-Process -FilePath (Join-Path $fixture 'NotepadSASPortable.exe') -ArgumentList ('--full "' + $document + '"') -WindowStyle Hidden -PassThru -Wait
+$forwarded = [IO.File]::ReadAllLines($env:SAS_LAUNCH_TEST_OUTPUT)
+if ($process.ExitCode -ne 0 -or $forwarded.Count -ne 2 -or $forwarded[0] -ne '--full' -or $forwarded[1] -ne $document) {
+    throw 'Full mode and its document were not forwarded intact.'
+}
+Write-Host 'Stable launcher: numeric version selection, fallback, full mode, and Unicode document forwarding passed.'
+
 
 # Inspect the rebuilt artifact with synthetic welcome text and local fixtures.
 $ensure = $type.GetMethod('EnsureWelcome', [Reflection.BindingFlags]'Static,NonPublic')
@@ -69,17 +75,37 @@ if (!$parameters[2] -or !(Test-Path -LiteralPath (Join-Path $secondFolder 'Welco
 $payloadRoot = Join-Path $fixture 'payload'
 $pluginFolder = Join-Path $payloadRoot 'plugins\SASOutline'
 New-Item -ItemType Directory -Path $pluginFolder | Out-Null
-$editorSource = 'using System; using System.IO; class FakeEditor { static int Main(string[] args) { File.WriteAllLines(Environment.GetEnvironmentVariable("SAS_LAUNCH_TEST_OUTPUT"), args); return 0; } }'
+$editorSource = 'using System; using System.IO; class FakeEditor { static int Main(string[] args) { string output = Environment.GetEnvironmentVariable("SAS_LAUNCH_TEST_OUTPUT"); File.WriteAllLines(output, args); File.WriteAllText(output + ".mode", Environment.GetEnvironmentVariable("SAS_OUTLINE_PORTABLE_MODE")); return 0; } }'
 $editorCode = Join-Path $fixture 'editor.cs'
 [IO.File]::WriteAllText($editorCode, $editorSource)
 & $csc /nologo /target:winexe "/out:$(Join-Path $payloadRoot 'notepad++.exe')" $editorCode
 if ($LASTEXITCODE -ne 0) { throw 'Could not compile the fake editor.' }
 [IO.File]::WriteAllText((Join-Path $pluginFolder 'SASOutline.dll'), 'synthetic plugin marker')
 [IO.File]::WriteAllBytes((Join-Path $payloadRoot 'Welcome.sas'), $template)
+Set-Content -LiteralPath (Join-Path $payloadRoot 'config.xml') -Value '<NotepadPlus><GUIConfigs/></NotepadPlus>' -Encoding UTF8
+
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $payload = Join-Path $fixture 'payload.zip'
 [IO.Compression.ZipFile]::CreateFromDirectory($payloadRoot, $payload)
 $isolatedCache = Join-Path $fixture 'isolated-appdata'
+$dataRoot = Join-Path $isolatedCache 'SAS_Notepad_Outline'
+$oldProfile = Join-Path $dataRoot 'NotepadSASPortable-8.9.8-2.67-data'
+$oldPluginConfig = Join-Path $oldProfile 'plugins/config'
+$oldRecovery = Join-Path $oldProfile 'backup'
+$oldThemes = Join-Path $oldProfile 'themes'
+New-Item -ItemType Directory -Path $oldPluginConfig,$oldRecovery,$oldThemes -Force | Out-Null
+Set-Content -LiteralPath (Join-Path $oldProfile '.portable-complete') -Value 'old profile'
+Set-Content -LiteralPath (Join-Path $oldProfile 'config.xml') -Value '<NotepadPlus><GUIConfigs><GUIConfig name="DarkMode" enable="yes" darkThemeName="SAS Dawn.xml"/></GUIConfigs></NotepadPlus>'
+Set-Content -LiteralPath (Join-Path $oldPluginConfig 'SASOutline.ini') -Value "[Outline]`r`nFontSize=17"
+Set-Content -LiteralPath (Join-Path $oldProfile 'shortcuts.xml') -Value '<NotepadPlus><PluginCommands><PluginCommand moduleName="SASOutline.dll" internalID="5" Ctrl="yes" Shift="yes" Key="67"/></PluginCommands></NotepadPlus>'
+Set-Content -LiteralPath (Join-Path $oldThemes 'SAS Dawn.xml') -Value '<NotepadPlus modelDate="20261127"/>'
+$unsaved = Join-Path $oldRecovery 'new 1@2026-11-27_120000'
+$oldSession = Join-Path $oldProfile 'session.xml'
+$safeUnsaved = [Security.SecurityElement]::Escape($unsaved)
+Set-Content -LiteralPath $oldSession -Value ('<NotepadPlus><Session activeView="0"><mainView activeIndex="1"><File filename="first.sas"/><File filename="new 1" backupFilePath="' + $safeUnsaved + '"/></mainView><subView activeIndex="0"/></Session></NotepadPlus>') -Encoding UTF8
+Set-Content -LiteralPath $unsaved -Value '/* unsaved source */' -Encoding UTF8
+$priorSessionHash = (Get-FileHash -LiteralPath $oldSession).Hash
+
 $launcherCode = [IO.File]::ReadAllText((Join-Path $root 'portable\PortableLauncher.cs'))
 $localDataLine = 'string localData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);'
 if (!$launcherCode.Contains($localDataLine)) { throw 'Isolated cache substitution did not match.' }
@@ -89,19 +115,49 @@ $syntheticSource = Join-Path $fixture 'launcher.cs'
 $launchFolder = Join-Path $fixture '실제 실행 경로'
 New-Item -ItemType Directory -Path $launchFolder | Out-Null
 $syntheticLauncher = Join-Path $launchFolder 'NotepadSASPortable.exe'
-& $csc /nologo /target:winexe /define:STABLE_LAUNCHER "/out:$syntheticLauncher" "/resource:$payload,payload.zip" /reference:System.Windows.Forms.dll /reference:System.IO.Compression.dll $syntheticSource
+$versionSource = Join-Path $fixture 'version.cs'
+Set-Content -LiteralPath $versionSource -Value '[assembly: System.Reflection.AssemblyVersion("2.68.0.0")]'
+& $csc /nologo /target:winexe /define:STABLE_LAUNCHER "/out:$syntheticLauncher" "/resource:$payload,payload.zip" /reference:System.Windows.Forms.dll /reference:System.IO.Compression.dll /reference:System.Xml.dll $syntheticSource (Join-Path $root 'portable/PortableProfile.cs') $versionSource
 if ($LASTEXITCODE -ne 0) { throw 'Could not compile the isolated launcher.' }
 $env:SAS_LAUNCH_TEST_OUTPUT = Join-Path $fixture 'editor-arguments.txt'
 $process = Start-Process -FilePath $syntheticLauncher -WorkingDirectory $fixture -WindowStyle Hidden -PassThru -Wait
 if ($process.ExitCode -ne 0) { throw 'Initial synthetic launch failed.' }
 $expectedWelcome = Join-Path $launchFolder 'Welcome.sas'
 $opened = [IO.File]::ReadAllLines($env:SAS_LAUNCH_TEST_OUTPUT)
-if ($opened.Count -ne 1 -or $opened[0] -ne $expectedWelcome) { throw 'Initial launch opened the wrong welcome path.' }
+if ($opened.Count -ne 1 -or $opened[0] -ne '-multiInst' -or !(Test-Path -LiteralPath $expectedWelcome)) {
+    throw 'Initial launch did not leave the SAS example closed.'
+}
+if ((Get-Content -LiteralPath ($env:SAS_LAUNCH_TEST_OUTPUT + '.mode') -Raw) -ne 'minimal') {
+    throw 'The normal portable launch did not request the minimal workspace.'
+}
+$newProfile = Join-Path $dataRoot 'NotepadSASPortable-8.9.8-2.68-data'
+$backup = Get-Content -LiteralPath (Join-Path $newProfile '.migrated-from') -Raw
+if (!(Test-Path -LiteralPath (Join-Path $backup 'SHA256SUMS')) -or
+    (Get-FileHash -LiteralPath $oldSession).Hash -ne $priorSessionHash -or
+    (Get-FileHash -LiteralPath (Join-Path $backup 'profile/session.xml')).Hash -ne $priorSessionHash) {
+    throw 'The source session and verified backup do not match.'
+}
+$config = [xml](Get-Content -LiteralPath (Join-Path $newProfile 'config.xml') -Raw)
+if ($config.SelectSingleNode('//GUIConfig[@name="DarkMode"]').darkThemeName -ne 'SAS Dawn.xml' -or
+    !(Test-Path -LiteralPath (Join-Path $newProfile 'themes/SAS Dawn.xml')) -or
+    (Get-FileHash -LiteralPath (Join-Path $newProfile 'shortcuts.xml')).Hash -ne (Get-FileHash -LiteralPath (Join-Path $oldProfile 'shortcuts.xml')).Hash -or
+    (Get-FileHash -LiteralPath (Join-Path $newProfile 'plugins/config/SASOutline.ini')).Hash -ne (Get-FileHash -LiteralPath (Join-Path $oldPluginConfig 'SASOutline.ini')).Hash) {
+    throw 'SAS settings, shortcut, or selected theme migration did not match.'
+}
+$session = [xml](Get-Content -LiteralPath (Join-Path $newProfile 'session.xml') -Raw)
+$tabs = $session.SelectNodes('//mainView/File')
+$recovered = Join-Path $newProfile 'backup/new 1@2026-11-27_120000'
+if ($tabs.Count -ne 2 -or $tabs[0].filename -ne 'first.sas' -or $tabs[1].filename -ne 'new 1' -or
+    $tabs[1].backupFilePath -ne $recovered -or (Get-FileHash -LiteralPath $recovered).Hash -ne (Get-FileHash -LiteralPath $unsaved).Hash) {
+    throw 'Session order or unsaved document recovery did not survive migration.'
+}
+Write-Host 'Previous profile migrated once with a verified local backup, settings, selected theme, tabs and unsaved document.'
+
 [IO.File]::WriteAllText($expectedWelcome, '/* Changed locally */')
 $process = Start-Process -FilePath $syntheticLauncher -WorkingDirectory $fixture -WindowStyle Hidden -PassThru -Wait
 if ($process.ExitCode -ne 0) { throw 'Repeat synthetic launch failed.' }
 $opened = [IO.File]::ReadAllLines($env:SAS_LAUNCH_TEST_OUTPUT)
-if ($opened.Count -ne 0 -or [IO.File]::ReadAllText($expectedWelcome) -ne '/* Changed locally */') { throw 'Repeat launch changed the welcome file or normal session behavior.' }
+if ($opened.Count -ne 1 -or $opened[0] -ne '-multiInst' -or [IO.File]::ReadAllText($expectedWelcome) -ne '/* Changed locally */') { throw 'Repeat launch changed the welcome file or normal session behavior.' }
 $movedFolder = Join-Path $fixture '캐시 생성 후 다른 폴더'
 New-Item -ItemType Directory -Path $movedFolder | Out-Null
 $movedLauncher = Join-Path $movedFolder 'NotepadSASPortable.exe'
@@ -109,11 +165,17 @@ Copy-Item -LiteralPath $syntheticLauncher -Destination $movedLauncher
 $process = Start-Process -FilePath $movedLauncher -WorkingDirectory $fixture -WindowStyle Hidden -PassThru -Wait
 if ($process.ExitCode -ne 0) { throw 'Warm-cache synthetic launch failed.' }
 $opened = [IO.File]::ReadAllLines($env:SAS_LAUNCH_TEST_OUTPUT)
-if ($opened.Count -ne 1 -or $opened[0] -ne (Join-Path $movedFolder 'Welcome.sas')) { throw 'Warm-cache launch did not create and open the adjacent welcome file.' }
-$process = Start-Process -FilePath $movedLauncher -ArgumentList '"한글 문서.sas"' -WorkingDirectory $fixture -WindowStyle Hidden -PassThru -Wait
+if ($opened.Count -ne 1 -or $opened[0] -ne '-multiInst' -or !(Test-Path -LiteralPath (Join-Path $movedFolder 'Welcome.sas'))) { throw 'Warm-cache launch did not create the example without opening it.' }
+$process = Start-Process -FilePath $movedLauncher -ArgumentList '--full "한글 문서.sas"' -WorkingDirectory $fixture -WindowStyle Hidden -PassThru -Wait
 if ($process.ExitCode -ne 0) { throw 'Explicit-document synthetic launch failed.' }
 $opened = [IO.File]::ReadAllLines($env:SAS_LAUNCH_TEST_OUTPUT)
-if ($opened.Count -ne 1 -or $opened[0] -ne (Join-Path $fixture '한글 문서.sas')) { throw 'Explicit document arguments were not preserved.' }
+if ($opened.Count -ne 2 -or $opened[0] -ne '-multiInst' -or $opened[1] -ne (Join-Path $fixture '한글 문서.sas') -or
+    (Get-Content -LiteralPath ($env:SAS_LAUNCH_TEST_OUTPUT + '.mode') -Raw) -ne 'full') {
+    throw 'Full mode and its explicit document were not passed correctly.'
+}
+if ((Get-ChildItem -Directory -LiteralPath (Join-Path $dataRoot 'Backups')).Count -ne 1) {
+    throw 'Repeated launches created another migration backup.'
+}
 Write-Host 'Adjacent welcome: first launch, warm cache, Unicode paths, user edits, repeat sessions, and explicit document launch passed.'
 $extractFolder = Join-Path $fixture '압축 해제 전용'
 New-Item -ItemType Directory -Path $extractFolder | Out-Null

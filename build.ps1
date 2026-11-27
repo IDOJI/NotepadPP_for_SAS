@@ -27,7 +27,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Comment tests failed.' }
 if ($LASTEXITCODE -ne 0) { throw 'Engine test compilation failed.' }
 & (Join-Path $buildRoot 'engine_test.exe')
 if ($LASTEXITCODE -ne 0) { throw 'Engine tests failed.' }
-& $compiler -shared -Wall -Werror -I (Join-Path $includeRoot 'winapi') -I $includeRoot -o $pluginFile (Join-Path $taskRoot 'src\SASOutline.c') (Join-Path $taskRoot 'src\sas_outline_parser.c') (Join-Path $taskRoot 'src\sas_engine.c') (Join-Path $taskRoot 'src\sas_library.c') (Join-Path $taskRoot 'src\sas_assist.c') (Join-Path $taskRoot 'src\sas_shortcuts.c') (Join-Path $taskRoot 'build-tools\comctl32.def') -luser32 -lgdi32 -lcomdlg32
+& $compiler -shared -Wall -Werror -I (Join-Path $includeRoot 'winapi') -I $includeRoot -o $pluginFile (Join-Path $taskRoot 'src\SASOutline.c') (Join-Path $taskRoot 'src\sas_workspace.c') (Join-Path $taskRoot 'src\sas_outline_parser.c') (Join-Path $taskRoot 'src\sas_engine.c') (Join-Path $taskRoot 'src\sas_library.c') (Join-Path $taskRoot 'src\sas_assist.c') (Join-Path $taskRoot 'src\sas_shortcuts.c') (Join-Path $taskRoot 'build-tools\comctl32.def') -luser32 -lgdi32 -lcomdlg32
 if ($LASTEXITCODE -ne 0) { throw 'Plugin compilation failed.' }
 & $compiler -Wall -Werror -I (Join-Path $includeRoot 'winapi') -I $includeRoot -o (Join-Path $buildRoot 'plugin_host_test.exe') (Join-Path $taskRoot 'tests\plugin_host_test.c') (Join-Path $taskRoot 'build-tools\comctl32.def') -luser32 -lgdi32
 if ($LASTEXITCODE -ne 0) { throw 'Native integration test compilation failed.' }

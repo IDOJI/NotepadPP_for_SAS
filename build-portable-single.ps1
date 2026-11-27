@@ -19,6 +19,7 @@ if ($version -isnot [string] -or $version -notmatch '^[0-9]+\.[0-9]+$') {
     throw 'Expected the newest portable version (major.minor) first in release/versions.json.'
 }
 $launcher=Join-Path $taskRoot 'portable\PortableLauncher.cs'
+$profile=Join-Path $taskRoot 'portable\PortableProfile.cs'
 $icon=Join-Path $taskRoot 'portable\SASOutline.ico'
 $plugin=Join-Path $taskRoot 'release\SASOutline.dll'
 if(!(Test-Path -LiteralPath $plugin -PathType Leaf)){throw 'Build release\SASOutline.dll before building the launcher.'}
@@ -88,13 +89,16 @@ Share the single EXE NotepadSASPortable.exe for a stable file association.
 For future updates, place the newer versioned EXE in the same folder.
 Ctrl+Tab selects the next tab. Ctrl+Shift+Tab selects the previous tab.
 The tabs wrap at both ends.
-Use Settings > Style Configurator to choose SAS Light, SAS Dark or SAS Dawn.
+Use View > Theme to choose SAS Light, SAS Dark or SAS Dawn.
+Close the editor and run with --full to use the complete Notepad++ workspace.
 It creates no application folder beside the EXE. First launch unpacks into:
 %LOCALAPPDATA%\SAS_Notepad_Outline\NotepadSASPortable-8.9.8-$version-data
 That local folder holds the program and this Windows account's settings.
 Copy the EXE to another computer to create a separate local copy there.
 The launcher never deletes files. Drop a .sas file on the EXE to open it.
-The first launch creates Welcome.sas beside the EXE and opens that editable copy.
+The launcher creates Welcome.sas beside the EXE. Open it from SAS > Open Example.
+First launch restores earlier tabs when a portable profile is available.
+The launcher verifies a local copy of the previous profile before migration.
 An existing Welcome.sas is preserved, including when this EXE is moved to another folder.
 The unpacked sources folder includes plugin source and matching Notepad++ source.
 "@
@@ -137,11 +141,11 @@ using System.Reflection;
 "@ | Set-Content -LiteralPath $versionSource -Encoding ASCII
 $exe=Join-Path $releaseRoot "NotepadSASPortable-$version-x64.exe"
 if(Test-Path -LiteralPath $exe){throw 'Versioned EXE already exists; choose a new output name instead of overwriting it.'}
-& (Join-Path $framework 'csc.exe') /nologo /target:winexe /platform:x64 /optimize+ "/out:$exe" "/win32icon:$icon" "/resource:$payload,payload.zip" /reference:System.Windows.Forms.dll /reference:System.IO.Compression.dll $launcher $versionSource
+& (Join-Path $framework 'csc.exe') /nologo /target:winexe /platform:x64 /optimize+ "/out:$exe" "/win32icon:$icon" "/resource:$payload,payload.zip" /reference:System.Windows.Forms.dll /reference:System.IO.Compression.dll /reference:System.Xml.dll $launcher $profile $versionSource
 if($LASTEXITCODE -ne 0){throw 'Portable launcher compilation failed.'}
 $stableExe=Join-Path $releaseRoot 'NotepadSASPortable.exe'
 $stableCandidate=Join-Path $runRoot 'NotepadSASPortable.exe'
-& (Join-Path $framework 'csc.exe') /nologo /target:winexe /platform:x64 /optimize+ /define:STABLE_LAUNCHER "/out:$stableCandidate" "/win32icon:$icon" "/resource:$payload,payload.zip" /reference:System.Windows.Forms.dll /reference:System.IO.Compression.dll $launcher $versionSource
+& (Join-Path $framework 'csc.exe') /nologo /target:winexe /platform:x64 /optimize+ /define:STABLE_LAUNCHER "/out:$stableCandidate" "/win32icon:$icon" "/resource:$payload,payload.zip" /reference:System.Windows.Forms.dll /reference:System.IO.Compression.dll /reference:System.Xml.dll $launcher $profile $versionSource
 if($LASTEXITCODE -ne 0){throw 'Stable launcher compilation failed.'}
 if(Test-Path -LiteralPath $stableExe){
     $freshRelease=Join-Path $releaseRoot $runName

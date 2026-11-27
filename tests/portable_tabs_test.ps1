@@ -13,6 +13,44 @@ $second = Join-Path $fixture.FullName '두 번째 문서.sas'
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'proc_sql_styles.sas') -Destination $first
 Set-Content -LiteralPath $second -Value '/* portable tab test */'
 
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class WorkspaceProbe {
+    [DllImport("user32.dll")] public static extern IntPtr GetMenu(IntPtr window);
+    [DllImport("user32.dll")] public static extern int GetMenuItemCount(IntPtr menu);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern int GetMenuString(IntPtr menu, int position, StringBuilder label, int count, uint flags);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern IntPtr GetProp(IntPtr window, string name);
+    [DllImport("user32.dll")]
+    public static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr wp, IntPtr lp);
+}
+'@
+
+function Assert-Workspace([IntPtr]$Window, [int]$Mode) {
+    $deadline = [DateTime]::UtcNow.AddSeconds(10)
+    do {
+        $current = [WorkspaceProbe]::GetProp($Window, 'SASOutline.PortableWorkspace').ToInt32()
+        if ($current -ne $Mode) { Start-Sleep -Milliseconds 100 }
+    } while ($current -ne $Mode -and [DateTime]::UtcNow -lt $deadline)
+    if ($current -ne $Mode) { throw "The portable editor did not enter workspace mode $Mode." }
+    $menu = [WorkspaceProbe]::GetMenu($Window)
+    $count = [WorkspaceProbe]::GetMenuItemCount($menu)
+    if ($Mode -eq 1) {
+        $labels = for ($i = 0; $i -lt $count; $i++) {
+            $label = [Text.StringBuilder]::new(100)
+            [WorkspaceProbe]::GetMenuString($menu, $i, $label, $label.Capacity, 0x400) | Out-Null
+            $label.ToString().Replace('&', '')
+        }
+        if (($labels -join '|') -ne 'File|Edit|Search|View|SAS') { throw "Unexpected minimal menu: $labels" }
+        if ([WorkspaceProbe]::SendMessage($Window, 2095, 0, 0) -eq [IntPtr]::Zero) {
+            throw 'The native toolbar is visible in the minimal workspace.'
+        }
+    } elseif ($count -lt 10) { throw 'The full workspace is missing the original application menus.' }
+}
+
 function Wait-ForDocument([string]$path) {
     $name = [IO.Path]::GetFileName($path)
     $deadline = [DateTime]::UtcNow.AddSeconds(30)
@@ -30,7 +68,18 @@ Start-Process -FilePath $Launcher -ArgumentList ('"' + $first + '"')
 $original = Wait-ForDocument $first
 $window = $original.MainWindowHandle
 try {
+    Assert-Workspace $window 1
     & $styleCheck -EditorWindow $window -Document $first -EditorBackground ($palettes | Where-Object id -eq 'light').editor
+    $conflicting = Start-Process -FilePath $Launcher -ArgumentList '--full' -PassThru
+    $deadline = [DateTime]::UtcNow.AddSeconds(10)
+    do {
+        $conflicting.Refresh()
+        if ($conflicting.HasExited -or $conflicting.CloseMainWindow()) { break }
+        Start-Sleep -Milliseconds 100
+    } while ([DateTime]::UtcNow -lt $deadline)
+    if (!$conflicting.WaitForExit(3000) -or $conflicting.ExitCode -eq 0) {
+        throw 'Opening the other workspace did not require a clean close.'
+    }
     Start-Process -FilePath $Launcher -ArgumentList ('"' + $second + '"')
     $active = Wait-ForDocument $second
     if ($active.Id -ne $original.Id -or $active.MainWindowHandle -ne $window) {
@@ -77,3 +126,15 @@ try {
     [IO.File]::WriteAllBytes($configPath, $originalConfig)
 }
 Write-Host 'Verified context colors and editor backgrounds in SAS Light, SAS Dark, and SAS Dawn.'
+
+Start-Process -FilePath $Launcher -ArgumentList ('--full "' + $first + '"')
+$full = Wait-ForDocument $first
+try {
+    Assert-Workspace $full.MainWindowHandle 2
+    Start-Process -FilePath $Launcher -ArgumentList ('--full "' + $second + '"')
+    if ((Wait-ForDocument $second).Id -ne $full.Id) { throw 'A full-mode launch opened a second editor.' }
+} finally {
+    $full.CloseMainWindow() | Out-Null
+    if (!$full.WaitForExit(15000)) { throw 'The full workspace could not close normally.' }
+}
+Write-Host 'Verified minimal and full workspace menus, safe mode switching and same-window file forwarding.'

@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
@@ -13,10 +14,9 @@ using System.Windows.Forms;
 internal static class PortableLauncher
 {
     static readonly string PortableVersion = Assembly.GetExecutingAssembly().GetName().Version.ToString(2);
-    static readonly string FolderName = "NotepadSASPortable-8.9.8-" + PortableVersion + "-data";
-    const string MarkerName = ".portable-complete";
+    static readonly string FolderName = PortableProfile.Prefix + PortableVersion + PortableProfile.Suffix;
 
-    static string Hash(Stream stream)
+    internal static string Hash(Stream stream)
     {
         using (var sha = SHA256.Create())
             return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "");
@@ -29,17 +29,6 @@ internal static class PortableLauncher
         return stream;
     }
 
-    static void CheckDirectory(string directory)
-    {
-        var current = new DirectoryInfo(directory);
-        while (current != null)
-        {
-            if (current.Exists && (current.Attributes & FileAttributes.ReparsePoint) != 0)
-                throw new IOException("Choose a regular folder instead of a linked folder: " + directory);
-            current = current.Parent;
-        }
-    }
-
     static string EntryPath(string root, string name)
     {
         if (String.IsNullOrEmpty(name) || name.IndexOf(':') >= 0 || Path.IsPathRooted(name))
@@ -50,29 +39,31 @@ internal static class PortableLauncher
         return result;
     }
 
-    static bool Prepare(string root, string digest)
+    static void Prepare(string root, string digest)
     {
-        CheckDirectory(root);
+        PortableProfile.CheckDirectory(root);
         if (Directory.Exists(root))
         {
-            string marker = Path.Combine(root, MarkerName);
+            string marker = Path.Combine(root, PortableProfile.ExtractionMarker);
             if (File.Exists(marker) && File.ReadAllText(marker).Trim() == digest &&
                 File.Exists(Path.Combine(root, "notepad++.exe")) &&
-                File.Exists(Path.Combine(root, "plugins", "SASOutline", "SASOutline.dll")))
-                return false;
-            throw new IOException("The portable folder already exists but is incomplete or belongs to a different build. " +
-                "Move this launcher to a new empty folder and try again. Existing files have been preserved.\r\n\r\n" + root);
+                File.Exists(Path.Combine(root, "plugins", "SASOutline", "SASOutline.dll"))) return;
+            throw new IOException("The portable folder already exists but is incomplete or belongs to a different build: " + root);
         }
-        Directory.CreateDirectory(root);
+
+        string stage = root + ".prepare-" + Guid.NewGuid().ToString("N");
+        Directory.CreateDirectory(Path.GetDirectoryName(root));
+        string previous = PortableProfile.PreviousProfile(root, new Version(PortableVersion));
+        Directory.CreateDirectory(stage);
         using (var stream = Payload())
         using (var archive = new ZipArchive(stream, ZipArchiveMode.Read))
         {
             foreach (var entry in archive.Entries)
             {
-                string destination = EntryPath(root, entry.FullName);
+                string destination = EntryPath(stage, entry.FullName);
                 bool directory = entry.FullName.EndsWith("/") || entry.FullName.EndsWith("\\");
                 string parent = directory ? destination : Path.GetDirectoryName(destination);
-                CheckDirectory(parent);
+                PortableProfile.CheckDirectory(parent);
                 Directory.CreateDirectory(parent);
                 if (directory) continue;
                 using (var input = entry.Open())
@@ -80,15 +71,17 @@ internal static class PortableLauncher
                     input.CopyTo(output);
             }
         }
-        using (var file = new FileStream(Path.Combine(root, MarkerName), FileMode.CreateNew, FileAccess.Write))
+        string backup = PortableProfile.Migrate(previous, stage, root);
+        if (backup != null) File.WriteAllText(Path.Combine(stage, ".migrated-from"), backup, Encoding.UTF8);
+        using (var file = new FileStream(Path.Combine(stage, PortableProfile.ExtractionMarker), FileMode.CreateNew))
         using (var writer = new StreamWriter(file, Encoding.UTF8)) writer.Write(digest);
-        return true;
+        Directory.Move(stage, root);
     }
 
     // Keep the editable welcome document beside this launcher, even with a warm cache.
     static string EnsureWelcome(string root, string launcherDirectory, out bool created)
     {
-        CheckDirectory(launcherDirectory);
+        PortableProfile.CheckDirectory(launcherDirectory);
         string welcome = Path.Combine(launcherDirectory, "Welcome.sas");
         created = false;
         if (File.Exists(welcome))
@@ -129,7 +122,7 @@ internal static class PortableLauncher
     // A stable file association can follow newer, separately distributed builds.
     static string FindNewerBuild(string directory, Version current)
     {
-        CheckDirectory(directory);
+        PortableProfile.CheckDirectory(directory);
         string best = null;
         Version bestVersion = current;
         const string prefix = "NotepadSASPortable-";
@@ -149,12 +142,102 @@ internal static class PortableLauncher
     }
 #endif
 
+    [StructLayout(LayoutKind.Sequential)]
+    struct CopyData
+    {
+        public IntPtr Tag;
+        public int Bytes;
+        public IntPtr Text;
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern IntPtr GetProp(IntPtr window, string name);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern IntPtr SendMessageTimeout(IntPtr window, uint message, IntPtr wParam,
+        ref CopyData data, uint flags, uint timeout, out IntPtr result);
+    [DllImport("user32.dll")]
+    static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")]
+    static extern bool ShowWindowAsync(IntPtr window, int command);
+    [DllImport("user32.dll")]
+    static extern bool IsIconic(IntPtr window);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern bool QueryFullProcessImageName(IntPtr process, int flags, StringBuilder path, ref int length);
+    [DllImport("kernel32.dll")]
+    static extern bool CloseHandle(IntPtr handle);
+
+    internal static Process FindEditor(string profile)
+    {
+        string path = Path.Combine(profile, "notepad++.exe");
+        Process match = null;
+        foreach (var candidate in Process.GetProcessesByName("notepad++"))
+        {
+            IntPtr handle = OpenProcess(0x1000, false, candidate.Id);
+            if (handle != IntPtr.Zero)
+            {
+                try
+                {
+                    int length = 32768;
+                    var image = new StringBuilder(length);
+                    if (match == null && QueryFullProcessImageName(handle, 0, image, ref length) &&
+                        image.ToString().Equals(path, StringComparison.OrdinalIgnoreCase)) match = candidate;
+                }
+                finally { CloseHandle(handle); }
+            }
+            if (!Object.ReferenceEquals(match, candidate)) candidate.Dispose();
+        }
+        return match;
+    }
+
+    static void OpenInEditor(Process editor, bool full, string[] documents)
+    {
+        var timer = Stopwatch.StartNew();
+        IntPtr window = IntPtr.Zero;
+        int mode = 0;
+        while (!editor.HasExited && timer.Elapsed < TimeSpan.FromSeconds(15))
+        {
+            editor.Refresh();
+            window = editor.MainWindowHandle;
+            if (window != IntPtr.Zero) mode = GetProp(window, "SASOutline.PortableWorkspace").ToInt32();
+            if (mode != 0) break;
+            Thread.Sleep(40);
+        }
+        if (mode == 0) throw new IOException("The existing editor has not finished starting. Try again shortly.");
+        if (mode != (full ? 2 : 1))
+            throw new IOException("Close the current portable editor normally before opening the other workspace mode.");
+
+        if (IsIconic(window)) ShowWindowAsync(window, 9);
+        SetForegroundWindow(window);
+        foreach (string path in documents)
+        {
+            IntPtr text = Marshal.StringToHGlobalUni(path);
+            try
+            {
+                var payload = new CopyData { Tag = new IntPtr(0x53415301), Bytes = (path.Length + 1) * 2, Text = text };
+                IntPtr opened;
+                if (SendMessageTimeout(window, 0x004A, IntPtr.Zero, ref payload, 0x0002, 8000, out opened) == IntPtr.Zero ||
+                    opened == IntPtr.Zero)
+                    throw new IOException("The portable editor could not open: " + path);
+            }
+            finally { Marshal.FreeHGlobal(text); }
+        }
+    }
+
     [STAThread]
     static int Main(string[] args)
     {
         try
         {
             bool extractOnly = args.Length == 1 && args[0] == "--extract-only";
+            bool full = args.Length > 0 && args[0] == "--full";
+            string[] paths = args;
+            if (full || extractOnly)
+            {
+                paths = new string[args.Length - 1];
+                Array.Copy(args, 1, paths, 0, paths.Length);
+            }
             string callerDirectory = Environment.CurrentDirectory;
 #if STABLE_LAUNCHER
             if (!extractOnly)
@@ -162,7 +245,7 @@ internal static class PortableLauncher
                 string next = FindNewerBuild(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location), new Version(PortableVersion));
                 if (next != null)
                 {
-                    var newer = new ProcessStartInfo(next, DocumentArguments(args, callerDirectory));
+                    var newer = new ProcessStartInfo(next, (full ? "--full " : "") + DocumentArguments(paths, callerDirectory));
                     newer.WorkingDirectory = callerDirectory;
                     newer.UseShellExecute = false;
                     using (var process = Process.Start(newer)) { process.WaitForExit(); return process.ExitCode; }
@@ -177,8 +260,9 @@ internal static class PortableLauncher
             string mutexName;
             using (var stream = new MemoryStream(Encoding.UTF8.GetBytes(root.ToUpperInvariant())))
                 mutexName = "Local\\SASOutlinePortable-" + Hash(stream);
-            string welcome;
-            bool firstRun, welcomeCreated, held = false;
+
+            Process editor;
+            bool held = false;
             using (var mutex = new Mutex(false, mutexName))
             {
                 try
@@ -186,19 +270,33 @@ internal static class PortableLauncher
                     try { held = mutex.WaitOne(TimeSpan.FromSeconds(60)); }
                     catch (AbandonedMutexException) { held = true; }
                     if (!held) throw new IOException("Another copy is preparing this portable folder. Try again shortly.");
-                    firstRun = Prepare(root, digest);
-                    welcome = EnsureWelcome(root, Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location), out welcomeCreated);
+                    Prepare(root, digest);
+                    bool created;
+                    string welcome = EnsureWelcome(root, Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location), out created);
+                    if (extractOnly) return 0;
+
+                    using (var running = FindEditor(root))
+                    {
+                        if (running != null)
+                        {
+                            string[] documents = Array.ConvertAll(paths, path => Path.GetFullPath(Path.Combine(callerDirectory, path)));
+                            OpenInEditor(running, full, documents);
+                            return 0;
+                        }
+                    }
+
+                    if (!full) PortableProfile.OpenOutlineOnRight(root);
+                    var start = new ProcessStartInfo(Path.Combine(root, "notepad++.exe"),
+                        "-multiInst " + DocumentArguments(paths, callerDirectory));
+                    start.WorkingDirectory = root;
+                    start.UseShellExecute = false;
+                    start.EnvironmentVariables["SAS_OUTLINE_PORTABLE_MODE"] = full ? "full" : "minimal";
+                    start.EnvironmentVariables["SAS_OUTLINE_PORTABLE_EXAMPLE"] = welcome;
+                    editor = Process.Start(start);
                 }
                 finally { if (held) mutex.ReleaseMutex(); }
             }
-            if (extractOnly) return 0;
-            string documents = args.Length == 0 && (firstRun || welcomeCreated)
-                ? Quote(welcome)
-                : DocumentArguments(args, callerDirectory);
-            var start = new ProcessStartInfo(Path.Combine(root, "notepad++.exe"), documents);
-            start.WorkingDirectory = root;
-            start.UseShellExecute = false;
-            using (var editor = Process.Start(start))
+            using (editor)
             {
                 editor.WaitForExit();
                 return editor.ExitCode;
@@ -208,8 +306,7 @@ internal static class PortableLauncher
         {
             if (args.Length == 1 && args[0] == "--extract-only")
                 Console.Error.WriteLine(error.Message);
-            else MessageBox.Show("포터블 실행을 완료하지 못했습니다.\r\n" +
-                "쓰기 가능한 일반 폴더에 EXE를 두고 다시 실행해 주세요.\r\n\r\n" + error.Message,
+            else MessageBox.Show("포터블 실행을 완료하지 못했습니다.\r\n\r\n" + error.Message,
                 "Notepad++ SAS Outline", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         }

@@ -122,7 +122,10 @@ static int sas(void) { int lang = 0; wchar_t name[32768]; const wchar_t *dot;
 static int editable(HWND v) { return sas() && !SendMessageW(v, SCI_GETREADONLY, 0, 0) && SendMessageW(v, SCI_GETSELECTIONS, 0, 0) == 1 && !SendMessageW(v, SCI_SELECTIONISRECTANGLE, 0, 0); }
 static const char *eol(HWND v) { int n = (int)SendMessageW(v, SCI_GETEOLMODE, 0, 0); return n == SC_EOL_CR ? "\r" : n == SC_EOL_LF ? "\n" : "\r\n"; }
 static int indent_width(HWND v) { int n = (int)SendMessageW(v, SCI_GETINDENT, 0, 0); return n > 0 && n <= 8 ? n : 4; }
-static void tell(const wchar_t *message) { SetWindowTextW(breadcrumb, message); }
+static void tell(const wchar_t *message) {
+    SetWindowTextW(breadcrumb, message);
+    if (!mode) SendMessageW(owner_panel, SA_OUTLINE_FEEDBACK, 0, (LPARAM)message);
+}
 static void copy_indent(size_t pos, char *out) { size_t a = pos, i = 0; while (a && doc.text[a - 1] != '\n' && doc.text[a - 1] != '\r') --a; while (a < pos && i < 200 && (doc.text[a] == ' ' || doc.text[a] == '\t')) out[i++] = doc.text[a++]; out[i] = 0; }
 static int analyze(void) {
     HWND v = active(); LRESULT id = buffer(), length; char *text; SaDoc next;
@@ -176,6 +179,7 @@ static void add_row(const char *label, const wchar_t *file, int line, size_t pos
 static void show_mode(int n) {
     mode = n; SendMessageW(mode_combo, CB_SETCURSEL, n, 0);
     ShowWindow(outline_tree, n ? SW_HIDE : SW_SHOW); ShowWindow(results, n ? SW_SHOW : SW_HIDE);
+    SendMessageW(owner_panel, SA_OUTLINE_MODE_CHANGED, n, 0);
 }
 static void fill_results(void) {
     int i; char label[1024]; SaLibraryIndex *index;
@@ -945,6 +949,32 @@ int sa_assist_layout(int width, int height, int top, int margin) {
     MoveWindow(results, margin, result_top, content, height > result_top + margin ? height - result_top - margin : 1, TRUE);
     return result_top - top;
 }
+void sa_assist_compact_layout(int width, int height, int top, int bottom, int margin) {
+    int content = width > 2 * margin ? width - 2 * margin : 1;
+    int caption = navigation_height + margin / 2;
+    if (!initialized) return;
+    ShowWindow(mode_combo, SW_HIDE);
+    ShowWindow(settings_button, SW_HIDE);
+    ShowWindow(shortcuts_button, SW_HIDE);
+    ShowWindow(move_children_checkbox, SW_HIDE);
+    ShowWindow(breadcrumb, mode ? SW_SHOW : SW_HIDE);
+    MoveWindow(breadcrumb, margin, top, content, caption, TRUE);
+    top += caption;
+    MoveWindow(results, margin, top, content, height > top + bottom ? height - top - bottom : 1, TRUE);
+}
+
+void sa_assist_show_mode(int next) {
+    if (!initialized || next < 0 || next > 4) return;
+    if (next == 3 && mode != 3) {
+        clear_rows();
+        show_mode(next);
+        tell(L"Run Find References to list occurrences here.");
+        return;
+    }
+    show_mode(next);
+    fill_results();
+}
+
 int sa_assist_command(WPARAM wp, LPARAM lp) {
     (void)lp;
     if (LOWORD(wp) == MOVE_CHILDREN_ID && HIWORD(wp) == BN_CLICKED) {

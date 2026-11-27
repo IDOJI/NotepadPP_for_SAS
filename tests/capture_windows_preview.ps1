@@ -1,7 +1,9 @@
 # Run in an isolated Windows CI desktop. This starts the editor three times.
 param(
     [Parameter(Mandatory)][string]$Launcher,
-    [Parameter(Mandatory)][string]$OutputDirectory
+    [Parameter(Mandatory)][string]$OutputDirectory,
+    [int]$Width = 1240,
+    [string]$ThemeId
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing.Common
@@ -100,10 +102,12 @@ $baseConfig = [IO.File]::ReadAllBytes($configPath)
 $palettes = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../themes/SASThemes.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 
 try {
-    foreach ($palette in $palettes) {
+    foreach ($palette in ($palettes | Where-Object { !$ThemeId -or $_.id -eq $ThemeId })) {
         $config = [Xml.XmlDocument]::new()
         $config.Load($configPath)
         $gui = $config.SelectSingleNode('/NotepadPlus/GUIConfigs')
+        $remember = $gui.SelectSingleNode('GUIConfig[@name="RememberLastSession"]')
+        if ($remember) { $remember.InnerText = 'no' }
         $mode = $gui.SelectSingleNode('GUIConfig[@name="DarkMode"]')
         if (!$mode) {
             $mode = $gui.AppendChild($config.CreateElement('GUIConfig'))
@@ -129,7 +133,7 @@ try {
         try {
             $window = $editor.MainWindowHandle
             [WindowPreview]::ShowWindow($window, 9) | Out-Null
-            if (![WindowPreview]::MoveWindow($window, 12, 12, 1240, 760, $true)) { throw 'Cannot size the editor window.' }
+            if (![WindowPreview]::MoveWindow($window, 12, 12, $Width, 760, $true)) { throw 'Cannot size the editor window.' }
             $view = [WindowPreview]::FindWindowEx($window, [IntPtr]::Zero, 'Scintilla', [IntPtr]::Zero)
             $deadline = [DateTime]::UtcNow.AddSeconds(8)
             $expected = Get-ColorRef $palette.editor

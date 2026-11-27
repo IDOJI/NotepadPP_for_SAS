@@ -13,6 +13,7 @@
 #include "sas_assist.h"
 #include "sas_scintilla.h"
 #include "sas_shortcuts.h"
+#include "sas_workspace.h"
 
 #define REFRESH_TIMER 1
 #define OUTLINE_IDLE_MS 750
@@ -29,13 +30,21 @@
 #define EXCLUDE_EXPAND_ID 113
 #define EXPAND_LIMIT_ID 114
 #define COPY_SECTION_ID 115
+#define COMPACT_MENU_ID 118
+#define COMPACT_MODE_FIRST 120
+#define COMPACT_DEPTH_FIRST 130
+#define COMPACT_FONT_FIRST 140
+#define COMPACT_CHILDREN_ID 162
+#define COMPACT_SETTINGS_ID 163
+#define COMPACT_SHORTCUTS_ID 164
 #define INCREASE_SECTION_LEVEL_ID 116
 #define DECREASE_SECTION_LEVEL_ID 117
 #define SEARCH_TIMER 43
 #define REVEAL_MESSAGE (WM_APP + 35)
 static HHOOK reveal_hook;
 static HWND search_box, collapse_button, expand_button, expand_current_button;
-static HWND expand_limit_combo;
+static HWND expand_limit_combo, compact_button;
+static int compact, current_mode, has_notice;
 static int expand_limit_level;
 static WNDPROC original_search_proc;
 static size_t search_next;
@@ -160,6 +169,7 @@ static void paint_panel_button(const DRAWITEMSTRUCT *item) {
     HGDIOBJ old_brush, old_pen, old_font;
     if (sidebar_brush) FillRect(dc, &bounds, sidebar_brush);
     GetWindowTextW(item->hwndItem, caption, sizeof(caption) / sizeof(caption[0]));
+    if (item->CtlID == COMPACT_MENU_ID) lstrcpyW(caption, L"⋯");
     if (high_contrast) {
         DrawFrameControl(dc, &bounds, DFC_BUTTON, DFCS_BUTTONPUSH | (pressed ? DFCS_PUSHED : 0));
     } else {
@@ -226,6 +236,14 @@ static void __cdecl hide_outline(void);
 static void update_current_item(void);
 static void refresh_outline(int force);
 static void layout_panel(HWND hwnd);
+
+static void outline_notice(const wchar_t *message) {
+    int was_visible = has_notice;
+    SetWindowTextW(status_label, message);
+    has_notice = message && *message;
+    if (compact && was_visible != has_notice && panel && tree) layout_panel(panel);
+}
+
 static void __cdecl expand_all(void);
 static void expand_current_section(void);
 static void __cdecl collapse_all(void);
@@ -424,7 +442,7 @@ static int save_settings(void) {
     wchar_t value[24], directory[32768], *slash;
     int success = 1;
     if (!settings_path[0]) {
-        SetWindowTextW(status_label, L"Settings apply now; no settings folder is available.");
+        outline_notice(L"Settings apply now; no settings folder is available.");
         return 0;
     }
     lstrcpyW(directory, settings_path);
@@ -438,7 +456,7 @@ static int save_settings(void) {
     success &= WritePrivateProfileStringW(L"Outline", L"SubsectionMinStars", value, settings_path);
     wsprintfW(value,L"%d",expand_limit_level);
     success &= WritePrivateProfileStringW(L"Outline",L"ExpandLimitLevel",value,settings_path);
-    if (!success) SetWindowTextW(status_label, L"Settings apply now, but could not be saved.");
+    if (!success) outline_notice(L"Settings apply now, but could not be saved.");
     return success;
 }
 
@@ -520,6 +538,21 @@ static void layout_panel(HWND hwnd) {
     width = rect.right; height = rect.bottom;
     margin = MulDiv(12, dpi, 96); gap = MulDiv(6, dpi, 96); row = MulDiv(27, dpi, 96);
     content = width > margin * 2 ? width - margin * 2 : 1;
+    if (compact) {
+        int button_width = MulDiv(34, dpi, 96);
+        int footer = has_notice ? row + gap + margin : margin;
+        int search_width = content > button_width + gap ? content - button_width - gap : 1;
+        top = margin + row + margin;
+        MoveWindow(search_box, margin, margin, search_width, row, TRUE);
+        MoveWindow(compact_button, margin + search_width + gap, margin, button_width, row, TRUE);
+        MoveWindow(status_label, margin, height > footer ? height - footer : 0, content, row + gap, TRUE);
+        ShowWindow(status_label, has_notice ? SW_SHOW : SW_HIDE);
+        sa_assist_compact_layout(width, height, top, footer, margin);
+        MoveWindow(tree, margin + marker_width, top, content > marker_width ? content - marker_width : 1,
+                   height > top + footer ? height - top - footer : 1, TRUE);
+        MoveWindow(marker_column, margin, top, marker_width, height > top + footer ? height - top - footer : 1, TRUE);
+        return;
+    }
     label_width = MulDiv(52, dpi, 96); combo_width = MulDiv(52, dpi, 96);
     top = margin;
     MoveWindow(status_label, margin, top, content, row + gap, TRUE);
@@ -960,19 +993,19 @@ static void refresh_outline(int force) {
     buffer = SendMessageW(npp.npp, NPPM_GETCURRENTBUFFERID, 0, 0);
     if (!is_sas()) {
         clear_outline();
-        SetWindowTextW(status_label, L"Open a .sas file or select SAS language.");
+        outline_notice(L"Open a .sas file or select SAS language.");
         return;
     }
     length = SendMessageW(view, SCI_GETLENGTH, 0, 0);
     if (length < 0 || length > MAX_TEXT_BYTES) {
         clear_outline();
-        SetWindowTextW(status_label, L"Outline supports files up to 64 MB.");
+        outline_notice(L"Outline supports files up to 64 MB.");
         return;
     }
     text = (char *)malloc((size_t)length + 1);
     if (!text) {
         clear_outline();
-        SetWindowTextW(status_label, L"Not enough memory to refresh."); return;
+        outline_notice(L"Not enough memory to refresh."); return;
     }
     SendMessageW(view, SCI_GETTEXT, (WPARAM)length + 1, (LPARAM)text);
     text[length] = 0;
@@ -984,7 +1017,7 @@ static void refresh_outline(int force) {
     if (!sas_outline_parse_with_options(text, (size_t)length, &parse_options, &fresh)) {
         free(text);
         clear_outline();
-        SetWindowTextW(status_label, L"Could not parse the outline.");
+        outline_notice(L"Could not parse the outline.");
         return;
     }
     /* A renamed title does not require destroying and rebuilding the tree. */
@@ -1031,7 +1064,7 @@ static void refresh_outline(int force) {
     if (!items) {
         clear_outline();
         SendMessageW(tree, WM_SETREDRAW, TRUE, 0);
-        SetWindowTextW(status_label, L"Not enough memory to display the outline.");
+        outline_notice(L"Not enough memory to display the outline.");
         return;
     }
     last_codepage = codepage;
@@ -1062,9 +1095,10 @@ static void refresh_outline(int force) {
     rebuilding = 0;
     if (outline.count) {
         wsprintfW(status, L"%u sections  |  %u subsections", (unsigned)sections, (unsigned)subsections);
-        SetWindowTextW(status_label, status);
+        outline_notice(compact ? L"" : status);
     } else {
-        SetWindowTextW(status_label, L"No section comments found.\nCheck the minimum counts below.");
+        outline_notice(compact ? L"No SAS sections. Add a heading with /* # Title */." :
+            L"No section comments found.\nCheck the minimum counts below.");
     }
     update_current_item();
 }
@@ -1177,7 +1211,7 @@ static int shift_outline_section(size_t index, int delta) {
             replace_outline_range(view, start, end, replacement, start);
             changed = 1;
         } else {
-            SetWindowTextW(status_label, L"선택 범위에 # 형식이 아닌 제목이 있거나 1–6단계를 벗어납니다.");
+            outline_notice(L"선택 범위에 # 형식이 아닌 제목이 있거나 1–6단계를 벗어납니다.");
         }
     }
     free(snapshot); free(replacement);
@@ -1309,9 +1343,9 @@ static void search_sections(int next) {
         wchar_t *title=wide_title(outline.entries[index].title,last_codepage); int match;
         if(!title) continue;
         CharLowerBuffW(title,(DWORD)wcslen(title)); match=wcsstr(title,query)!=NULL; free(title);
-        if(match) { reveal_index(index); search_next=index+1; SetWindowTextW(status_label,L"검색 결과 선택됨 · Enter: 다음 결과 · Esc: 검색 지우기"); return; }
+        if(match) { reveal_index(index); search_next=index+1; outline_notice(L"검색 결과 선택됨 · Enter: 다음 결과 · Esc: 검색 지우기"); return; }
     }
-    SetWindowTextW(status_label,L"일치하는 섹션이 없습니다.");
+    outline_notice(L"일치하는 섹션이 없습니다.");
 }
 
 static LRESULT CALLBACK search_proc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
@@ -1319,11 +1353,101 @@ static LRESULT CALLBACK search_proc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
     if(msg==WM_KEYDOWN && wp==VK_RETURN) { search_sections(1); return 0; }
     if(msg==WM_KEYDOWN && wp==VK_ESCAPE) { SetWindowTextW(hwnd,L""); return 0; }
     if(msg==WM_CHAR && (wp==VK_RETURN || wp==VK_ESCAPE)) return 0;
+    if (compact && (msg == WM_PAINT || msg == WM_PRINTCLIENT) && !GetWindowTextLengthW(hwnd)) {
+        LRESULT result = CallWindowProcW(original_search_proc, hwnd, msg, wp, lp);
+        HDC dc = msg == WM_PAINT ? GetDC(hwnd) : (HDC)wp;
+        RECT bounds;
+        if (dc && GetFocus() != hwnd) {
+            int saved = SaveDC(dc);
+            SelectObject(dc, ui_font ? ui_font : GetStockObject(DEFAULT_GUI_FONT));
+            GetClientRect(hwnd, &bounds);
+            bounds.left += 7; bounds.right -= 7;
+            SetBkMode(dc, TRANSPARENT);
+            SetTextColor(dc, high_contrast ? GetSysColor(COLOR_WINDOWTEXT) : mix_color(surface_color, text_color, 70));
+            DrawTextW(dc, L"Find a section", -1, &bounds, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
+            RestoreDC(dc, saved);
+        }
+        if (msg == WM_PAINT && dc) ReleaseDC(hwnd, dc);
+        return result;
+    }
     return CallWindowProcW(original_search_proc,hwnd,msg,wp,lp);
+}
+
+static HMENU compact_submenu(HMENU owner, const wchar_t *name) {
+    HMENU popup = CreatePopupMenu();
+    if (!popup) return NULL;
+    if (AppendMenuW(owner, MF_POPUP, (UINT_PTR)popup, name)) return popup;
+    DestroyMenu(popup);
+    return NULL;
+}
+
+static void show_compact_menu(HWND hwnd) {
+    static const wchar_t *views[] = {L"Sections", L"Code Structure", L"Diagnostics", L"References", L"Macro Library"};
+    HMENU menu = CreatePopupMenu(), modes, depths, fonts;
+    RECT button;
+    int i, choice;
+    wchar_t label[24];
+    if (!menu) return;
+    modes = compact_submenu(menu, L"Show");
+    for (i = 0; modes && i < 5; ++i)
+        AppendMenuW(modes, MF_STRING | (i == current_mode ? MF_CHECKED : 0), COMPACT_MODE_FIRST + i, views[i]);
+    AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
+    AppendMenuW(menu, MF_STRING, COLLAPSE_ID, L"Collapse All");
+    AppendMenuW(menu, MF_STRING, EXPAND_ID, L"Expand All");
+    AppendMenuW(menu, MF_STRING, EXPAND_CURRENT_ID, L"Expand Current Section");
+    depths = compact_submenu(menu, L"Expand All Depth");
+    for (i = 0; depths && i <= 6; ++i) {
+        if (i) wsprintfW(label, L"Collapse at level %d", i);
+        else lstrcpyW(label, L"No limit");
+        AppendMenuW(depths, MF_STRING | (i == expand_limit_level ? MF_CHECKED : 0), COMPACT_DEPTH_FIRST + i, label);
+    }
+    AppendMenuW(menu, MF_STRING | (move_children_checked() ? MF_CHECKED : 0), COMPACT_CHILDREN_ID, L"Move Child Sections");
+    fonts = compact_submenu(menu, L"Outline Font Size");
+    for (i = 8; fonts && i <= 28; ++i) {
+        wsprintfW(label, L"%d pt", i);
+        AppendMenuW(fonts, MF_STRING | (i == font_size ? MF_CHECKED : 0), COMPACT_FONT_FIRST + i - 8, label);
+    }
+    AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
+    AppendMenuW(menu, MF_STRING, DOCK_BUTTON_ID, L"Dock to Editor");
+    AppendMenuW(menu, MF_STRING, COMPACT_SHORTCUTS_ID, L"Shortcuts…");
+    AppendMenuW(menu, MF_STRING, COMPACT_SETTINGS_ID, L"SAS Settings…");
+    GetWindowRect(compact_button, &button);
+    choice = TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTALIGN, button.right, button.bottom, hwnd, NULL);
+    DestroyMenu(menu);
+
+    if (choice >= COMPACT_MODE_FIRST && choice < COMPACT_MODE_FIRST + 5) {
+        sa_assist_show_mode(choice - COMPACT_MODE_FIRST);
+    } else if (choice >= COMPACT_DEPTH_FIRST && choice <= COMPACT_DEPTH_FIRST + 6) {
+        SendMessageW(expand_limit_combo, CB_SETCURSEL, choice - COMPACT_DEPTH_FIRST, 0);
+        SendMessageW(hwnd, WM_COMMAND, MAKEWPARAM(EXPAND_LIMIT_ID, CBN_SELCHANGE), (LPARAM)expand_limit_combo);
+    } else if (choice >= COMPACT_FONT_FIRST && choice <= COMPACT_FONT_FIRST + 20) {
+        SendMessageW(font_size_control, CB_SETCURSEL, choice - COMPACT_FONT_FIRST, 0);
+        SendMessageW(hwnd, WM_COMMAND, MAKEWPARAM(FONT_SIZE_ID, CBN_SELCHANGE), (LPARAM)font_size_control);
+    } else if (choice == COMPACT_CHILDREN_ID) {
+        SendDlgItemMessageW(hwnd, 205, BM_SETCHECK, move_children_checked() ? BST_UNCHECKED : BST_CHECKED, 0);
+        sa_assist_command(MAKEWPARAM(205, BN_CLICKED), 0);
+    } else if (choice == COMPACT_SETTINGS_ID) {
+        sa_assist_settings();
+    } else if (choice == COMPACT_SHORTCUTS_ID) {
+        sa_shortcuts_show();
+    } else if (choice) {
+        SendMessageW(hwnd, WM_COMMAND, choice, 0);
+    }
 }
 
 static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
+    case SA_OUTLINE_MODE_CHANGED:
+        current_mode = (int)wp;
+        ShowWindow(marker_column, current_mode ? SW_HIDE : SW_SHOW);
+        if (compact) {
+            EnableWindow(search_box, !current_mode);
+            layout_panel(hwnd);
+        }
+        return TRUE;
+    case SA_OUTLINE_FEEDBACK:
+        if (compact) outline_notice((const wchar_t *)lp);
+        return TRUE;
     case SA_OUTLINE_GET_RECOGNITION: {
         SaOutlineRecognition *options = (SaOutlineRecognition *)lp;
         if (!options) return FALSE;
@@ -1377,7 +1501,7 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         search_box=CreateWindowExW(0,L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|WS_BORDER|ES_AUTOHSCROLL,0,0,200,28,hwnd,(HMENU)SEARCH_ID,instance,NULL);
         SendMessageW(search_box,EM_SETLIMITTEXT,255,0);
         SendMessageW(search_box,EM_SETMARGINS,EC_LEFTMARGIN | EC_RIGHTMARGIN,MAKELPARAM(7,7));
-        SendMessageW(search_box,0x1501 /* EM_SETCUEBANNER */,TRUE,(LPARAM)L"섹션 제목 검색 · Enter: 다음 결과");
+        if (!compact) SendMessageW(search_box,0x1501 /* EM_SETCUEBANNER */,TRUE,(LPARAM)L"섹션 제목 검색 · Enter: 다음 결과");
         SendMessageW(search_box,WM_SETFONT,(WPARAM)ui_font,TRUE);
         SendMessageW(collapse_button,WM_SETFONT,(WPARAM)ui_font,TRUE);
         SendMessageW(expand_button,WM_SETFONT,(WPARAM)ui_font,TRUE);
@@ -1391,6 +1515,19 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         original_tree_proc = (WNDPROC)SetWindowLongPtrW(tree, GWLP_WNDPROC, (LONG_PTR)tree_proc);
         SendMessageW(tree,TVM_SETUNICODEFORMAT,TRUE,0);
         sa_assist_init(npp, instance, hwnd, tree, settings_path);
+        if (compact) {
+            compact_button = CreateWindowExW(0, L"BUTTON", L"Outline options",
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 34, 28,
+                hwnd, (HMENU)COMPACT_MENU_ID, instance, NULL);
+            ShowWindow(status_label, SW_HIDE);
+            ShowWindow(font_label, SW_HIDE);
+            ShowWindow(font_size_control, SW_HIDE);
+            ShowWindow(dock_button, SW_HIDE);
+            ShowWindow(collapse_button, SW_HIDE);
+            ShowWindow(expand_button, SW_HIDE);
+            ShowWindow(expand_current_button, SW_HIDE);
+            ShowWindow(expand_limit_combo, SW_HIDE);
+        }
         apply_outline_font();
         apply_panel_colors(hwnd);
         layout_panel(hwnd);
@@ -1449,7 +1586,7 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if(header->code==TVN_ENDLABELEDITW) {
                 NMTVDISPINFOW *info=(NMTVDISPINFOW *)lp;
                 if(renaming && info->item.pszText && !edit_section(rename_index,info->item.pszText))
-                    SetWindowTextW(status_label,L"이름 변경 실패: 문서 변경 여부와 주석에 사용할 수 있는 제목인지 확인하세요.");
+                    outline_notice(L"이름 변경 실패: 문서 변경 여부와 주석에 사용할 수 있는 제목인지 확인하세요.");
                 renaming=0; SetTimer(hwnd,REFRESH_TIMER,30,NULL);
                 SetWindowLongPtrW(hwnd,DWLP_MSGRESULT,FALSE); return TRUE;
             }
@@ -1506,7 +1643,8 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return FALSE;
     }
     case WM_COMMAND:
-        if(LOWORD(wp)==200 && HIWORD(wp)==CBN_SELCHANGE) {
+        if (LOWORD(wp) == COMPACT_MENU_ID) { show_compact_menu(hwnd); return TRUE; }
+        if (!compact && LOWORD(wp)==200 && HIWORD(wp)==CBN_SELCHANGE) {
             int visible=SendDlgItemMessageW(hwnd,200,CB_GETCURSEL,0,0)==0 ? SW_SHOW : SW_HIDE;
             ShowWindow(search_box,visible); ShowWindow(collapse_button,visible); ShowWindow(expand_button,visible);
             ShowWindow(expand_current_button,visible);
@@ -1521,7 +1659,7 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             TVITEMW item={0};item.mask=TVIF_PARAM;
             item.hItem=(HTREEITEM)SendMessageW(tree,TVM_GETNEXTITEM,TVGN_CARET,0);
             if(item.hItem && SendMessageW(tree,TVM_GETITEMW,0,(LPARAM)&item) && !copy_section((size_t)item.lParam))
-                SetWindowTextW(status_label,L"코드가 변경되었습니다. 아웃라인 갱신 후 다시 복사하세요.");
+                outline_notice(L"코드가 변경되었습니다. 아웃라인 갱신 후 다시 복사하세요.");
             return TRUE;
         }
         if(LOWORD(wp)==EXPAND_LIMIT_ID && HIWORD(wp)==CBN_SELCHANGE) {
@@ -1639,7 +1777,7 @@ static void __cdecl restore_dock(void) {
     if (!(GetWindowLongPtrW(container, GWL_STYLE) & WS_POPUP)) return;
     tab = GetDlgItem(container, 1027);
     if (!tab || !GetClassNameW(tab, class_name, 64) || lstrcmpiW(class_name, WC_TABCONTROLW)) {
-        SetWindowTextW(status_label, L"Double-click the floating window title to dock.");
+        outline_notice(L"Double-click the floating window title to dock.");
         return;
     }
     /* Use the native active-tab dock action; it moves only this panel, and
@@ -1647,7 +1785,7 @@ static void __cdecl restore_dock(void) {
        C++ object layouts or docking-data fields are read or modified. */
     SendMessageW(tab, WM_LBUTTONDBLCLK, MK_LBUTTON, 0);
     if (GetParent(panel) == client)
-        SetWindowTextW(status_label, L"Double-click the floating window title to dock.");
+        outline_notice(L"Double-click the floating window title to dock.");
 }
 static void __cdecl expand_all(void) {
     size_t i; show_outline();
@@ -1729,13 +1867,13 @@ static void __cdecl toggle_sas_comment(void) {
     int result, current_line;
     if (shutting_down) return;
     view = active_view();
-    if (!is_sas()) { SetWindowTextW(status_label, L"Comment shortcut is available for SAS files."); return; }
+    if (!is_sas()) { outline_notice(L"Comment shortcut is available for SAS files."); return; }
     if (SendMessageW(view, SCI_GETREADONLY, 0, 0)) {
-        SetWindowTextW(status_label, L"This document is read-only."); return;
+        outline_notice(L"This document is read-only."); return;
     }
     if (SendMessageW(view, SCI_GETSELECTIONS, 0, 0) != 1 ||
         SendMessageW(view, SCI_SELECTIONISRECTANGLE, 0, 0)) {
-        SetWindowTextW(status_label, L"Select one continuous range of SAS code."); return;
+        outline_notice(L"Select one continuous range of SAS code."); return;
     }
     anchor = SendMessageW(view, SCI_GETANCHOR, 0, 0);
     caret = SendMessageW(view, SCI_GETCURRENTPOS, 0, 0);
@@ -1757,12 +1895,12 @@ static void __cdecl toggle_sas_comment(void) {
             (unsigned char)text[1] == 0xbb && (unsigned char)text[2] == 0xbf) start = 3;
         while (start < end && (text[start] == ' ' || text[start] == '\t')) ++start;
         while (end > start && (text[end - 1] == ' ' || text[end - 1] == '\t')) --end;
-        if (start == end) { free(text); SetWindowTextW(status_label, L"The current line is empty."); return; }
+        if (start == end) { free(text); outline_notice(L"The current line is empty."); return; }
     }
     result = sas_comment_toggle(text, (size_t)length, start, end, &replacement, &replacement_length);
     if (result <= 0) {
         free(text);
-        SetWindowTextW(status_label, result == SAS_COMMENT_CONTEXT ?
+        outline_notice(result == SAS_COMMENT_CONTEXT ?
             L"Select complete code and comments, outside strings or inline data." :
             result == SAS_COMMENT_NESTED ? L"Cannot wrap literal or invalid /* or */ pairs. Check the selected code." :
             L"Could not prepare the comment.");
@@ -1808,7 +1946,7 @@ static void __cdecl toggle_sas_comment(void) {
     free(replacement);
     dirty = 1;
     refresh_outline(1);
-    SetWindowTextW(status_label, result == SAS_COMMENT_FLATTENED ?
+    outline_notice(result == SAS_COMMENT_FLATTENED ?
         L"Commented; inner comment markers removed. Undo restores the original inner comments." : current_line ? (result == SAS_COMMENT_ADDED ?
         L"Current line commented. Run this command again to uncomment." : L"Current line uncommented. Use Undo to restore.") :
         (result == SAS_COMMENT_ADDED ? L"Selection commented. Run this command again to uncomment." : L"Selection uncommented. Use Undo to restore."));
@@ -1824,7 +1962,7 @@ static void shift_heading_levels(int delta) {
         SendMessageW(view, SCI_GETSELECTIONS, 0, 0) != 1 || SendMessageW(view, SCI_SELECTIONISRECTANGLE, 0, 0)) return;
     anchor = SendMessageW(view, SCI_GETANCHOR, 0, 0); caret = SendMessageW(view, SCI_GETCURRENTPOS, 0, 0);
     length = SendMessageW(view, SCI_GETLENGTH, 0, 0);
-    if (anchor == caret) { SetWindowTextW(status_label,L"Select heading lines to change their levels together."); return; }
+    if (anchor == caret) { outline_notice(L"Select heading lines to change their levels together."); return; }
     if (length < 0 || length > MAX_TEXT_BYTES || anchor < 0 || caret < 0 || anchor > length || caret > length) return;
     start = (size_t)(anchor < caret ? anchor : caret); end = (size_t)(anchor > caret ? anchor : caret);
     text = (char *)malloc((size_t)length + 1); if (!text) return;
@@ -1837,7 +1975,7 @@ static void shift_heading_levels(int delta) {
     result = sas_outline_shift_levels(text, (size_t)length, start, end, delta, &replacement, &replacement_length);
     free(text);
     if (result != 1) {
-        SetWindowTextW(status_label,result == -2 ? L"Level limit reached (1-6). The selected hierarchy is unchanged." :
+        outline_notice(result == -2 ? L"Level limit reached (1-6). The selected hierarchy is unchanged." :
             L"Select SAS hash heading comments, such as /* ## Title */."); return;
     }
     SendMessageW(view, WM_SETREDRAW, FALSE, 0);
@@ -1877,7 +2015,36 @@ BOOL WINAPI DllMain(HINSTANCE dll, DWORD reason, LPVOID reserved) {
 }
 __declspec(dllexport) BOOL __cdecl isUnicode(void) { return TRUE; }
 __declspec(dllexport) const wchar_t *__cdecl getName(void) { return L"SAS Outline"; }
-__declspec(dllexport) void __cdecl setInfo(NppData data) { npp = data; }
+static void __cdecl workspace_structure(void) {
+    if (compact) show_outline();
+    sa_assist_structure();
+}
+static void __cdecl workspace_diagnostics(void) {
+    if (compact) show_outline();
+    sa_assist_diagnostics();
+}
+static void __cdecl workspace_references(void) {
+    if (compact) show_outline();
+    sa_assist_references();
+}
+static void __cdecl workspace_definition(void) {
+    if (compact) show_outline();
+    sa_assist_definition();
+}
+
+static void workspace_action(UINT action) {
+    if (action == SAS_MENU_EXAMPLE) {
+        wchar_t path[32768];
+        DWORD length = GetEnvironmentVariableW(L"SAS_OUTLINE_PORTABLE_EXAMPLE", path, 32768);
+        if (!length || length >= 32768 || !SendMessageW(npp.npp, NPPM_DOOPEN, 0, (LPARAM)path))
+            outline_notice(L"Could not open the portable SAS example.");
+        return;
+    }
+    show_outline();
+    sa_assist_show_mode(action == SAS_MENU_LIBRARY ? 4 : 0);
+}
+
+__declspec(dllexport) void __cdecl setInfo(NppData data) { npp = data; compact = sas_workspace_mode() == SAS_WORKSPACE_MINIMAL; }
 __declspec(dllexport) FuncItem *__cdecl getFuncsArray(int *count) {
     if (!commands[0].function) {
         lstrcpyW(commands[0].name, L"Show SAS Outline"); commands[0].function = show_outline;
@@ -1889,10 +2056,10 @@ __declspec(dllexport) FuncItem *__cdecl getFuncsArray(int *count) {
         commands[5].function = toggle_sas_comment; commands[5].shortcut = &comment_shortcut;
         lstrcpyW(commands[6].name, L"SASOutline Settings"); commands[6].function = sa_assist_settings;
         lstrcpyW(commands[7].name, L"Complete SAS code / macro"); commands[7].function = sa_assist_complete; commands[7].shortcut = &complete_shortcut;
-        lstrcpyW(commands[8].name, L"Go to SAS definition"); commands[8].function = sa_assist_definition; commands[8].shortcut = &definition_shortcut;
-        lstrcpyW(commands[9].name, L"Find SAS references"); commands[9].function = sa_assist_references; commands[9].shortcut = &references_shortcut;
-        lstrcpyW(commands[10].name, L"Show SAS structures"); commands[10].function = sa_assist_structure;
-        lstrcpyW(commands[11].name, L"Show SAS diagnostics"); commands[11].function = sa_assist_diagnostics;
+        lstrcpyW(commands[8].name, L"Go to SAS definition"); commands[8].function = workspace_definition; commands[8].shortcut = &definition_shortcut;
+        lstrcpyW(commands[9].name, L"Find SAS references"); commands[9].function = workspace_references; commands[9].shortcut = &references_shortcut;
+        lstrcpyW(commands[10].name, L"Show SAS structures"); commands[10].function = workspace_structure;
+        lstrcpyW(commands[11].name, L"Show SAS diagnostics"); commands[11].function = workspace_diagnostics;
         lstrcpyW(commands[12].name, L"Format SAS selection (indentation)"); commands[12].function = sa_assist_format_selection;
         lstrcpyW(commands[13].name, L"Format SAS block (indentation)"); commands[13].function = sa_assist_format_block;
         lstrcpyW(commands[14].name, L"Format SAS document (indentation)"); commands[14].function = sa_assist_format_document;
@@ -1915,11 +2082,14 @@ __declspec(dllexport) void __cdecl beNotified(NotificationPrefix *event) {
     if(event->header.code==1005) clear_expand_exclusions((LRESULT)event->header.idFrom); /* NPPN_FILECLOSED */
     sa_assist_notify(event);
     sa_shortcuts_notify(event);
-    if (event->header.code == NPPN_READY) { sa_shortcuts_init(npp, instance, commands, COMMAND_COUNT); add_view_menu(); add_file_menu(); show_outline();
+    if (event->header.code == NPPN_READY) { sa_shortcuts_init(npp, instance, commands, COMMAND_COUNT); add_view_menu(); add_file_menu(); show_outline(); sas_workspace_attach(npp, commands, workspace_action);
         if(!reveal_hook) reveal_hook=SetWindowsHookExW(WH_GETMESSAGE,reveal_key_hook,NULL,GetWindowThreadProcessId(npp.npp,NULL)); return; }
     if (panel && (event->header.code == NPPN_DARKMODECHANGED || event->header.code == NPPN_WORDSTYLESUPDATED ||
-        event->header.code == NPPN_BUFFERACTIVATED)) apply_panel_colors(panel);
-    if (event->header.code == NPPN_NATIVELANGCHANGED) { add_view_menu(); add_file_menu(); return; }
+        event->header.code == NPPN_BUFFERACTIVATED)) {
+        apply_panel_colors(panel);
+        sas_workspace_refresh();
+    }
+    if (event->header.code == NPPN_NATIVELANGCHANGED) { add_view_menu(); add_file_menu(); sas_workspace_refresh(); return; }
     if (event->header.code == SCN_UPDATEUI || event->header.code == SCN_FOCUSIN) {
         if (panel && event->header.hwndFrom == active_view()) update_current_item();
         return;
@@ -1928,6 +2098,7 @@ __declspec(dllexport) void __cdecl beNotified(NotificationPrefix *event) {
         shutting_down = 1;
         clear_expand_exclusions(0);
         if(reveal_hook) { UnhookWindowsHookEx(reveal_hook); reveal_hook=NULL; }
+        sas_workspace_detach();
         sa_assist_shutdown();
         sa_shortcuts_shutdown();
         remove_view_menu();

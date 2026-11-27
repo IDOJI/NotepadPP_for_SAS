@@ -2,6 +2,11 @@ name: Capture Windows portable preview
 
 on:
   workflow_dispatch:
+    inputs:
+      candidate:
+        description: Build and verify a candidate from this commit
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -9,13 +14,24 @@ permissions:
 jobs:
   capture:
     runs-on: windows-latest
-    timeout-minutes: 8
+    timeout-minutes: 14
     steps:
       - uses: actions/checkout@v6
-      - name: Capture the checked-in portable on Windows
+      - name: Build and verify the candidate
+        if: inputs.candidate
         shell: pwsh
+        run: ./tests/build_windows_candidate.ps1 -OutputDirectory "$env:RUNNER_TEMP/candidate"
+
+      - name: Capture the portable on Windows
+        shell: pwsh
+        env:
+          CANDIDATE: ${{ inputs.candidate }}
         run: |
-          ./tests/capture_windows_preview.ps1 -Launcher release/NotepadSASPortable.exe -OutputDirectory "$env:RUNNER_TEMP/windows-preview"
+          $launcher = if ($env:CANDIDATE -eq 'true') { "$env:RUNNER_TEMP/candidate/package/NotepadSASPortable.exe" } else { 'release/NotepadSASPortable.exe' }
+          ./tests/capture_windows_preview.ps1 -Launcher $launcher -OutputDirectory "$env:RUNNER_TEMP/windows-preview"
+          if ($env:CANDIDATE -eq 'true') {
+            ./tests/capture_windows_preview.ps1 -Launcher $launcher -OutputDirectory "$env:RUNNER_TEMP/windows-preview/narrow" -ThemeId dawn -Width 855
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: windows-portable-preview
