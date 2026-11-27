@@ -1,100 +1,94 @@
-/* # SAS Outline Welcome */
-/* ## 섹션 만들기 */
-/* 줄 시작에 #을 1~6개 입력하고 Space를 누른 뒤 제목을 쓰면 섹션 주석이 됩니다. */
-/* 예: #을 입력하고 Space를 누른 다음 표시된 주석 안에 제목을 입력합니다. */
-/* 등호·별표 구분선과 위아래 테두리가 있는 블록 주석도 지정한 기준 개수부터 인식됩니다. */
-/* 아래처럼 마지막 줄만 세미콜론으로 끝나는 세 줄 주석도 #과 같은 1단계 섹션입니다. */
-*===========================================================================================================================*
-*	2. DATA IMPORTING
-*===========================================================================================================================*;
-/* 아래 두 줄 형식은 ##과 같은 2단계 섹션입니다. 제목 줄 끝에 세미콜론을 붙입니다. */
-*===========================================================================================================================*
-*기초정보: 분석대상자군 정보, 임상시험 현황 정보, 선정제외기준, 기초정보 등;
-/* 별표만 있는 구분선 뒤의 제목도 2단계 섹션입니다. 구분선과 제목 줄을 각각 세미콜론으로 끝냅니다. */
-****************************************************************************************************;
-* 부모의 키 SDS 계산 위한 IMPORT;
-/* ### 하이픈으로 긴 구분선 만들기 */
-/* 코드 덩어리 사이에 가로선을 넣어 경계를 표시할 때 사용합니다. */
-/* 1. 입력 전: 주석 밖의 빈 줄에 하이픈 네 개만 직접 입력합니다: ---- */
-/* 2. Enter를 누른 후: 아래처럼 긴 구분선으로 바뀌고 커서는 다음 줄로 이동합니다. */
+/* # SAS Outline */
+/* Click Summary statistics in the outline to jump to the PROC MEANS step. */
+/* Press Ctrl+Shift+O to show or hide the panel. */
+
+/* ## Write a heading */
+/* At the start of a line, type # and press Space. Type a title inside the comment. */
+/* Use ## for a child and ### for its child. Headings can go six levels deep. */
+
+/* ### Comment banners */
+/* A three-line banner makes a top-level heading. End the last line with a semicolon. */
+*======================================================================*
+* Class records
+*======================================================================*;
+/* These two-line banners each make a second-level heading. */
+*======================================================================*
+* Import measurements;
+************************************************************************;
+* Check age groups;
+
+/* ### Dividers */
+/* On a blank line outside a comment, type ---- and press Enter. The result looks like this. */
 *----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------;
-/* 위 줄의 별표(*)와 세미콜론(;)은 SAS 주석 표시이므로 구분선은 실행되지 않습니다. */
-/* 이 안내처럼 주석 안에 입력하거나, ---- 제목처럼 글자를 붙이면 변환되지 않습니다. */
-/* 제목의 @ 개수는 아웃라인에서 숨겨지고 색상은 1개 빨강, 2개 청록, 3개 연두, 4개 분홍, 5개 이상 보라입니다. */
-/* # @ 빨강 예시 */
-/* ## @@ 청록 예시 */
-/* ### @@@ 연두 예시 */
-/* #### @@@@ 분홍 예시 */
-/* ##### @@@@@ 보라 예시 */
 
-/* ## 이동과 검색 */
-/* Ctrl+Shift+O를 누를 때마다 SAS Outline 패널의 보이기/숨기기가 전환됩니다. */
-/* 패널을 닫은 상태에서도 Ctrl+Shift+O로 다시 열 수 있습니다. Shortcuts의 [Show/hide SAS Outline]에서 키를 바꿀 수 있습니다. */
-/* 제목을 한 번 클릭하면 해당 코드가 화면 맨 위에 오고 왼쪽 빨간 점은 현재 커서의 섹션을 표시합니다. */
-/* 검색 칸에서 제목을 찾고 Reveal current section 단축키로 현재 섹션을 아웃라인에서 표시합니다. */
-/* 검색 후 Enter를 누르면 다음 결과로, Esc를 누르면 검색 지우기로 이동합니다. */
-/* Ctrl+Shift+S는 코드 커서가 있는 섹션을 아웃라인에 찾아 표시합니다. */
-/* Dock to editor 또는 View 메뉴에서 아웃라인을 다시 고정할 수 있습니다. */
+/* ### Heading colors */
+/* Add @ signs to color a title in the outline. The signs appear only in the source. */
+/* # @ Red */
+/* ## @@ Teal */
+/* ### @@@ Lime */
+/* #### @@@@ Pink */
+/* ##### @@@@@ Purple */
 
-/* ## 아웃라인 접기와 펼치기 */
-/* 접기는 아웃라인 목록에서 하위 제목을 잠시 숨기는 기능입니다. SAS 코드나 제목을 삭제하지 않습니다. */
-/* [전체 접기]: 모든 하위 목록을 접어 # (1단계) 제목만 남깁니다. */
-/* [전체 펼치기]: 아래 드롭다운에서 정한 단계까지 아웃라인 제목을 보여 줍니다. */
-/* 드롭다운은 [전체 펼치기] 버튼의 기준입니다. 값을 고르기만 하면 목록은 바뀌지 않습니다. */
-/* 사용 순서: 드롭다운에서 기준 선택 → [전체 펼치기] 클릭. 선택한 단계의 제목은 보이고 그 아래는 접힙니다. */
-/* 예: [## (2단계)부터 접기] → [전체 펼치기]를 누르면 #와 ## 제목이 보이고 ### 이하는 숨겨집니다. */
-/* 예: [### (3단계)부터 접기] → [전체 펼치기]를 누르면 #, ##, ### 제목까지 보입니다. */
-/* [# (1단계)부터 접기]는 # 제목만, [전체 펼치기 제한: 없음]은 모든 단계의 제목을 보여 줍니다. */
-/* [현재 섹션 펼치기]: 코드 커서가 있는 섹션과 그 하위 제목을 펼칩니다. 위의 단계 제한과 관계없이 동작합니다. */
-/* 아웃라인에서 제목 옆 펼침 표시를 누르면 해당 제목의 하위 목록만 직접 접거나 펼칠 수 있습니다. */
-/* 제목 우클릭 → [전체 펼치기에서 제외]를 체크하면 [전체 펼치기]를 눌러도 그 섹션은 접힌 채로 남습니다. */
-/* 제외를 해제하거나 [현재 섹션 펼치기]를 사용하면 해당 섹션을 다시 펼칠 수 있습니다. */
+/* # Work with the outline */
+/* ## Find a section */
+/* Click a title to bring its code to the top of the editor. The red dot marks the current section. */
+/* Type part of a title in the search box. Enter finds the next match. Esc clears the search. */
+/* Press Ctrl+Shift+S to find the cursor's section in the outline. */
+/* To put a floating panel back beside the editor, click Dock to editor. */
 
-/* ## 코드 편집 */
-/* 해시(#) 제목을 다른 제목 가운데에 놓으면 그 제목의 하위로 들어갑니다. 줄 가장자리에서는 순서를 바꿉니다. */
-/* 해시(#) 제목을 우클릭해 [# 추가] 또는 [# 제거]를 선택하면 제목 단계를 한 단계 바꿉니다. */
-/* [하위 섹션 함께 이동]이 켜져 있으면 드래그나 우클릭으로 단계를 바꿀 때 하위 제목도 함께 조정됩니다. */
-/* 제목 우클릭 메뉴에서 하위 코드를 포함해 복사·이름 변경·삭제할 수 있습니다. */
-/* 텍스트를 선택하고 Ctrl+Shift+C를 누르면 주석 처리하고, 같은 선택 영역에서 다시 누르면 주석을 해제합니다. */
-/* 제목이 포함된 여러 줄을 선택하고 Ctrl+Shift++ 또는 Ctrl+Shift+-로 # 계층을 함께 바꿉니다. */
-/* 하나라도 1~6단계 범위를 벗어나면 전체 변경을 멈춰 상대 계층을 유지합니다. */
-/* 선택 영역이 유지되며 Ctrl+Z 한 번으로 계층 변경을 되돌릴 수 있습니다. */
-/* Ctrl+Alt+Shift+아래 방향키는 현재 섹션부터 다음 같은 단계 또는 상위 단계 제목 앞까지 선택합니다. */
+/* ## Fold headings */
+/* Click the arrow beside a title to fold or unfold its children. */
+/* Collapse All shows only top-level titles. To show two levels, choose ## and click Expand All. */
+/* Choose no limit to show every level. To keep a branch folded, right-click it and exclude it from Expand All. */
+/* Expand Current Section opens the branch at the cursor, including its deeper headings. */
 
-/* ## SAS 도구와 단축키 */
-/* Ctrl+Tab은 다음 탭, Ctrl+Shift+Tab은 이전 탭으로 이동합니다. 양 끝에서는 반대쪽으로 돌아갑니다. */
-/* 보기 목록에서 Sections, SAS 구조, 진단, 참조·정의, 매크로 라이브러리를 선택합니다. */
-/* 메인 패널의 Font (pt)에서 아웃라인 글꼴 크기를 바꾸고, Settings에서 매크로 폴더와 편집 도움 기능을 설정합니다. */
-/* 제목 인식 기준을 조정해야 할 때만 Settings → [고급 옵션...]을 엽니다. 평소에는 변경할 필요가 없습니다. */
-/* 고급 옵션의 등호(=)·별표(*) 최소 개수를 바꾼 뒤 [적용]을 누르면 저장되고 아웃라인에 바로 반영됩니다. */
-/* 기존 인식 기준은 그대로 유지됩니다. #으로 직접 지정한 제목 단계는 이 최소 개수와 관계없이 인식됩니다. */
-/* File 메뉴의 New 바로 아래 [New SAS file...]에서 저장 위치와 이름을 고르면 .sas 파일을 만들고 바로 엽니다. */
-/* 같은 기능을 Plugins > SAS Outline > New SAS file...에서도 사용할 수 있습니다. */
-/* Ctrl+Alt+Shift+S를 누르면 단축키 지정 창(Shortcuts)이 열립니다. 패널의 Shortcuts 버튼으로도 열 수 있습니다. */
-/* 현재 키를 확인하고 단축키 셀을 더블 클릭한 뒤 원하는 키를 눌렀다 놓으면 등록됩니다. */
-/* 위 단축키는 기본값이며 Shortcuts에서 변경한 경우 현재 등록된 키를 사용하세요. */
-/* 구조 경고는 참고용이며 SAS 코드를 실행하지 않습니다. */
+/* ## Move a section */
+/* Drop a # heading on the center of another title to make it a child. Drop near an edge to reorder it. */
+/* To change depth in place, right-click the heading and choose the command to add or remove one #. */
+/* Try dragging Macro completion onto Work with the outline. Its heading changes from # to ##, */
+/* and Write a definition moves from ## to ###. Press Ctrl+Z to put them back. */
+/* Children move with their parent by default. Clear the checkbox above the outline to move just the parent. */
+/* Right-click a title to rename it, delete it, or copy the section with its code. */
+/* In the editor, select heading lines and use Ctrl+Shift++ or Ctrl+Shift+- to change their depth together. */
+/* The selection must fit within levels 1 through 6. Ctrl+Z undoes the change in one step. */
+/* Ctrl+Alt+Shift+Down selects the current section through its last child. */
 
-/* ## 매크로 자동완성과 기본 골격 */
-/* 빈 줄에서 %ma를 입력하고 목록의 %MACRO를 Tab·Enter 또는 마우스로 선택하세요. */
-/* %MACRO (); 와 %MEND;가 함께 입력되고 커서는 매크로 이름을 쓸 위치에 놓입니다. */
-/* 자동완성 명령어·스니펫·종료문은 대문자로 입력됩니다. 직접 입력한 이름과 기존 코드, 매크로 인자 기본값의 대소문자는 보존합니다. */
-/* 이름 입력 → Tab → 괄호 안 인자 입력 → Tab → 본문 입력 순서입니다. Shift+Tab은 이전 입력 위치, Esc는 이동 종료입니다. */
-/* %DO는 %END까지, %IF는 조건과 %THEN %DO / %END까지, %LET은 이름=값; 형태로 완성됩니다. */
-/* 이 네 가지 골격은 Settings의 Complete DO / macro blocks and statement templates에서 켜고 끕니다. */
-/* 이미 인자가 적혀 있는 줄에서는 기존 내용을 보존하고 이름만 완성합니다. 그 밖의 기본 매크로 명령은 이름을 완성합니다. */
-/* 목록이 필요할 때 Plugins > SAS Outline > Complete SAS code / macro로 직접 불러올 수도 있습니다. */
-/* ## 매크로 라이브러리 */
-/* Settings에서 매크로가 들어 있는 C: 또는 D:의 일반 폴더 경로를 추가하고 설정을 저장합니다. */
-/* 보기 목록에서 Macro Library를 선택하면 검색된 매크로를 볼 수 있습니다. */
-/* 코드에서 %와 매크로 이름 일부를 입력한 뒤 후보를 선택하면 실제 정의에 있는 인자 목록이 함께 입력됩니다. */
-/* 서로 다른 인자 정의가 중복된 매크로는 추측하지 않고 이름만 입력합니다. */
-/* 목록에서 매크로를 선택하면 해당 파일을 열 수 있습니다. */
-/* 폴더가 바뀐 경우 Plugins > SAS Outline > Rescan SAS macro library를 사용합니다. */
+/* ## Files, tabs, and settings */
+/* Choose File > New SAS file... to name and open a new file. */
+/* Ctrl+Tab moves right through the open tabs. On the last tab it takes you back to the first. */
+/* Ctrl+Shift+Tab moves left. On the first tab it takes you to the last. */
+/* Use the view list to switch between sections, SAS structure, diagnostics, references, and the macro library. */
+/* To reindent code, select the lines and choose Plugins > SAS Outline > Format SAS selection (indentation). */
+/* Font (pt) sets the outline text size. Under Settings, use the advanced options to set minimum banner lengths. */
+/* Click Apply to use the new lengths. Explicit # headings always use the depth you type. */
+/* To change a shortcut, press Ctrl+Alt+Shift+S, double-click its shortcut cell, then press and release the new keys. */
 
-/* # 실행 예제: SASHELP.CLASS */
-/* ## 데이터 만들기 */
+/* # Macro completion */
+/* ## Write a definition */
+/* On a blank line, type %ma and choose %MACRO with Tab, Enter, or a click. */
+/* Type the name, press Tab for the parameters, then Tab again for the body. %MEND is already in place. */
+/* Shift+Tab moves back a field. Esc ends field navigation. */
+/* Try %DO for a paired %END, %IF for a conditional block, or %LET for a name and value. */
+/* Under Settings, Complete DO / macro blocks and statement templates controls these four templates. */
+/* Generated SAS keywords are uppercase. Completing a name on a line with arguments keeps those arguments. */
+/* To open suggestions manually, choose Plugins > SAS Outline > Complete SAS code / macro. */
+
+/* ## Use your own macros */
+/* Add a macro folder on C: or D: in Settings and rescan. Select Macro Library to browse the definitions. */
+/* Click a macro in the list to open its file. In the editor, type % and part of its name to complete a call. */
+/* The completion includes the defined parameters. If definitions disagree on parameters, it inserts just the name. */
+/* After changing a library folder, choose Plugins > SAS Outline > Rescan SAS macro library. */
+
+/* # Example using SASHELP.CLASS */
+/* ## Comment and uncomment code (Ctrl+Shift+C) */
+/* Click anywhere on the OPTIONS line below. Press Ctrl+Shift+C to comment out that line. */
+/* Press Ctrl+Shift+C again to remove the comment and restore the statement. */
 options nodate nonumber;
+
+/* To toggle several lines, select the whole PROC MEANS step under Summary statistics, */
+/* from PROC MEANS through RUN. Press Ctrl+Shift+C twice, keeping the selection between presses. */
+
+/* ## Group the students by age */
 %let example_name = class_demo;
 
 data work.&example_name.;
@@ -104,13 +98,13 @@ data work.&example_name.;
     else age_group = "Older";
 run;
 
-/* ## 요약 통계 */
+/* ## Summary statistics */
 proc means data=work.&example_name. n mean std;
     class sex;
     var age height weight;
 run;
 
-/* ## 매크로 예제 */
+/* ## Print a sample */
 %macro show_sample(data=, maxobs=5);
     proc print data=&data. (obs=&maxobs.);
     run;

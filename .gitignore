@@ -1,5 +1,7 @@
-# Release files
-/release/
+# Local release outputs, except the distributed launcher and its history
+/release/*
+!/release/NotepadSASPortable.exe
+!/release/versions.json
 
 # Local build, test, installation and preservation files
 /_local/

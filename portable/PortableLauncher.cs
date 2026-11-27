@@ -1,4 +1,4 @@
-// SAS Outline portable launcher 2.62, licensed under GNU GPL v3.
+// SAS Outline portable launcher, licensed under GNU GPL v3.
 // Extracts into a per-user AppData folder. It never deletes files.
 using System;
 using System.Diagnostics;
@@ -12,7 +12,8 @@ using System.Windows.Forms;
 
 internal static class PortableLauncher
 {
-    const string FolderName = "NotepadSASPortable-8.9.8-2.62-data";
+    static readonly string PortableVersion = Assembly.GetExecutingAssembly().GetName().Version.ToString(2);
+    static readonly string FolderName = "NotepadSASPortable-8.9.8-" + PortableVersion + "-data";
     const string MarkerName = ".portable-complete";
 
     static string Hash(Stream stream)
@@ -151,7 +152,7 @@ internal static class PortableLauncher
 #if STABLE_LAUNCHER
             if (!extractOnly)
             {
-                string next = FindNewerBuild(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location), new Version(2, 62));
+                string next = FindNewerBuild(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location), new Version(PortableVersion));
                 if (next != null)
                 {
                     var forwarded = new StringBuilder();

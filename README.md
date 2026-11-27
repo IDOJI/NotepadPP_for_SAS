@@ -2,6 +2,10 @@
 
 SAS Outline is a 64-bit Notepad++ plugin for navigating and editing SAS source. It builds an outline from SAS comments and provides optional SAS-aware editing helpers.
 
+**Windows x64 portable 2.63** · [Download the EXE](https://github.com/IDOJI/NotepadPP_for_SAS/releases/latest/download/NotepadSASPortable.exe) · [Version history](release/versions.json)
+
+Version 2.63 includes the English [Welcome.sas](examples/Welcome.sas) guide. In a local checkout, open `release/NotepadSASPortable.exe`. In Windows Explorer, look under **Properties > Details > Product version** to check the EXE.
+
 ## Features
 
 - Hierarchical sections from configurable `=` separators, star banners, and SAS block comments containing `#` headings. Three-line statement comments framed by `*===*` and `*===*;` also form level-one (`#`) sections. A two-line banner using `*===*` or a stars-only comment above a terminated single-star title forms a level-two (`##`) section. The `#` markers stay inside SAS comments; the outline hides them from displayed titles.
@@ -13,7 +17,6 @@ SAS Outline is a 64-bit Notepad++ plugin for navigating and editing SAS source. 
 - Recognition thresholds are available under **Settings > 고급 옵션...** (Advanced options); the main panel keeps navigation, outline font size, and fold controls.
 - Choose **File > New SAS file...**, immediately below New, to create and open a new `.sas` file; an existing file is never overwritten. The same command is also available under **Plugins > SAS Outline**.
 - The single-file launcher uses a SAS code-editor icon. Its first launch creates `Welcome.sas` beside the launcher and opens that editable SAS file with a runnable `SASHELP.CLASS` example and a tutorial covering outline syntax, navigation, folding, code-block reordering/copying, settings, macro tools, shortcuts, hyphen separators with a before/after example (`----` then Enter), and `@` colors.
-- This repository contains plugin source, tests, docs, and build tools. It does not contain the bundled Notepad++ application or a prebuilt portable executable.
 
 ## Requirements
 
@@ -28,7 +31,7 @@ Clone the repository, then run from its root:
 .\build.ps1
 ```
 
-On first run, the script extracts the included TinyCC and Windows API header archives, builds the plugin, and runs the parser, editor-assist, outline-host, and shortcut checks. After the checks pass, the plugin is available at `release/SASOutline.dll`. Build tools and intermediate outputs go under `_local/build/`. Both directories are ignored by Git.
+On first run, the script extracts the included TinyCC and Windows API header archives, builds the plugin, and runs the parser, editor-assist, outline-host, and shortcut checks. After the checks pass, the plugin is available at `release/SASOutline.dll`. Build tools and intermediate outputs go under `_local/build/`. Git tracks the portable EXE and its version history under `release/`.
 
 ## Install
 
@@ -47,13 +50,15 @@ For a non-default Notepad++ location, pass `-NotepadDirectory 'C:\Path\To\Notepa
 Download the [latest NotepadSASPortable.exe for Windows x64](https://github.com/IDOJI/NotepadPP_for_SAS/releases/latest/download/NotepadSASPortable.exe). Versioned downloads are listed under [Releases](https://github.com/IDOJI/NotepadPP_for_SAS/releases).
 
 Download the official Notepad++ 8.9.8 x64 portable ZIP and matching source ZIP, build `release/SASOutline.dll`, then run `build-portable-single.ps1` with `-UpstreamZip` and `-SourceZip`. Share `release/NotepadSASPortable.exe`: it is a self-contained portable app. Associate `.sas` files with this fixed path once. For updates, place a newer `NotepadSASPortable-<major>.<minor>-x64.exe` alongside it; the fixed launcher chooses the highest newer version without overwriting existing files. Keep the fixed launcher and update EXEs together in the same folder. Each version stores its unpacked app and separate settings under `%LOCALAPPDATA%\SAS_Notepad_Outline`. On first launch in each launcher folder it creates `Welcome.sas` beside the EXE and opens that copy, even if the app is already cached in AppData. Existing `Welcome.sas` content is never overwritten. Later launches retain normal Notepad++ session behavior. An explicit document argument opens that document; `--extract-only` prepares the app and welcome file without opening the editor. The EXE includes the plugin source, synthetic tests, and matching Notepad++ source archive. Use `-OutputDirectory` to build into a separate folder while preserving earlier releases. When a fixed launcher already exists in `release`, the build preserves it and prints the path to the refreshed single EXE in a timestamped subfolder of the output directory. Portable build intermediates go under `_local/build/portable/`.
+The first entry in `release/versions.json` sets the portable version for the build. Each entry records the version, date, and changes, newest first. Historical dates come from the versioned source commits. For a new release, add an entry, update the version at the top of this README, and push the matching `portable-build-v<major>.<minor>` tag. GitHub Releases uses that entry for its release notes.
+
 ## Documentation
 
 See [USAGE.md](USAGE.md) for feature usage and [COMPLETION.md](COMPLETION.md) for the public-source research, completion behavior, and regression coverage.
 
 ## Third-party components
 
-Build archives are TinyCC 0.9.27 and winapi-full 0.9.27. Their license and notice files are inside the respective archives. Notepad++ and Scintilla are not bundled here; the plugin uses their public plugin and editor message interfaces. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Build archives are TinyCC 0.9.27 and winapi-full 0.9.27. Their license and notice files are inside the respective archives. The portable EXE bundles Notepad++ and its editor components. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Private repository and local development
 

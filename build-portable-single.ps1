@@ -7,6 +7,12 @@ param(
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $taskRoot=$PSScriptRoot
+$historyPath = Join-Path $taskRoot 'release/versions.json'
+$history = Get-Content -LiteralPath $historyPath -Raw -Encoding UTF8 | ConvertFrom-Json
+$version = $history.versions[0].version
+if ($version -isnot [string] -or $version -notmatch '^[0-9]+\.[0-9]+$') {
+    throw 'Expected the newest portable version (major.minor) first in release/versions.json.'
+}
 $launcher=Join-Path $taskRoot 'portable\PortableLauncher.cs'
 $icon=Join-Path $taskRoot 'portable\SASOutline.ico'
 $plugin=Join-Path $taskRoot 'release\SASOutline.dll'
@@ -50,22 +56,23 @@ $config=@'
 </NotepadPlus>
 '@
 Set-Content -LiteralPath (Join-Path $stageRoot 'config.xml') -Value $config -Encoding UTF8
-$guide=@'
-Notepad++ SAS Outline Portable 2.62 (x64)
+Copy-Item -LiteralPath $historyPath -Destination (Join-Path $stageRoot 'versions.json')
+$guide=@"
+Notepad++ SAS Outline Portable $version (x64)
 
 Share the single EXE NotepadSASPortable.exe for a stable file association.
 For future updates, place the newer versioned EXE in the same folder.
 Ctrl+Tab selects the next tab. Ctrl+Shift+Tab selects the previous tab.
 The tabs wrap at both ends.
 It creates no application folder beside the EXE. First launch unpacks into:
-%LOCALAPPDATA%\SAS_Notepad_Outline\NotepadSASPortable-8.9.8-2.62-data
+%LOCALAPPDATA%\SAS_Notepad_Outline\NotepadSASPortable-8.9.8-$version-data
 That local folder holds the program and this Windows account's settings.
 Copy the EXE to another computer to create a separate local copy there.
 The launcher never deletes files. Drop a .sas file on the EXE to open it.
 The first launch creates Welcome.sas beside the EXE and opens that editable copy.
 An existing Welcome.sas is preserved, including when this EXE is moved to another folder.
 The unpacked sources folder includes plugin source and matching Notepad++ source.
-'@
+"@
 Set-Content -LiteralPath (Join-Path $stageRoot 'README-Portable.txt') -Value $guide -Encoding UTF8
 $sourceNote=@'
 SAS Outline 2.47 and PortableLauncher.cs are distributed under GNU GPL version 3.
@@ -96,13 +103,20 @@ Copy-Item -LiteralPath $SourceZip -Destination (Join-Path $stageRoot 'sources\no
 $payload=Join-Path $runRoot 'payload.zip'
 [IO.Compression.ZipFile]::CreateFromDirectory($stageRoot,$payload,[IO.Compression.CompressionLevel]::Optimal,$false)
 $framework=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
-$exe=Join-Path $releaseRoot 'NotepadSASPortable-2.62-x64.exe'
+$versionSource = Join-Path $runRoot 'PortableVersion.cs'
+@"
+using System.Reflection;
+[assembly: AssemblyVersion("$version.0.0")]
+[assembly: AssemblyFileVersion("$version.0.0")]
+[assembly: AssemblyInformationalVersion("$version")]
+"@ | Set-Content -LiteralPath $versionSource -Encoding ASCII
+$exe=Join-Path $releaseRoot "NotepadSASPortable-$version-x64.exe"
 if(Test-Path -LiteralPath $exe){throw 'Versioned EXE already exists; choose a new output name instead of overwriting it.'}
-& (Join-Path $framework 'csc.exe') /nologo /target:winexe /platform:x64 /optimize+ "/out:$exe" "/win32icon:$icon" "/resource:$payload,payload.zip" /reference:System.Windows.Forms.dll /reference:System.IO.Compression.dll $launcher
+& (Join-Path $framework 'csc.exe') /nologo /target:winexe /platform:x64 /optimize+ "/out:$exe" "/win32icon:$icon" "/resource:$payload,payload.zip" /reference:System.Windows.Forms.dll /reference:System.IO.Compression.dll $launcher $versionSource
 if($LASTEXITCODE -ne 0){throw 'Portable launcher compilation failed.'}
 $stableExe=Join-Path $releaseRoot 'NotepadSASPortable.exe'
 $stableCandidate=Join-Path $runRoot 'NotepadSASPortable.exe'
-& (Join-Path $framework 'csc.exe') /nologo /target:winexe /platform:x64 /optimize+ /define:STABLE_LAUNCHER "/out:$stableCandidate" "/win32icon:$icon" "/resource:$payload,payload.zip" /reference:System.Windows.Forms.dll /reference:System.IO.Compression.dll $launcher
+& (Join-Path $framework 'csc.exe') /nologo /target:winexe /platform:x64 /optimize+ /define:STABLE_LAUNCHER "/out:$stableCandidate" "/win32icon:$icon" "/resource:$payload,payload.zip" /reference:System.Windows.Forms.dll /reference:System.IO.Compression.dll $launcher $versionSource
 if($LASTEXITCODE -ne 0){throw 'Stable launcher compilation failed.'}
 if(Test-Path -LiteralPath $stableExe){
     $freshRelease=Join-Path $releaseRoot $runName

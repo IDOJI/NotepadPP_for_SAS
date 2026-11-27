@@ -1,0 +1,168 @@
+{
+  "product": "Notepad++ for SAS Portable (Windows x64)",
+  "versions": [
+    {
+      "version": "2.63",
+      "date": "2026-11-27",
+      "changes": [
+        "Rewrote Welcome.sas in English with shorter examples for toggling SAS comments with Ctrl+Shift+C, moving nested sections, switching tabs, and completing macros.",
+        "The launcher now shows its portable version in Windows Properties > Details. The version history is available in release/versions.json."
+      ]
+    },
+    {
+      "version": "2.62",
+      "date": "2026-11-27",
+      "changes": [
+        "Ctrl+Tab selects the tab to the right and Ctrl+Shift+Tab selects the tab to the left. Both shortcuts wrap at the ends of the tab bar."
+      ]
+    },
+    {
+      "version": "2.61",
+      "date": "2026-11-27",
+      "changes": [
+        "Drop a # heading onto the center of another title to make it a subsection.",
+        "Right-click a # heading to add or remove one level. Moving a heading or changing its level adjusts its children by default."
+      ]
+    },
+    {
+      "version": "2.60",
+      "date": "2026-11-13",
+      "changes": [
+        "Generated SAS keywords, snippets, and closing statements now use uppercase."
+      ]
+    },
+    {
+      "version": "2.59",
+      "date": "2026-11-13",
+      "changes": [
+        "Macro completion keeps the selected suggestion while you type. Expanded the %MACRO, %DO, %IF, and %LET templates."
+      ]
+    },
+    {
+      "version": "2.58",
+      "date": "2026-11-13",
+      "changes": [
+        "Added New SAS file to the File menu, directly below New."
+      ]
+    },
+    {
+      "version": "2.57",
+      "date": "2026-11-13",
+      "changes": [
+        "Press Ctrl+Shift+O to show or hide the SAS Outline panel."
+      ]
+    },
+    {
+      "version": "2.56",
+      "date": "2026-11-13",
+      "changes": [
+        "Moved the minimum separator lengths for recognizing headings into Advanced options."
+      ]
+    },
+    {
+      "version": "2.55",
+      "date": "2026-11-13",
+      "changes": [
+        "Added examples of folding, expanding, and limiting the visible heading depth to Welcome.sas."
+      ]
+    },
+    {
+      "version": "2.54",
+      "date": "2026-11-13",
+      "changes": [
+        "Recognize two-line comment banners with an equals or stars-only border as second-level headings."
+      ]
+    },
+    {
+      "version": "2.53",
+      "date": "2026-11-13",
+      "changes": [
+        "Recognize three-line SAS statement comment banners as top-level headings. Added shortcuts for toggling comments and changing key bindings to Welcome.sas."
+      ]
+    },
+    {
+      "version": "2.52",
+      "date": "2026-11-10",
+      "changes": [
+        "Added a before-and-after example for turning four hyphens into a full-width divider."
+      ]
+    },
+    {
+      "version": "2.51",
+      "date": "2026-11-10",
+      "changes": [
+        "Create an editable Welcome.sas beside the launcher and open it on first use. Keep an existing copy when present."
+      ]
+    },
+    {
+      "version": "2.50",
+      "date": "2026-10-30",
+      "changes": [
+        "Added a fixed-name launcher for .sas file associations. It opens documents with the newest higher-versioned launcher in the same folder."
+      ]
+    },
+    {
+      "version": "2.49",
+      "date": "2026-10-30",
+      "changes": [
+        "Expanded the welcome guide with instructions for changing heading levels, searching the outline, and using macro libraries."
+      ]
+    },
+    {
+      "version": "2.48",
+      "date": "2026-10-15",
+      "changes": [
+        "Added a command to name, create, and open a new .sas file."
+      ]
+    },
+    {
+      "version": "2.46",
+      "date": "2026-10-02",
+      "changes": [
+        "Shortened the welcome guide to one sentence per feature."
+      ]
+    },
+    {
+      "version": "2.45",
+      "date": "2026-10-02",
+      "changes": [
+        "Added welcome guide instructions for watching macro folders, navigating snippet fields, and formatting code."
+      ]
+    },
+    {
+      "version": "2.44",
+      "date": "2026-10-02",
+      "changes": [
+        "Added hands-on examples for heading levels, outline navigation, and moving or copying code blocks."
+      ]
+    },
+    {
+      "version": "2.43",
+      "date": "2026-10-02",
+      "changes": [
+        "Updated the README's welcome tutorial description to cover navigation, folding, moving code blocks, and macro tools."
+      ]
+    },
+    {
+      "version": "2.42",
+      "date": "2026-10-02",
+      "changes": [
+        "Added examples of hyphen dividers and @ heading colors to Welcome.sas."
+      ]
+    },
+    {
+      "version": "2.41",
+      "date": "2026-10-02",
+      "changes": [
+        "Added a SAS editor icon and a first-launch welcome file with a runnable SAS example."
+      ]
+    },
+    {
+      "version": "2.40",
+      "date": "2026-10-02",
+      "changes": [
+        "Added a single-file Windows launcher that unpacks Notepad++ and SAS Outline under the current user's AppData folder."
+      ]
+    }
+  ]
+}
