@@ -44,6 +44,8 @@ For a non-default Notepad++ location, pass `-NotepadDirectory 'C:\Path\To\Notepa
 
 ## Single-file portable build
 
+Download `NotepadSASPortable.exe` for Windows x64 from the latest [GitHub release](https://github.com/IDOJI/NotepadPP_for_SAS/releases/latest).
+
 Download the official Notepad++ 8.9.8 x64 portable ZIP and matching source ZIP, build `release/SASOutline.dll`, then run `build-portable-single.ps1` with `-UpstreamZip` and `-SourceZip`. Share `release/NotepadSASPortable.exe`: it is a self-contained portable app. Associate `.sas` files with this fixed path once. For updates, place a newer `NotepadSASPortable-<major>.<minor>-x64.exe` alongside it; the fixed launcher chooses the highest newer version without overwriting existing files. Keep the fixed launcher and update EXEs together in the same folder. Each version stores its unpacked app and separate settings under `%LOCALAPPDATA%\SAS_Notepad_Outline`. On first launch in each launcher folder it creates `Welcome.sas` beside the EXE and opens that copy, even if the app is already cached in AppData. Existing `Welcome.sas` content is never overwritten. Later launches retain normal Notepad++ session behavior. An explicit document argument opens that document; `--extract-only` prepares the app and welcome file without opening the editor. The EXE includes the plugin source, synthetic tests, and matching Notepad++ source archive. Use `-OutputDirectory` to build into a separate folder while preserving earlier releases. When a fixed launcher already exists in `release`, the build preserves it and prints the path to the refreshed single EXE in a timestamped subfolder of the output directory. Portable build intermediates go under `_local/build/portable/`.
 ## Documentation
 

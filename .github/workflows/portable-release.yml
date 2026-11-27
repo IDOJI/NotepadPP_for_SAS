@@ -1,0 +1,65 @@
+name: Publish Windows portable
+
+on:
+  push:
+    tags:
+      - 'portable-build-v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build plugin and run checks
+        shell: pwsh
+        run: ./build.ps1
+
+      - name: Download and verify Notepad++ 8.9.8
+        shell: pwsh
+        run: |
+          $binary = Join-Path $env:RUNNER_TEMP 'npp.8.9.8.portable.x64.zip'
+          $source = Join-Path $env:RUNNER_TEMP 'notepad-plus-plus-8.9.8-source.zip'
+          Invoke-WebRequest 'https://github.com/notepad-plus-plus/notepad-plus-plus/releases/download/v8.9.8/npp.8.9.8.portable.x64.zip' -OutFile $binary
+          Invoke-WebRequest 'https://codeload.github.com/notepad-plus-plus/notepad-plus-plus/zip/refs/tags/v8.9.8' -OutFile $source
+          if ((Get-FileHash $binary).Hash -ne 'b269383239464a945d17cfabfccf53935b83d80d907922310fdfd50d80274c66') {
+            throw 'Notepad++ portable archive checksum mismatch.'
+          }
+          if ((Get-FileHash $source).Hash -ne '6e7d11d563899cb9d997091d60c865ebc69c00c76fe836308d14534977806cbc') {
+            throw 'Notepad++ source archive checksum mismatch.'
+          }
+
+      - name: Package and verify the portable launcher
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF_NAME -notmatch '^portable-build-v(?<version>[0-9]+\.[0-9]+)$') {
+            throw 'Expected a portable-build-v<major>.<minor> tag.'
+          }
+          $version = $Matches.version
+          ./build-portable-single.ps1 -UpstreamZip (Join-Path $env:RUNNER_TEMP 'npp.8.9.8.portable.x64.zip') -SourceZip (Join-Path $env:RUNNER_TEMP 'notepad-plus-plus-8.9.8-source.zip')
+          $versioned = "release/NotepadSASPortable-$version-x64.exe"
+          if (!(Test-Path $versioned -PathType Leaf)) { throw 'The build version does not match the tag.' }
+          $launcher = Resolve-Path 'release/NotepadSASPortable.exe'
+          $process = Start-Process -FilePath $launcher.Path -ArgumentList '--extract-only' -Wait -PassThru
+          if ($process.ExitCode -ne 0 -or !(Test-Path 'release/Welcome.sas' -PathType Leaf)) {
+            throw 'The portable launcher did not extract its embedded application.'
+          }
+          $cache = Join-Path $env:LOCALAPPDATA "SAS_Notepad_Outline/NotepadSASPortable-8.9.8-$version-data"
+          $dll = Join-Path $cache 'plugins/SASOutline/SASOutline.dll'
+          if (!(Test-Path (Join-Path $cache 'notepad++.exe') -PathType Leaf) -or
+              (Get-FileHash $dll).Hash -ne (Get-FileHash 'release/SASOutline.dll').Hash) {
+            throw 'The extracted application does not contain the built plugin.'
+          }
+          "PORTABLE_VERSION=$version" >> $env:GITHUB_ENV
+
+      - name: Publish download files
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = $env:PORTABLE_VERSION
+          gh release create "portable-v$version" 'release/NotepadSASPortable.exe' "release/NotepadSASPortable-$version-x64.exe" --target $env:GITHUB_SHA --title "Notepad++ for SAS Portable $version (x64)" --notes 'Download NotepadSASPortable.exe for a standalone Windows x64 installation. To update an existing fixed launcher, download the versioned EXE and place it alongside that launcher.'
+          if ($LASTEXITCODE -ne 0) { throw 'GitHub release publication failed.' }
