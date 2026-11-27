@@ -1361,6 +1361,7 @@ static LRESULT CALLBACK search_proc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
             int saved = SaveDC(dc);
             SelectObject(dc, ui_font ? ui_font : GetStockObject(DEFAULT_GUI_FONT));
             GetClientRect(hwnd, &bounds);
+            if (surface_brush) FillRect(dc, &bounds, surface_brush);
             bounds.left += 7; bounds.right -= 7;
             SetBkMode(dc, TRANSPARENT);
             SetTextColor(dc, high_contrast ? GetSysColor(COLOR_WINDOWTEXT) : mix_color(surface_color, text_color, 70));
@@ -1501,7 +1502,8 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         search_box=CreateWindowExW(0,L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|WS_BORDER|ES_AUTOHSCROLL,0,0,200,28,hwnd,(HMENU)SEARCH_ID,instance,NULL);
         SendMessageW(search_box,EM_SETLIMITTEXT,255,0);
         SendMessageW(search_box,EM_SETMARGINS,EC_LEFTMARGIN | EC_RIGHTMARGIN,MAKELPARAM(7,7));
-        if (!compact) SendMessageW(search_box,0x1501 /* EM_SETCUEBANNER */,TRUE,(LPARAM)L"섹션 제목 검색 · Enter: 다음 결과");
+        SendMessageW(search_box, 0x1501 /* EM_SETCUEBANNER */, TRUE,
+            (LPARAM)(compact ? L"Find a section" : L"섹션 제목 검색 · Enter: 다음 결과"));
         SendMessageW(search_box,WM_SETFONT,(WPARAM)ui_font,TRUE);
         SendMessageW(collapse_button,WM_SETFONT,(WPARAM)ui_font,TRUE);
         SendMessageW(expand_button,WM_SETFONT,(WPARAM)ui_font,TRUE);

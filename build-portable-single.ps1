@@ -73,8 +73,9 @@ $config=@'
     <GUIConfig name="TaskList">no</GUIConfig>
     <GUIConfig name="MRU">no</GUIConfig>
     <GUIConfig name="RememberLastSession">yes</GUIConfig>
+    <GUIConfig name="titleBar" short="yes" />
     <GUIConfig name="NewDocDefaultSettings" format="0" encoding="4" lang="93" codepage="-1" openAnsiAsUTF8="yes" />
-    <GUIConfig name="DockingManager" leftWidth="200" rightWidth="360" topHeight="200" bottomHeight="200">
+    <GUIConfig name="DockingManager" leftWidth="200" rightWidth="300" topHeight="200" bottomHeight="200">
       <PluginDlg pluginName="SASOutline.dll" id="0" curr="1" prev="1" isVisible="yes" />
     </GUIConfig>
   </GUIConfigs>
