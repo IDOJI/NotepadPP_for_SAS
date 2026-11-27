@@ -1,4 +1,7 @@
-param([Parameter(Mandatory)][string]$OutputDirectory)
+param(
+    [Parameter(Mandatory)][string]$OutputDirectory,
+    [string]$BaselineLauncher
+)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $official = New-Item -ItemType Directory -Path (Join-Path $OutputDirectory 'upstream') -Force
@@ -15,6 +18,12 @@ $package = Join-Path $OutputDirectory 'package'
 & (Join-Path $root 'build-portable-single.ps1') -UpstreamZip $binary -SourceZip $source -OutputDirectory $package
 $launcher = Join-Path $package 'NotepadSASPortable.exe'
 $version = (Get-Item -LiteralPath $launcher).VersionInfo.ProductVersion
+if ($BaselineLauncher) {
+    if ((Get-FileHash -LiteralPath $BaselineLauncher).Hash -ne '673a7c670c40714a0581731d7dbc88e7f18307380578e663cbb031d08fddc3c2') {
+        throw 'The released 2.67 rollback executable did not match its checksum.'
+    }
+    & (Join-Path $PSScriptRoot 'portable_rollback_test.ps1') -Previous $BaselineLauncher -Candidate $launcher
+}
 $verified = Start-Process -FilePath $launcher -ArgumentList '--extract-only' -Wait -PassThru
 if ($verified.ExitCode -ne 0) { throw 'Could not extract the candidate portable editor.' }
 $cache = Join-Path $env:LOCALAPPDATA "SAS_Notepad_Outline/NotepadSASPortable-8.9.8-$version-data"

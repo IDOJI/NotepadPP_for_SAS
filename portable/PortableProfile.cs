@@ -157,7 +157,11 @@ internal static class PortableProfile
             var oldValue = previous.SelectSingleNode("/NotepadPlus/GUIConfigs/" + selector) as XmlElement;
             if (oldValue == null) continue;
             var copy = (XmlElement)current.ImportNode(oldValue, true);
-            if (preference == "Backup") copy.RemoveAttribute("dir");
+            if (preference == "Backup")
+            {
+                copy.RemoveAttribute("dir");
+                copy.SetAttribute("useCustumDir", "no");
+            }
             var existing = configs.SelectSingleNode(selector);
             if (existing == null) configs.AppendChild(copy);
             else configs.ReplaceChild(copy, existing);
@@ -194,8 +198,10 @@ internal static class PortableProfile
     {
         if (previous == null) return null;
         EnsureClosed(previous, "Close the previous SAS portable editor normally before moving its settings.");
+        string previousName = Path.GetFileName(previous);
+        string previousVersion = previousName.Substring(Prefix.Length, previousName.Length - Prefix.Length - Suffix.Length);
         string archive = Path.Combine(Path.GetDirectoryName(destination), "Backups",
-            Path.GetFileName(previous) + "-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N"));
+            previousVersion + "-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fff") + "-" + Guid.NewGuid().ToString("N").Substring(0, 8));
         CheckDirectory(archive);
         string profile = Path.Combine(archive, "profile");
         var manifest = new List<string>();

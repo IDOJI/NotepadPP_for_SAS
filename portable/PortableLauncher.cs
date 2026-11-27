@@ -51,7 +51,7 @@ internal static class PortableLauncher
             throw new IOException("The portable folder already exists but is incomplete or belongs to a different build: " + root);
         }
 
-        string stage = root + ".prepare-" + Guid.NewGuid().ToString("N");
+        string stage = Path.Combine(Path.GetDirectoryName(root), "staging-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Path.GetDirectoryName(root));
         string previous = PortableProfile.PreviousProfile(root, new Version(PortableVersion));
         Directory.CreateDirectory(stage);
@@ -304,10 +304,12 @@ internal static class PortableLauncher
         }
         catch (Exception error)
         {
-            if (args.Length == 1 && args[0] == "--extract-only")
-                Console.Error.WriteLine(error.Message);
-            else MessageBox.Show("포터블 실행을 완료하지 못했습니다.\r\n\r\n" + error.Message,
-                "Notepad++ SAS Outline", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            Console.Error.WriteLine(error.Message);
+#if !LAUNCHER_TEST
+            if (args.Length != 1 || args[0] != "--extract-only")
+                MessageBox.Show("포터블 실행을 완료하지 못했습니다.\r\n\r\n" + error.Message,
+                    "Notepad++ SAS Outline", MessageBoxButtons.OK, MessageBoxIcon.Error);
+#endif
             return 1;
         }
     }

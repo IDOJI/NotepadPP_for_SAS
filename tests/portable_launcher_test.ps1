@@ -103,7 +103,6 @@ $unsaved = Join-Path $oldRecovery 'new 1@2026-11-27_120000'
 $oldSession = Join-Path $oldProfile 'session.xml'
 $safeUnsaved = [Security.SecurityElement]::Escape($unsaved)
 Set-Content -LiteralPath $oldSession -Value ('<NotepadPlus><Session activeView="0"><mainView activeIndex="1"><File filename="first.sas"/><File filename="new 1" backupFilePath="' + $safeUnsaved + '"/></mainView><subView activeIndex="0"/></Session></NotepadPlus>') -Encoding UTF8
-Set-Content -LiteralPath $unsaved -Value '/* unsaved source */' -Encoding UTF8
 $priorSessionHash = (Get-FileHash -LiteralPath $oldSession).Hash
 
 $launcherCode = [IO.File]::ReadAllText((Join-Path $root 'portable\PortableLauncher.cs'))
@@ -117,11 +116,20 @@ New-Item -ItemType Directory -Path $launchFolder | Out-Null
 $syntheticLauncher = Join-Path $launchFolder 'NotepadSASPortable.exe'
 $versionSource = Join-Path $fixture 'version.cs'
 Set-Content -LiteralPath $versionSource -Value '[assembly: System.Reflection.AssemblyVersion("2.68.0.0")]'
-& $csc /nologo /target:winexe /define:STABLE_LAUNCHER "/out:$syntheticLauncher" "/resource:$payload,payload.zip" /reference:System.Windows.Forms.dll /reference:System.IO.Compression.dll /reference:System.Xml.dll $syntheticSource (Join-Path $root 'portable/PortableProfile.cs') $versionSource
+& $csc /nologo /target:winexe /define:"STABLE_LAUNCHER,LAUNCHER_TEST" "/out:$syntheticLauncher" "/resource:$payload,payload.zip" /reference:System.Windows.Forms.dll /reference:System.IO.Compression.dll /reference:System.Xml.dll $syntheticSource (Join-Path $root 'portable/PortableProfile.cs') $versionSource
 if ($LASTEXITCODE -ne 0) { throw 'Could not compile the isolated launcher.' }
 $env:SAS_LAUNCH_TEST_OUTPUT = Join-Path $fixture 'editor-arguments.txt'
-$process = Start-Process -FilePath $syntheticLauncher -WorkingDirectory $fixture -WindowStyle Hidden -PassThru -Wait
-if ($process.ExitCode -ne 0) { throw 'Initial synthetic launch failed.' }
+$newProfile = Join-Path $dataRoot 'NotepadSASPortable-8.9.8-2.68-data'
+$failed = Start-Process -FilePath $syntheticLauncher -ArgumentList '--extract-only' -WorkingDirectory $fixture -WindowStyle Hidden -PassThru -Wait
+if ($failed.ExitCode -eq 0 -or (Test-Path -LiteralPath $newProfile) -or
+    (Get-FileHash -LiteralPath $oldSession).Hash -ne $priorSessionHash) {
+    throw 'A missing recovery file did not leave the previous profile and final cache intact.'
+}
+Set-Content -LiteralPath $unsaved -Value '/* unsaved source */' -Encoding UTF8
+
+$launchError = Join-Path $fixture 'initial-error.txt'
+$process = Start-Process -FilePath $syntheticLauncher -WorkingDirectory $fixture -WindowStyle Hidden -PassThru -Wait -RedirectStandardError $launchError
+if ($process.ExitCode -ne 0) { throw ('Initial synthetic launch failed: ' + (Get-Content -LiteralPath $launchError -Raw)) }
 $expectedWelcome = Join-Path $launchFolder 'Welcome.sas'
 $opened = [IO.File]::ReadAllLines($env:SAS_LAUNCH_TEST_OUTPUT)
 if ($opened.Count -ne 1 -or $opened[0] -ne '-multiInst' -or !(Test-Path -LiteralPath $expectedWelcome)) {
@@ -130,7 +138,6 @@ if ($opened.Count -ne 1 -or $opened[0] -ne '-multiInst' -or !(Test-Path -Literal
 if ((Get-Content -LiteralPath ($env:SAS_LAUNCH_TEST_OUTPUT + '.mode') -Raw) -ne 'minimal') {
     throw 'The normal portable launch did not request the minimal workspace.'
 }
-$newProfile = Join-Path $dataRoot 'NotepadSASPortable-8.9.8-2.68-data'
 $backup = Get-Content -LiteralPath (Join-Path $newProfile '.migrated-from') -Raw
 if (!(Test-Path -LiteralPath (Join-Path $backup 'SHA256SUMS')) -or
     (Get-FileHash -LiteralPath $oldSession).Hash -ne $priorSessionHash -or
@@ -151,7 +158,7 @@ if ($tabs.Count -ne 2 -or $tabs[0].filename -ne 'first.sas' -or $tabs[1].filenam
     $tabs[1].backupFilePath -ne $recovered -or (Get-FileHash -LiteralPath $recovered).Hash -ne (Get-FileHash -LiteralPath $unsaved).Hash) {
     throw 'Session order or unsaved document recovery did not survive migration.'
 }
-Write-Host 'Previous profile migrated once with a verified local backup, settings, selected theme, tabs and unsaved document.'
+Write-Host 'A missing recovery file failed safely, then migration succeeded with a verified local backup, settings, theme, tabs and unsaved document.'
 
 [IO.File]::WriteAllText($expectedWelcome, '/* Changed locally */')
 $process = Start-Process -FilePath $syntheticLauncher -WorkingDirectory $fixture -WindowStyle Hidden -PassThru -Wait
@@ -173,7 +180,7 @@ if ($opened.Count -ne 2 -or $opened[0] -ne '-multiInst' -or $opened[1] -ne (Join
     (Get-Content -LiteralPath ($env:SAS_LAUNCH_TEST_OUTPUT + '.mode') -Raw) -ne 'full') {
     throw 'Full mode and its explicit document were not passed correctly.'
 }
-if ((Get-ChildItem -Directory -LiteralPath (Join-Path $dataRoot 'Backups')).Count -ne 1) {
+if ((Get-ChildItem -Directory -LiteralPath (Join-Path $dataRoot 'Backups')).Count -ne 2) {
     throw 'Repeated launches created another migration backup.'
 }
 Write-Host 'Adjacent welcome: first launch, warm cache, Unicode paths, user edits, repeat sessions, and explicit document launch passed.'

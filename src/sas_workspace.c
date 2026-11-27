@@ -77,7 +77,7 @@ static HMENU make_workspace_menu(FuncItem *commands) {
     const MenuItem files[] = {
         {41001, L"New SAS tab"}, {41002, L"Open…"}, {0, NULL},
         {41006, L"Save"}, {41008, L"Save As…"}, {41007, L"Save All"}, {0, NULL},
-        {41003, L"Close Tab"}, {41011, L"Exit"}
+        {41003, L"Close Tab"}
     };
     const MenuItem encoding_items[] = {
         {45008, L"UTF-8"}, {45005, L"UTF-8 with BOM"}, {45007, L"UTF-16 LE"}, {45006, L"UTF-16 BE"},
@@ -125,7 +125,8 @@ static HMENU make_workspace_menu(FuncItem *commands) {
     popup = add_popup(file, L"Encoding");
     if (!ITEMS(popup, encoding_items)) goto fail;
     popup = add_popup(file, L"Line Endings");
-    if (!ITEMS(popup, line_endings)) goto fail;
+    if (!ITEMS(popup, line_endings) || !AppendMenuW(file, MF_SEPARATOR, 0, NULL) ||
+        !AppendMenuW(file, MF_STRING, 41011, L"Exit")) goto fail;
     popup = add_popup(view, L"Theme");
     if (!ITEMS(popup, appearance)) goto fail;
     popup = add_popup(tools, L"Navigate");
