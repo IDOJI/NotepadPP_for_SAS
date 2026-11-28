@@ -43,11 +43,11 @@
 /* Expand Current Section opens the branch at the cursor, including its deeper headings. */
 
 /* ## Move a section */
-/* Drop a # heading on the center of another title to make it a child. Drop near an edge to reorder it. */
+/* In the minimal workspace, drop a heading near the top or bottom edge of a sibling title to reorder it. */
+/* A sibling has the same heading depth and shares the same parent. The section's children move with it. */
 /* To change depth in place, right-click the heading and choose the command to add or remove one #. */
-/* Try dragging Macro completion onto Work with the outline. Its heading changes from # to ##, */
-/* and Write a definition moves from ## to ###. Press Ctrl+Z to put them back. */
-/* Children move with their parent by default. Clear the checkbox above the outline to move just the parent. */
+/* Try dragging Macro completion to the top edge of Work with the outline. Press Ctrl+Z to undo the move. */
+/* In the full workspace, dropping on the center of a # title can nest the dragged section under it. */
 /* Right-click a title to rename it, delete it, or copy the section with its code. */
 /* In the editor, select heading lines and use Ctrl+Shift++ or Ctrl+Shift+- to change their depth together. */
 /* The selection must fit within levels 1 through 6. Ctrl+Z undoes the change in one step. */

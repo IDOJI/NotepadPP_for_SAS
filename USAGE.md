@@ -28,9 +28,11 @@ These headings nest below the preceding level-one section. Thin branches in the 
 
 Use the panel controls to search headings, change outline font size, collapse or expand sections, and set a maximum expanded hierarchy level. Right-click a heading to rename/delete it, exclude it from Expand All, or copy its complete code block including descendants.
 
-Drop a `#` heading on the middle of another title to move it below that title's existing children. For example, dropping `# Mock-up macro` onto `# Mock-up-related` changes the moved title to `## Mock-up macro` and its `##` children to `###`. Drop near a row edge to use the usual reordering behavior.
+In the minimal workspace, drag a heading to the top or bottom edge of another heading at the same depth under the same parent. The insertion line marks where the full section, including its descendants, will move. Reordering preserves the hierarchy.
 
-Right-click a `#` heading and choose **# 추가 (한 단계 아래)** or **# 제거 (한 단계 위)** to change its level in place. Both the drag and menu commands adjust descendants by default. Clear **하위 섹션 함께 이동** to affect only the selected section. A change is refused if it would push any affected title outside levels 1–6 or require changing a legacy heading's level. Each successful change can be undone in one step.
+Right-click a `#` heading and choose **# 추가 (한 단계 아래)** or **# 제거 (한 단계 위)** to change its level in place. The commands adjust descendants by default. Clear **Adjust Child Heading Levels** in the **⋯** menu to change only the selected title. A change is refused if it would push any affected title outside levels 1–6 or require changing a legacy heading's level. Each successful change can be undone in one step.
+
+The full workspace and standalone Notepad++ plugin also support dropping a `#` heading onto the center of another title to nest it below that title's existing children. In those modes, the **하위 섹션 함께 이동** checkbox controls whether descendants are included in drag and level changes.
 
 ### Outline collapse and expansion
 

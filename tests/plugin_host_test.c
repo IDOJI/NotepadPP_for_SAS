@@ -516,6 +516,44 @@ static void activate_selection(int keyboard)
     }
 }
 
+static void test_minimal_drag(void)
+{
+    const char *original = "/* # First */\n/* ### Skipped level */\n"
+        "/* ## Sub A */\n/* ### Child */\nx=1;\n/* ## Sub B */\ny=2;\n"
+        "/* # Second */\n/* ## Other */\nz=3;\n";
+    const char *reordered = "/* # First */\n/* ### Skipped level */\n"
+        "/* ## Sub B */\ny=2;\n/* ## Sub A */\n/* ### Child */\nx=1;\n"
+        "/* # Second */\n/* ## Other */\nz=3;\n";
+    HTREEITEM first, second, skipped, a, b;
+    editing_enabled = 1;
+    source = edit_text;
+    strcpy(edit_text, original);
+    event(SCN_MODIFIED, SC_MOD_INSERTTEXT);
+    commands[0].function();
+    commands[1].function();
+    first = root_at(0);
+    second = root_at(1);
+    skipped = child_of(first);
+    a = (HTREEITEM)SendMessageW(captured_tree, TVM_GETNEXTITEM, TVGN_NEXT, (LPARAM)skipped);
+    b = (HTREEITEM)SendMessageW(captured_tree, TVM_GETNEXTITEM, TVGN_NEXT, (LPARAM)a);
+    drag_probe_previous = (WNDPROC)SetWindowLongPtrW(captured_tree, GWLP_WNDPROC, (LONG_PTR)drag_probe);
+
+    drag_items(first, second, 0, 1);
+    check(!strcmp(edit_text, original) && replacement_calls == 0 && drag_highlights == 0 && drag_insert_marks == 0,
+        "minimal workspace rejects a title-center drop without displaying a drop target");
+    drag_items(a, child_of(second), 0, 0);
+    drag_items(a, skipped, 0, 0);
+    check(!strcmp(edit_text, original) && replacement_calls == 0 && drag_highlights == 0 && drag_insert_marks == 0,
+        "minimal workspace rejects row-edge drops across parents or heading levels");
+
+    SendDlgItemMessageW(captured_panel, 205, BM_SETCHECK, BST_UNCHECKED, 0);
+    drag_items(a, b, 0, 0);
+    check(!strcmp(edit_text, reordered) && replacement_calls == 1 && undo_groups == 1 &&
+        !strcmp(undo_text, original) && drag_highlights == 0 && drag_insert_marks == 2,
+        "minimal workspace reorders a sibling and its subtree together in one undo group");
+    SetWindowLongPtrW(captured_tree, GWLP_WNDPROC, (LONG_PTR)drag_probe_previous);
+}
+
 int main(int argc, char **argv)
 {
     static const char fixture[] =
@@ -545,6 +583,7 @@ int main(int argc, char **argv)
     HWND old_panel;
     char *shifted;
     int command_count = 0, default_height, settings_ready, i;
+    int minimal = argc > 2 && !strcmp(argv[2], "--minimal-drag");
     INITCOMMONCONTROLSEX controls;
     HMENU outline_menu;
 
@@ -608,6 +647,7 @@ int main(int argc, char **argv)
         "Unicode and plugin-name export contract");
     check(message_proc(0, 0, 0) == TRUE, "messageProc accepts an unrelated message");
     data.npp = host; data.main_view = views[0]; data.second_view = views[1];
+    if (minimal && !SetEnvironmentVariableW(L"SAS_OUTLINE_PORTABLE_MODE", L"minimal")) return 2;
     set_info(data);
     commands = get_functions(&command_count);
     check(commands && command_count == TEST_COMMAND_COUNT && commands[0].function && commands[1].function &&
@@ -636,6 +676,11 @@ int main(int argc, char **argv)
     event(NPPN_READY, 0);
     check(IsWindow(captured_panel) && IsWindow(captured_tree), "READY creates native panel and tree");
     if (!IsWindow(captured_tree)) return 2;
+    if (minimal) {
+        test_minimal_drag();
+        event(NPPN_SHUTDOWN, 0);
+        goto unload_plugin;
+    }
     outline_menu = GetSubMenu(view_menu, 0);
     check(GetMenuItemCount(view_menu) == 2 && outline_menu && GetMenuItemCount(outline_menu) == 3 &&
         GetMenuItemID(outline_menu, 0) == 50000 && GetMenuItemID(outline_menu, 1) == 50003 &&
@@ -1859,6 +1904,7 @@ int main(int argc, char **argv)
     event(NPPN_SHUTDOWN, 0);
     check(!IsWindow(captured_panel) && !modeless_registered && source_write_attempts == 0,
         "reloaded plugin shuts down cleanly without source modifications");
+unload_plugin:
     pump_messages(); /* Let Windows release the removed thread hook before DLL reload. */
     FreeLibrary(plugin);
     DestroyWindow(host);

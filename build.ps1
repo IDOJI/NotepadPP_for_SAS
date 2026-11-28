@@ -33,6 +33,8 @@ if ($LASTEXITCODE -ne 0) { throw 'Plugin compilation failed.' }
 if ($LASTEXITCODE -ne 0) { throw 'Native integration test compilation failed.' }
 & (Join-Path $buildRoot 'plugin_host_test.exe') $pluginFile
 if ($LASTEXITCODE -ne 0) { throw 'Native integration tests failed.' }
+& (Join-Path $buildRoot 'plugin_host_test.exe') $pluginFile --minimal-drag
+if ($LASTEXITCODE -ne 0) { throw 'Minimal outline drag tests failed.' }
 & $compiler -Wall -Werror -I (Join-Path $includeRoot 'winapi') -I $includeRoot -DSA_LIBRARY_TESTING -o (Join-Path $buildRoot 'assist_host_test.exe') (Join-Path $taskRoot 'tests\assist_host_test.c') (Join-Path $taskRoot 'src\sas_engine.c') (Join-Path $taskRoot 'src\sas_library.c') (Join-Path $taskRoot 'src\sas_assist.c') (Join-Path $taskRoot 'src\sas_shortcuts.c') (Join-Path $taskRoot 'build-tools\comctl32.def') -luser32 -lgdi32
 if ($LASTEXITCODE -ne 0) { throw 'Assist native compilation failed.' }
 New-Item -ItemType Directory -Path (Join-Path $buildRoot 'tests') -Force | Out-Null

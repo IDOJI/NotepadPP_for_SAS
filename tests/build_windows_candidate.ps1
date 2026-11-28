@@ -19,8 +19,8 @@ $package = Join-Path $OutputDirectory 'package'
 $launcher = Join-Path $package 'NotepadSASPortable.exe'
 $version = (Get-Item -LiteralPath $launcher).VersionInfo.ProductVersion
 if ($BaselineLauncher) {
-    if ((Get-FileHash -LiteralPath $BaselineLauncher).Hash -ne 'a5502f5f77b98629b3da9c2474cd045f6edd9c3bb3a2bd030a69446a8fcfee65') {
-        throw 'The released 2.69 rollback executable did not match its checksum.'
+    if ((Get-FileHash -LiteralPath $BaselineLauncher).Hash -ne '077777dee5e84af69895eb1f0cb8f9603e02d7728c0742222a13009b4c95f852') {
+        throw 'The released 2.70 rollback executable did not match its checksum.'
     }
     & (Join-Path $PSScriptRoot 'portable_rollback_test.ps1') -Previous $BaselineLauncher -Candidate $launcher
 }

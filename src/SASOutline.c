@@ -675,7 +675,7 @@ static LRESULT tree_action(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         hit.pt.x = (short)LOWORD(lp); hit.pt.y = (short)HIWORD(lp);
         if (!dragging && (abs(hit.pt.x - pressed_point.x) >= GetSystemMetrics(SM_CXDRAG) ||
             abs(hit.pt.y - pressed_point.y) >= GetSystemMetrics(SM_CYDRAG))) {
-            drag_children = move_children_checked();
+            drag_children = compact || move_children_checked();
             dragging = 1; SetTimer(hwnd, DRAG_SCROLL_TIMER, 50, NULL);
         }
         if (dragging) {
@@ -699,9 +699,16 @@ static LRESULT tree_action(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                         (outline.entries[src.lParam].hash_heading || outline.entries[src.lParam].kind == SAS_OUTLINE_SUBSECTION ||
                          outline.entries[dst.lParam].kind == SAS_OUTLINE_SECTION) &&
                         SendMessageW(hwnd, TVM_GETITEMRECT, TRUE, (LPARAM)&row)) {
+                        const SASOutlineEntry *source = &outline.entries[src.lParam];
+                        const SASOutlineEntry *target = &outline.entries[dst.lParam];
                         int edge = (row.bottom - row.top) / 4;
-                        if (outline.entries[src.lParam].hash_heading && (hit.flags & TVHT_ONITEMLABEL) &&
-                            hit.pt.y >= row.top + edge && hit.pt.y < row.bottom - edge) {
+                        int middle = hit.pt.y >= row.top + edge && hit.pt.y < row.bottom - edge;
+                        drop_placement = hit.pt.y >= (row.top + row.bottom) / 2 ?
+                            SAS_OUTLINE_AFTER : SAS_OUTLINE_BEFORE;
+                        if (compact) {
+                            if (!middle && source->parent_index == target->parent_index && source->level == target->level)
+                                drop_item = hit.hItem;
+                        } else if (source->hash_heading && (hit.flags & TVHT_ONITEMLABEL) && middle) {
                             if (checked_nest_target != hit.hItem) {
                                 checked_nest_target = hit.hItem;
                                 can_nest_at_target = sas_outline_can_nest(&outline,
@@ -714,9 +721,7 @@ static LRESULT tree_action(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                             }
                         } else {
                             drop_item = hit.hItem;
-                            drop_placement = hit.pt.y >= (row.top + row.bottom) / 2 ?
-                                SAS_OUTLINE_AFTER : SAS_OUTLINE_BEFORE;
-                            into_section = outline.entries[src.lParam].level > outline.entries[dst.lParam].level;
+                            into_section = source->level > target->level;
                         }
                     }
                 }
@@ -1464,7 +1469,7 @@ static void show_compact_menu(HWND hwnd) {
         AppendMenuW(modes, MF_STRING | (i == current_mode ? MF_CHECKED : 0), COMPACT_MODE_FIRST + i, views[i]);
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
     AppendMenuW(menu, MF_STRING, EXPAND_CURRENT_ID, L"Expand Current Section");
-    AppendMenuW(menu, MF_STRING | (move_children_checked() ? MF_CHECKED : 0), COMPACT_CHILDREN_ID, L"Move Child Sections");
+    AppendMenuW(menu, MF_STRING | (move_children_checked() ? MF_CHECKED : 0), COMPACT_CHILDREN_ID, L"Adjust Child Heading Levels");
     fonts = compact_submenu(menu, L"Outline Font Size");
     for (i = 8; fonts && i <= 28; ++i) {
         wsprintfW(label, L"%d pt", i);

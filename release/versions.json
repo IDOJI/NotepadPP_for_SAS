@@ -2,6 +2,14 @@
   "product": "Notepad++ for SAS Portable (Windows x64)",
   "versions": [
     {
+      "version": "2.71",
+      "date": "2026-11-28",
+      "changes": [
+        "Simplified drag-and-drop in the minimal outline to reordering sections of the same depth under the same parent.",
+        "Moving a section by drag keeps its child sections together. Use the heading context menu to change depth."
+      ]
+    },
+    {
       "version": "2.70",
       "date": "2026-11-27",
       "changes": [
