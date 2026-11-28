@@ -96,7 +96,7 @@ static HMENU make_workspace_menu(FuncItem *commands) {
     };
     const MenuItem viewing[] = {{commands[22].command_id, L"SAS Outline"}, {44023, L"Zoom In"},
         {44024, L"Zoom Out"}, {44033, L"Reset Zoom"}};
-    const MenuItem appearance[] = {{IDM_LANGSTYLE_CONFIG_DLG, L"Choose SAS Light, Dark or Dawn…"}, {48011, L"Window Appearance…"}};
+    const MenuItem appearance[] = {{IDM_LANGSTYLE_CONFIG_DLG, L"Choose SAS Theme…"}, {48011, L"Window Appearance…"}};
     const MenuItem sas[] = {
         {commands[21].command_id, L"New Named SAS File…"}, {SAS_MENU_EXAMPLE, L"Open Example"},
         {commands[7].command_id, L"Complete SAS Code"}, {0, NULL},

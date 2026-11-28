@@ -88,7 +88,7 @@ final class SASAppDelegate: NSObject, NSApplicationDelegate {
 }
 
 func runSelfTest() throws {
-    precondition(Theme.all.map(\.id) == ["light", "dark", "dawn"])
+    precondition(Theme.all.map(\.id) == ["light", "dark", "dawn", "sand", "forest"])
     guard let fixture = Bundle.main.url(forResource: "macOS Example", withExtension: "sas") else {
         preconditionFailure("Example source is missing")
     }
@@ -102,7 +102,7 @@ func runSelfTest() throws {
     let function = parsed.spans.first { $0.role == .function }
     precondition(function.map { (unicode as NSString).substring(with: $0.range) } == "left")
     precondition(Analysis.parse("/* # First */\n/* ## Child */\n/* # Last */").sections.first?.children.count == 1)
-    print("SAS Editor verified three bundled themes, outline hierarchy, contextual syntax and Unicode offsets.")
+    print("SAS Editor verified five bundled themes, outline hierarchy, contextual syntax and Unicode offsets.")
 }
 
 if CommandLine.arguments.contains("--self-test") {

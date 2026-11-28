@@ -55,5 +55,43 @@
     "string": "A1DECB",
     "number": "F4B4CD",
     "macro": "BDD0FF"
+  },
+  {
+    "id": "sand",
+    "name": "SAS Sand",
+    "dark": false,
+    "editor": "FCF6EA",
+    "sidebar": "EFE4D1",
+    "text": "382D25",
+    "muted": "68574A",
+    "border": "CEBEA7",
+    "accent": "8B4A2F",
+    "selection": "EAD4B9",
+    "line": "F5EBD9",
+    "comment": "635D4E",
+    "keyword": "813E2D",
+    "function": "574180",
+    "string": "2F644C",
+    "number": "854D20",
+    "macro": "8A3B5A"
+  },
+  {
+    "id": "forest",
+    "name": "SAS Forest",
+    "dark": true,
+    "editor": "14241D",
+    "sidebar": "1C3027",
+    "text": "E4EFE4",
+    "muted": "A6BDAE",
+    "border": "3D5749",
+    "accent": "AAD49C",
+    "selection": "344F3E",
+    "line": "20372C",
+    "comment": "A1B6A2",
+    "keyword": "BADB97",
+    "function": "A9CEDC",
+    "string": "F1D298",
+    "number": "EBBB9F",
+    "macro": "E6B5CC"
   }
 ]

@@ -2,7 +2,7 @@
 
 SAS Outline is a 64-bit Notepad++ plugin for Windows. SAS Editor is the native macOS companion. Both use the same parser to build a navigable outline from SAS section comments.
 
-**Windows x64 portable 2.71** · [Download the EXE](https://github.com/IDOJI/NotepadPP_for_SAS/releases/latest/download/NotepadSASPortable.exe) · [Version history](release/versions.json)
+**Windows x64 portable 2.72** · [Download the EXE](https://github.com/IDOJI/NotepadPP_for_SAS/releases/latest/download/NotepadSASPortable.exe) · [Version history](release/versions.json)
 
 The Windows portable starts with a minimal menu, document tabs, and a searchable SAS outline. Use **Depth**, **Expand all**, or **Collapse all** below outline search. Drag a section to the edge of a sibling row to reorder it with its child sections. The **⋯** menu contains view, outline font, and current-section actions. In a local checkout, open `release/NotepadSASPortable.exe`. In Windows Explorer, look under **Properties > Details > Product version** to check the EXE.
 
@@ -10,9 +10,9 @@ To preview the actual Windows interface from any platform, run **Capture Windows
 
 ## Themes
 
-**SAS Light** uses a cool white editor with blue accents. **SAS Dark** uses ink blue with lavender and mint syntax colors. **SAS Dawn** uses muted plum with peach highlights.
+**SAS Light** uses a cool white editor with blue accents. **SAS Dark** uses ink blue with lavender and mint syntax colors. **SAS Dawn** uses muted plum with peach highlights. **SAS Sand** pairs a warm ivory editor with clay and olive accents. **SAS Forest** pairs deep green with sage and amber syntax colors.
 
-In the Windows minimal workspace, choose a palette with the **Theme** button next to outline search or under **View > Theme**. To darken the window chrome, open the preferences from the same theme menu and enable Dark Mode, then select **SAS Dark** or **SAS Dawn**. On macOS, choose a palette from **View > Appearance** or the Appearance toolbar button.
+In the Windows minimal workspace, choose a palette with the **Theme** button next to outline search or under **View > Theme**. To darken the window chrome, open **View > Theme > Window Appearance…** and enable Dark Mode. On macOS, choose a palette from **View > Appearance** or the Appearance toolbar button.
 
 ## macOS
 
@@ -70,14 +70,14 @@ For a non-default Notepad++ location, pass `-NotepadDirectory 'C:\Path\To\Notepa
 
 ## Single-file portable build
 
-Packaging uses Windows .NET Framework and the official Notepad++ binary and source archives. The three SAS palettes are generated from the shared theme file.
+Packaging uses Windows .NET Framework and the official Notepad++ binary and source archives. The SAS palettes are generated from the shared theme file.
 
 Download the [latest NotepadSASPortable.exe for Windows x64](https://github.com/IDOJI/NotepadPP_for_SAS/releases/latest/download/NotepadSASPortable.exe). Versioned downloads are listed under [Releases](https://github.com/IDOJI/NotepadPP_for_SAS/releases).
 
 Download the official Notepad++ 8.9.8 x64 portable ZIP and matching source ZIP, build `release/SASOutline.dll`, then run `build-portable-single.ps1` with `-UpstreamZip` and `-SourceZip`. Share `release/NotepadSASPortable.exe`: it is a self-contained portable app. Associate `.sas` files with this fixed path once. For updates, place a newer `NotepadSASPortable-<major>.<minor>-x64.exe` alongside it; the fixed launcher chooses the highest newer version without overwriting existing files. Keep the fixed launcher and update EXEs together in the same folder. Each version stores its unpacked app and separate settings under `%LOCALAPPDATA%\SAS_Notepad_Outline`. The launcher creates an editable `Welcome.sas` beside the EXE, available from **SAS > Open Example**. It preserves existing example content and restores the last session, or starts with a blank SAS tab. An explicit document argument opens that document; `--extract-only` prepares the app and welcome file without opening the editor. The EXE includes the plugin source, synthetic tests, and matching Notepad++ source archive. Use `-OutputDirectory` to build into a separate folder while preserving earlier releases. When a fixed launcher already exists in `release`, the build preserves it and prints the path to the refreshed single EXE in a timestamped subfolder of the output directory. Portable build intermediates go under `_local/build/portable/`.
 For the full workspace, close the running portable editor normally and run `NotepadSASPortable.exe --full`. The two modes share the current version’s profile. A file opened in the same mode joins the running editor as a tab. If your fixed launcher is older than 2.68, invoke the newer versioned EXE directly to use `--full`.
 
-On first launch, the new portable verifies a complete local copy of the most recent earlier profile under `%LOCALAPPDATA%\SAS_Notepad_Outline\Backups`. It imports SAS settings, shortcuts, the selected theme, and session tabs with their recovery files. Close the previous editor before migration. The local backup contains a SHA-256 manifest and remains available if migration fails. To roll back to 2.70, close 2.71 and run the [versioned 2.70 executable](https://github.com/IDOJI/NotepadPP_for_SAS/releases/download/portable-v2.70/NotepadSASPortable-2.70-x64.exe) from a separate folder. It uses its original profile. Keep any unsaved source in its original session until you have verified recovery.
+On first launch, the new portable verifies a complete local copy of the most recent earlier profile under `%LOCALAPPDATA%\SAS_Notepad_Outline\Backups`. It imports SAS settings, shortcuts, the selected theme, and session tabs with their recovery files. Close the previous editor before migration. The local backup contains a SHA-256 manifest and remains available if migration fails. To roll back to 2.71, close 2.72 and run the [versioned 2.71 executable](https://github.com/IDOJI/NotepadPP_for_SAS/releases/download/portable-v2.71/NotepadSASPortable-2.71-x64.exe) from a separate folder. It uses its original profile. Keep any unsaved source in its original session until you have verified recovery.
 
 The first entry in `release/versions.json` sets the portable version for the build. Each entry records the version, date, and changes, newest first. Historical dates come from the versioned source commits. For a new release, add an entry, update the version at the top of this README, and push the source to `main` before the matching `portable-build-v<major>.<minor>` tag. The workflow publishes the changes as release notes and commits the verified release EXE to `main` at `release/NotepadSASPortable.exe`. Running **Publish Windows portable** manually syncs the latest published EXE again.
 

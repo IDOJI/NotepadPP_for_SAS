@@ -2,7 +2,7 @@
 
 ## Windows
 
-The portable opens in the minimal workspace. The right side contains section search and the outline. Use **Depth**, **Expand all**, and **Collapse all** just under the search field. Use **⋯** for structure, diagnostics, references, the macro library, expanding the current section, outline font size, docking, settings, and shortcuts. Use **SAS** for editor commands and the **Theme** button next to search for the three palettes. After closing the app, run `NotepadSASPortable.exe --full` to use the complete Notepad++ workspace with the same profile.
+The portable opens in the minimal workspace. The right side contains section search and the outline. Use **Depth**, **Expand all**, and **Collapse all** just under the search field. Use **⋯** for structure, diagnostics, references, the macro library, expanding the current section, outline font size, docking, settings, and shortcuts. Use **SAS** for editor commands and the **Theme** button next to search to choose Light, Dark, Dawn, Sand, or Forest. After closing the app, run `NotepadSASPortable.exe --full` to use the complete Notepad++ workspace with the same profile.
 
 SAS Outline shows section comments in a dockable Notepad++ panel. It recognizes separator comments, star banners, and `#` hierarchy markers inside SAS block comments. The marker syntax remains valid SAS comments and is hidden from the displayed outline labels.
 
@@ -96,7 +96,7 @@ See [README.md](README.md) for building and installing the plugin.
 
 Open one or more `.sas` files with **File > Open**. macOS can group document windows into tabs using the **Window** menu and your tab preferences. The editor reads UTF-8 and BOM-marked UTF-16 and retains the opened file’s byte-order mark when saving.
 
-- **View > Appearance** switches between SAS Light, SAS Dark, and SAS Dawn and remembers the choice.
+- **View > Appearance** switches between SAS Light, Dark, Dawn, Sand, and Forest and remembers the choice.
 - **Outline** uses comments such as `/* # Section */` and `/* ## Subsection */`. The filter matches titles and shows each matching item’s ancestry. Clear the filter before dragging headings to reorder sections, or drop a hash heading on another hash heading to nest it. Right-click a heading to copy its code.
 - **Structure** lists DATA, PROC, and macro blocks. **Diagnostics** shows static parser findings. Select a row to jump to its source.
 - **⌘⇧O** toggles the navigator, **⌘⇧F** filters it, and **⌘F** finds text in the document.

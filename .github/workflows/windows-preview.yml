@@ -24,9 +24,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $baseline = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/baseline"
-          gh release download portable-v2.70 --pattern NotepadSASPortable-2.70-x64.exe --dir $baseline.FullName
+          gh release download portable-v2.71 --pattern NotepadSASPortable-2.71-x64.exe --dir $baseline.FullName
           if ($LASTEXITCODE -ne 0) { throw 'Could not fetch the published rollback EXE.' }
-          ./tests/build_windows_candidate.ps1 -OutputDirectory "$env:RUNNER_TEMP/candidate" -BaselineLauncher (Join-Path $baseline.FullName 'NotepadSASPortable-2.70-x64.exe')
+          ./tests/build_windows_candidate.ps1 -OutputDirectory "$env:RUNNER_TEMP/candidate" -BaselineLauncher (Join-Path $baseline.FullName 'NotepadSASPortable-2.71-x64.exe')
 
       - name: Capture the portable on Windows
         shell: pwsh

@@ -1,4 +1,4 @@
-# Run in an isolated Windows CI desktop. This starts the editor three times.
+# Run in an isolated Windows CI desktop. This starts the editor once per requested palette.
 param(
     [Parameter(Mandatory)][string]$Launcher,
     [Parameter(Mandatory)][string]$OutputDirectory,
@@ -120,8 +120,8 @@ try {
         }
         $mode.SetAttribute('enableWindowsMode', 'no')
         $mode.SetAttribute('enable', $(if ($palette.dark) { 'yes' } else { 'no' }))
-        $mode.SetAttribute('darkThemeName', "$($palette.name).xml")
-        $mode.SetAttribute('lightThemeName', 'SAS Light.xml')
+        $themeProperty = if ($palette.dark) { 'darkThemeName' } else { 'lightThemeName' }
+        $mode.SetAttribute($themeProperty, "$($palette.name).xml")
         $config.Save($configPath)
 
         Start-Process -FilePath $launcherPath -ArgumentList ('"' + $document + '"')

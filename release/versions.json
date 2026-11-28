@@ -2,6 +2,14 @@
   "product": "Notepad++ for SAS Portable (Windows x64)",
   "versions": [
     {
+      "version": "2.72",
+      "date": "2026-11-28",
+      "changes": [
+        "Added SAS Sand, a light theme with warm ivory and clay tones.",
+        "Added SAS Forest, a dark theme with deep greens, sage and amber."
+      ]
+    },
+    {
       "version": "2.71",
       "date": "2026-11-28",
       "changes": [

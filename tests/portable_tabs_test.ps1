@@ -29,6 +29,8 @@ public static class WorkspaceProbe {
     public static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr wp, IntPtr lp);
     [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageW")]
     public static extern IntPtr ReadText(IntPtr window, uint message, IntPtr capacity, StringBuilder text);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageW")]
+    public static extern IntPtr FindComboItem(IntPtr window, uint message, IntPtr start, string text);
     [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr parent, int id);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
@@ -173,8 +175,18 @@ function Assert-OutlineThemeButton([IntPtr]$Window) {
         if ($dialog -eq [IntPtr]::Zero) { Start-Sleep -Milliseconds 100 }
     } while ($dialog -eq [IntPtr]::Zero -and [DateTime]::UtcNow -lt $deadline)
     if ($dialog -eq [IntPtr]::Zero) { throw 'The Theme button did not open the editor theme selector.' }
-    [WorkspaceProbe]::SendMessage($dialog, 0x0010, 0, 0) | Out-Null # WM_CLOSE
-    Write-Host 'The outline Theme button opened the native theme selector.'
+    try {
+        $themes = [WorkspaceProbe]::GetDlgItem($dialog, 2307) # IDC_SWITCH2THEME_COMBO
+        if ($themes -eq [IntPtr]::Zero) { throw 'The theme selector is missing its theme list.' }
+        foreach ($palette in $palettes) {
+            if ([WorkspaceProbe]::FindComboItem($themes, 0x0158, -1, $palette.name).ToInt64() -lt 0) { # CB_FINDSTRINGEXACT
+                throw "The outline Theme button did not offer $($palette.name)."
+            }
+        }
+    } finally {
+        [WorkspaceProbe]::SendMessage($dialog, 0x0010, 0, 0) | Out-Null # WM_CLOSE
+    }
+    Write-Host "The outline Theme button offered all $($palettes.Count) SAS themes."
 }
 
 function Wait-ForDocument([string]$path) {
@@ -229,7 +241,7 @@ Write-Host 'Two separate portable launches opened both SAS documents as tabs in 
 $configPath = Join-Path $CacheDirectory 'config.xml'
 $originalConfig = [IO.File]::ReadAllBytes($configPath)
 try {
-    foreach ($palette in ($palettes | Where-Object dark)) {
+    foreach ($palette in ($palettes | Where-Object id -ne 'light')) {
         $config = [Xml.XmlDocument]::new()
         $config.Load($configPath)
         $gui = $config.SelectSingleNode('/NotepadPlus/GUIConfigs')
@@ -238,9 +250,10 @@ try {
             $mode = $gui.AppendChild($config.CreateElement('GUIConfig'))
             $mode.SetAttribute('name', 'DarkMode')
         }
-        $mode.SetAttribute('enable', 'yes')
+        $mode.SetAttribute('enable', $(if ($palette.dark) { 'yes' } else { 'no' }))
         $mode.SetAttribute('enableWindowsMode', 'no')
-        $mode.SetAttribute('darkThemeName', "$($palette.name).xml")
+        $themeProperty = if ($palette.dark) { 'darkThemeName' } else { 'lightThemeName' }
+        $mode.SetAttribute($themeProperty, "$($palette.name).xml")
         $config.Save($configPath)
         Start-Process -FilePath $Launcher -ArgumentList ('"' + $first + '"')
         $editor = Wait-ForDocument $first
@@ -255,7 +268,7 @@ try {
 } finally {
     [IO.File]::WriteAllBytes($configPath, $originalConfig)
 }
-Write-Host 'Verified context colors, editor backgrounds, and outline hierarchy guides in SAS Light, SAS Dark, and SAS Dawn.'
+Write-Host "Verified context colors, editor backgrounds, and outline hierarchy guides across all $($palettes.Count) SAS themes."
 
 Start-Process -FilePath $Launcher -ArgumentList ('--full "' + $first + '"')
 $full = Wait-ForDocument $first

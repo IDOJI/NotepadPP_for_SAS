@@ -90,7 +90,7 @@ Share the single EXE NotepadSASPortable.exe for a stable file association.
 For future updates, place the newer versioned EXE in the same folder.
 Ctrl+Tab selects the next tab. Ctrl+Shift+Tab selects the previous tab.
 The tabs wrap at both ends.
-Use View > Theme to choose SAS Light, SAS Dark or SAS Dawn.
+Use View > Theme or the Theme button above the outline to choose a SAS palette.
 Close the editor and run with --full to use the complete Notepad++ workspace.
 It creates no application folder beside the EXE. First launch unpacks into:
 %LOCALAPPDATA%\SAS_Notepad_Outline\NotepadSASPortable-8.9.8-$version-data
