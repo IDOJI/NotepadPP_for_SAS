@@ -50,6 +50,7 @@ static wchar_t ini[32768], library_paths[SA_LIBRARY_PATHS][SA_PATH];
 static int path_count, initialized, busy, changed = 1, mode, indicator = -1, rows_count;
 static SaDoc doc;
 static int painting_syntax, syntax_invalidated;
+static int reference_indicator = -1;
 static unsigned syntax_generation;
 static HWND doc_view;
 static LRESULT doc_id;
@@ -293,12 +294,45 @@ static void folds(void) {
     }
     free(fold_cache); fold_cache = levels; fold_cache_lines = doc.lines; fold_cache_valid = 1; folds_generation = doc_generation;
 }
+static void clear_reference_colors(HWND view) {
+    if (reference_indicator < 0) return;
+    LRESULT previous = SendMessageW(view, SCI_GETINDICATORCURRENT, 0, 0);
+    SendMessageW(view, SCI_SETINDICATORCURRENT, reference_indicator, 0);
+    SendMessageW(view, SCI_INDICATORCLEARRANGE, 0, SendMessageW(view, SCI_GETLENGTH, 0, 0));
+    SendMessageW(view, SCI_SETINDICATORCURRENT, previous, 0);
+}
+
+static void paint_references(HWND view) {
+    if (reference_indicator < 0) return;
+    LRESULT previous = SendMessageW(view, SCI_GETINDICATORCURRENT, 0, 0);
+    LRESULT value = SendMessageW(view, SCI_GETINDICATORVALUE, 0, 0);
+    COLORREF bg = (COLORREF)SendMessageW(view, SCI_STYLEGETBACK, SCE_SAS_IDENTIFIER, 0);
+    int dark = GetRValue(bg) * 299 + GetGValue(bg) * 587 + GetBValue(bg) * 114 < 128000;
+    COLORREF dataset = dark ? RGB(96, 218, 210) : RGB(0, 102, 96);
+    COLORREF column = dark ? RGB(193, 165, 255) : RGB(106, 54, 139);
+    SendMessageW(view, SCI_SETINDICATORCURRENT, reference_indicator, 0);
+    SendMessageW(view, SCI_INDICATORCLEARRANGE, 0, doc.length);
+    for (int i = 0; i < doc.nt; ++i) {
+        int role = doc.tokens[i].reference_style;
+        if (!role) continue;
+        size_t start = doc.tokens[i].start;
+        while (i + 1 < doc.nt && doc.tokens[i + 1].reference_style == role &&
+            doc.tokens[i].end == doc.tokens[i + 1].start) ++i;
+        SendMessageW(view, SCI_SETINDICATORVALUE, SC_INDICVALUEBIT | (role == SA_STYLE_DATASET ? dataset : column), 0);
+        SendMessageW(view, SCI_INDICATORFILLRANGE, start, doc.tokens[i].end - start);
+    }
+    SendMessageW(view, SCI_SETINDICATORVALUE, value, 0);
+    SendMessageW(view, SCI_SETINDICATORCURRENT, previous, 0);
+}
+
 static void paint_syntax(void) {
     HWND view = doc_view;
     LRESULT native_end;
     int i;
     static const int styles[] = {
         [SA_STYLE_IDENTIFIER] = SCE_SAS_IDENTIFIER,
+        [SA_STYLE_DATASET] = SCE_SAS_IDENTIFIER,
+        [SA_STYLE_COLUMN] = SCE_SAS_IDENTIFIER,
         [SA_STYLE_FUNCTION] = SCE_SAS_BLOCK_KEYWORD,
         [SA_STYLE_STATEMENT] = SCE_SAS_STATEMENT
     };
@@ -319,6 +353,7 @@ static void paint_syntax(void) {
     }
     /* Writing individual spans also moves Scintilla's end-of-styling position. */
     SendMessageW(view, SCI_STARTSTYLING, native_end, 0);
+    if (syntax_generation != doc_generation) paint_references(view);
     syntax_generation = doc_generation;
     syntax_invalidated = painting_syntax = 0;
     if (opt[OPT_FOLD]) { fold_cache_valid = 0; folds_generation = 0; }
@@ -1013,6 +1048,13 @@ void sa_assist_init(NppData data, HINSTANCE module, HWND owner, HWND tree, const
     }
     if (!SendMessageW(host.npp, NPPM_ALLOCATEINDICATOR, 1, (LPARAM)&indicator)) indicator = -1;
     if (indicator >= 0) for (i = 0; i < 2; ++i) { HWND v = i ? host.second_view : host.main_view; SendMessageW(v, SCI_INDICSETSTYLE, indicator, INDIC_ROUNDBOX); SendMessageW(v, SCI_INDICSETFORE, indicator, RGB(20,120,200)); SendMessageW(v, SCI_INDICSETALPHA, indicator, 60); }
+    if (SendMessageW(host.npp, NPPM_ALLOCATEINDICATOR, 1, (LPARAM)&reference_indicator) && reference_indicator != indicator) {
+        for (i = 0; i < 2; ++i) {
+            HWND view = i ? host.second_view : host.main_view;
+            SendMessageW(view, SCI_INDICSETSTYLE, reference_indicator, INDIC_TEXTFORE);
+            SendMessageW(view, SCI_INDICSETFLAGS, reference_indicator, SC_INDICFLAG_VALUEFORE);
+        }
+    } else reference_indicator = -1;
     SendMessageW(host.npp, NPPM_ADDSCNMODIFIEDFLAGS, 0, SC_MOD_CHANGESTYLE);
     sa_assist_rescan(); SetTimer(owner, ASSIST_TIMER, 750, NULL);
 }
@@ -1043,6 +1085,7 @@ void sa_assist_notify(NotificationPrefix *prefix_event) {
         }
     }
     if (code == NPPN_BUFFERACTIVATED || code == NPPN_LANGCHANGED) { tab_pending = 1; tab_activated = edit_clock(); changed = 1; fold_cache_valid = 0; stop_count = 0; pair_count = 0; completion_view = NULL; retry_view = NULL; completion_request[0].pending = completion_request[1].pending = 0; clear_rows(); last_breadcrumb[0] = 0; }
+    if (code == NPPN_LANGCHANGED && SendMessageW(active(), SCI_GETLEXER, 0, 0) != SCLEX_SAS) clear_reference_colors(active());
     if (code == NPPN_DARKMODECHANGED || code == NPPN_WORDSTYLESUPDATED) syntax_generation = 0;
     if (busy) return;
     if (code == SCN_UPDATEUI && e->nmhdr.hwndFrom == active()) caret_display();
@@ -1060,6 +1103,7 @@ void sa_assist_shutdown(void) {
     int i; if (!initialized) return; KillTimer(owner_panel, ASSIST_TIMER); initialized = 0; retry_view = completion_view = NULL;
     for (i = 0; i < 2; ++i) { HWND v = i ? host.second_view : host.main_view;
         KillTimer(v, completion_message);
+        clear_reference_colors(v);
         if (view_subclassed[i]) { RemoveWindowSubclass(v, editor_proc, (UINT_PTR)module_handle); view_subclassed[i] = 0; }
         if (indicator >= 0) { SendMessageW(v, SCI_SETINDICATORCURRENT, indicator, 0); SendMessageW(v, SCI_INDICATORCLEARRANGE, 0, SendMessageW(v, SCI_GETLENGTH, 0, 0)); }
     }

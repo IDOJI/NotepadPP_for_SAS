@@ -27,5 +27,14 @@ proc sql;
     drop table TABLE.results;
 quit;
 
+proc sql;
+    create table TEMP.ADSL_EN as
+    select BASE.*, EN.ICDTC label="EN.ICDTC"
+    from TEMP.ADSL_DM as BASE
+    left join RAW.EN as EN on BASE.SUBJID = EN.SUBJID
+    where EN.VISIT = 1.25 /* BASE.SUBJID */
+    order by BASE.SUBJID;
+quit;
+
 LIBNAME /* edit probe */
     TABLE clear;

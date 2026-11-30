@@ -105,6 +105,31 @@ Assert-ContextStyle 'alter table TABLE' 5 15 6
 Assert-ContextStyle 'drop table TABLE' 5 15 5
 Assert-ContextStyle 'TABLE.results' 5 6
 Assert-ContextStyle 'work.TABLE' 5 6 5
+# The two reference colors overlay the active theme's identifier font.
+$channels = 0, 2, 4 | ForEach-Object { [Convert]::ToInt32($EditorBackground.Substring($_, 2), 16) }
+$dark = ($channels[0] * 299 + $channels[1] * 587 + $channels[2] * 114) -lt 128000
+$dataset = 0x1000000 -bor $(if ($dark) { 0xD2DA60 } else { 0x606600 }) # BGR COLORREF
+$column  = 0x1000000 -bor $(if ($dark) { 0xFFA5C1 } else { 0x8B366A })
+$refPos = Get-TokenPosition 'TEMP.ADSL_EN'
+$indicator = 0..43 | Where-Object {
+    [SasStyleProbe]::SendMessage($view, 2081, $_, 0).ToInt32() -eq 17 -and
+    [SasStyleProbe]::SendMessage($view, 2507, $_, $refPos).ToInt32() -eq $dataset
+} | Select-Object -First 1
+if ($null -eq $indicator) { throw 'Missing dataset foreground on TEMP.ADSL_EN.' }
+
+function Assert-ReferenceColor([string]$context, [int]$expectedValue) {
+    $start = Get-TokenPosition $context
+    for ($pos = $start; $pos -lt $start + $context.Length; $pos++) {
+        $actual = [SasStyleProbe]::SendMessage($view, 2507, $indicator, $pos).ToInt32()
+        if ($actual -ne $expectedValue) { throw "Unexpected reference color in '$context' at byte $pos." }
+    }
+}
+foreach ($ref in 'TEMP.ADSL_EN', 'TEMP.ADSL_DM', 'RAW.EN', 'work.TABLE') { Assert-ReferenceColor $ref $dataset }
+foreach ($ref in 'BASE.*', 'EN.ICDTC', 'BASE.SUBJID', 'EN.SUBJID', 'EN.VISIT') { Assert-ReferenceColor $ref $column }
+foreach ($literal in 'LIBNAME TABLE', 'create table', 'as BASE', '"EN.ICDTC"', '/* BASE.SUBJID */', '1.25') {
+    Assert-ReferenceColor $literal 0
+}
+
 # Remove the keyword on the preceding line, then undo. TABLE's role must follow each edit.
 $keyword = Get-TokenPosition 'LIBNAME /* edit probe */'
 $editedTable = Get-TokenPosition 'TABLE clear;'
@@ -116,4 +141,4 @@ try {
     [SasStyleProbe]::SendMessage($view, 2176, 0, 0) | Out-Null # SCI_UNDO
 }
 Wait-ForStyle $editedTable 6
-Write-Host 'Verified native SAS styles for SQL clauses, library names, function calls, aliases and DM commands after recoloring, editing and undo.'
+Write-Host 'Verified dataset and column colors, native SAS styles, recoloring, editing and undo.'

@@ -2,6 +2,13 @@
   "product": "Notepad++ for SAS Portable (Windows x64)",
   "versions": [
     {
+      "version": "2.76",
+      "date": "2026-11-30",
+      "changes": [
+        "Qualified dataset names such as TEMP.ADSL_EN appear in teal. Qualified SQL columns such as EN.ICDTC, BASE.SUBJID and BASE.* appear in purple. Both colors adapt to light and dark backgrounds."
+      ]
+    },
+    {
       "version": "2.75",
       "date": "2026-11-30",
       "changes": [

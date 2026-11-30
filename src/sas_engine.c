@@ -33,7 +33,7 @@ int sa_token_is(const SaDoc *d, int t, const char *value) {
 static int token(SaDoc *d, size_t a, size_t b, int line, int kind, int closed) {
     SaToken *t;
     if (!grow((void **)&d->tokens, &d->ct, d->nt, sizeof(SaToken))) return 0;
-    t = &d->tokens[d->nt++]; t->start = a; t->end = b; t->line = line; t->kind = kind; t->closed = closed; return 1;
+    t = &d->tokens[d->nt++]; t->start = a; t->end = b; t->line = line; t->kind = kind; t->closed = closed; t->reference_style = SA_STYLE_DEFAULT; return 1;
 }
 static void diagnostic(SaDoc *d, int t, int severity, const char *message) {
     SaDiagnostic *v;
@@ -64,10 +64,78 @@ static int qualified_name(const SaDoc *d, int first) {
         name_word(d, first) && (name_word(d, first + 2) || sa_token_is(d, first + 2, "*"));
 }
 
+/* Classify two-part names by where they occur, so the same prefix can be a
+   library in FROM and a table alias in SELECT. Parenthesized queries have
+   their own FROM list; commas in function arguments do not introduce tables. */
+static void classify_references(SaDoc *d) {
+    unsigned char from_list[1025] = {0};
+    int statement_start = 1, prev = -1, depth = 0, proc_sql = 0, sql = 0, data_list = 0;
+    int i;
+    for (i = 0; i < d->nt; ++i) {
+        const SaToken *token = &d->tokens[i];
+        if (token->kind == SA_COMMENT) continue;
+        if (sa_token_is(d, i, ";") || token->kind == SA_DATA) {
+            statement_start = 1;
+            prev = -1;
+            depth = 0;
+            from_list[0] = 0;
+            continue;
+        }
+        if (statement_start) {
+            statement_start = 0;
+            if (sa_token_is(d, i, "PROC")) proc_sql = sa_token_is(d, next_code(d, i), "SQL");
+            else if (sa_token_is(d, i, "DATA") || sa_token_is(d, i, "QUIT")) proc_sql = 0;
+            sql = (sa_token_is(d, i, "SELECT") && (proc_sql || !sa_token_is(d, next_code(d, i), "("))) ||
+                sa_token_is(d, i, "CREATE") || sa_token_is(d, i, "ALTER") || sa_token_is(d, i, "INSERT") ||
+                (proc_sql && (sa_token_is(d, i, "UPDATE") || sa_token_is(d, i, "DELETE") || sa_token_is(d, i, "DROP")));
+            data_list = !sql && (sa_token_is(d, i, "DATA") || sa_token_is(d, i, "SET") ||
+                sa_token_is(d, i, "MERGE") || sa_token_is(d, i, "UPDATE") || sa_token_is(d, i, "MODIFY"));
+        }
+        if (token->kind == SA_WORD && qualified_name(d, i) && !(token->start && d->text[token->start - 1] == '.')) {
+            int role = SA_STYLE_DEFAULT;
+            if (sql) {
+                int before = previous_code(d, prev);
+                int table_target = (sa_token_is(d, prev, "TABLE") || sa_token_is(d, prev, "VIEW")) &&
+                    (sa_token_is(d, before, "CREATE") || sa_token_is(d, before, "ALTER") || sa_token_is(d, before, "DROP"));
+                int source = sa_token_is(d, prev, "FROM") || sa_token_is(d, prev, "JOIN") ||
+                    (sa_token_is(d, prev, ",") && depth < (int)sizeof(from_list) && from_list[depth]);
+                role = source || table_target || sa_token_is(d, prev, "UPDATE") ||
+                    (sa_token_is(d, prev, "INTO") && sa_token_is(d, before, "INSERT")) ? SA_STYLE_DATASET : SA_STYLE_COLUMN;
+            } else if (data_list && !depth) {
+                role = SA_STYLE_DATASET;
+            } else if (sa_token_is(d, prev, "=")) {
+                int option = previous_code(d, prev);
+                if (sa_token_is(d, option, "DATA") || sa_token_is(d, option, "OUT") || sa_token_is(d, option, "BASE"))
+                    role = SA_STYLE_DATASET;
+            }
+            int last = i + 2;
+            while (qualified_name(d, last)) last += 2;
+            if (role == SA_STYLE_COLUMN && sa_token_is(d, next_code(d, last), "(")) role = SA_STYLE_DEFAULT;
+            for (int part = i; part <= last; ++part) d->tokens[part].reference_style = role;
+            i = last;
+        } else if (sa_token_is(d, i, "(")) {
+            if (++depth < (int)sizeof(from_list)) from_list[depth] = 0;
+        } else if (sa_token_is(d, i, ")")) {
+            if (depth) --depth;
+        } else if (sql && depth < (int)sizeof(from_list) && token->kind == SA_WORD) {
+            if (sa_token_is(d, i, "FROM")) from_list[depth] = 1;
+            else if (from_list[depth] && (sa_token_is(d, i, "WHERE") || sa_token_is(d, i, "GROUP") ||
+                sa_token_is(d, i, "HAVING") || sa_token_is(d, i, "ORDER") || sa_token_is(d, i, "SELECT") ||
+                sa_token_is(d, i, "UNION") || sa_token_is(d, i, "EXCEPT") || sa_token_is(d, i, "INTERSECT")))
+                from_list[depth] = 0;
+        } else if (!depth && sa_token_is(d, i, "/")) {
+            data_list = 0;
+        }
+        prev = i;
+    }
+}
+
 int sa_contextual_style(const SaDoc *d, int t) {
     int previous, next;
     size_t start, length;
-    if (t < 0 || t >= d->nt || d->tokens[t].kind != SA_WORD) return SA_STYLE_DEFAULT;
+    if (t < 0 || t >= d->nt) return SA_STYLE_DEFAULT;
+    if (d->tokens[t].reference_style) return d->tokens[t].reference_style;
+    if (d->tokens[t].kind != SA_WORD) return SA_STYLE_DEFAULT;
     start = d->tokens[t].start;
     length = d->tokens[t].end - start;
     if (qualified_name(d, t) || qualified_name(d, t - 2)) return SA_STYLE_IDENTIFIER;
@@ -213,6 +281,7 @@ int sa_parse(const char *text, size_t length, SaDoc *d) {
         statement = c == ';';
     }
     d->lines = line + 1;
+    classify_references(d);
     for (t = 0; t < d->nt; ++t) {
         int kind = -1, closing = -1, b, j, n;
         SaToken *tok = &d->tokens[t];

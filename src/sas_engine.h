@@ -4,10 +4,10 @@
 #define SA_MAX_BYTES (4 * 1024 * 1024)
 #define SA_MAX_PARAMS 64
 enum { SA_WORD, SA_MACWORD, SA_VAR, SA_PUNCT, SA_STRING, SA_COMMENT, SA_DATA };
-enum { SA_STYLE_DEFAULT, SA_STYLE_STATEMENT, SA_STYLE_FUNCTION, SA_STYLE_IDENTIFIER };
+enum { SA_STYLE_DEFAULT, SA_STYLE_STATEMENT, SA_STYLE_FUNCTION, SA_STYLE_IDENTIFIER, SA_STYLE_DATASET, SA_STYLE_COLUMN };
 enum { SA_PAREN, SA_DO, SA_MDO, SA_MACRO, SA_SELECT, SA_STEP, SA_PROC };
 enum { SA_SYM_MACRO, SA_SYM_VAR, SA_SYM_DATA, SA_SYM_PROC, SA_SYM_WORD };
-typedef struct { size_t start, end; int line, kind, closed; } SaToken;
+typedef struct { size_t start, end; int line, kind, closed, reference_style; } SaToken;
 typedef struct { int kind, open, close, parent; char name[128]; } SaBlock;
 typedef struct { char name[128], value[512]; int keyword; } SaParam;
 typedef struct { char name[128]; int token, block, count, valid; SaParam params[SA_MAX_PARAMS]; } SaMacro;

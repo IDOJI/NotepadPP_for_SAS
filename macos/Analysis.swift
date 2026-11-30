@@ -1,7 +1,7 @@
 import Foundation
 
 enum SyntaxRole {
-    case comment, keyword, function, string, number, macro
+    case comment, keyword, function, string, number, macro, dataset, column
 }
 
 struct SyntaxSpan {
@@ -85,6 +85,11 @@ struct Analysis {
             for i in 0..<Int(document.nt) {
                 let token = document.tokens[i]
                 let range = offsets.range(token.start, token.end)
+                if token.reference_style != SA_STYLE_DEFAULT {
+                    let role: SyntaxRole = token.reference_style == SA_STYLE_DATASET ? .dataset : .column
+                    result.spans.append(SyntaxSpan(range: range, role: role))
+                    continue
+                }
                 let role: SyntaxRole?
                 switch token.kind {
                 case Int32(SA_COMMENT): role = .comment

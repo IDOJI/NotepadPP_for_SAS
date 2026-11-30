@@ -94,9 +94,9 @@ int main(void) {
         "libname _all_ list; if x = . then x=1; /* LIBNAME TABLE */");
     {
         const struct { const char *text; int style; } cases[] = {
-            {"TaBlE clear", SA_STYLE_IDENTIFIER}, {"TABLE.results", SA_STYLE_IDENTIFIER},
-            {"results as", SA_STYLE_IDENTIFIER}, {"work.TABLE", SA_STYLE_IDENTIFIER},
-            {"TABLE;", SA_STYLE_IDENTIFIER}, {"LEFT (work)", SA_STYLE_IDENTIFIER},
+            {"TaBlE clear", SA_STYLE_IDENTIFIER}, {"TABLE.results", SA_STYLE_DATASET},
+            {"results as", SA_STYLE_DATASET}, {"work.TABLE", SA_STYLE_DATASET},
+            {"TABLE;", SA_STYLE_DATASET}, {"LEFT (work)", SA_STYLE_IDENTIFIER},
             {"LiBnAmE /*", SA_STYLE_DEFAULT}, {"table TABLE", SA_STYLE_DEFAULT},
             {"from work", SA_STYLE_DEFAULT}, {"_all_ list", SA_STYLE_DEFAULT},
             {"then x=1", SA_STYLE_DEFAULT}, {"TABLE */", SA_STYLE_DEFAULT}
@@ -105,6 +105,34 @@ int main(void) {
             const char *match = strstr(d.text, cases[i].text);
             check(match && sa_contextual_style(&d, sa_token_at(&d, (size_t)(match - d.text))) == cases[i].style,
                 cases[i].text);
+        }
+    }
+    sa_free(&d);
+    d = parse("proc sql; create table TEMP.ADSL_EN as select BASE.*, En.ICDTC, T.X, 1.25, 'Q.R', &v.suffix "
+        "from TEMP.ADSL_DM as BASE left join RAW.EN as En on BASE.SUBJID=En.SUBJID "
+        "where En.VISIT=0 order by BASE.SUBJID, T.Y; "
+        "select a.from from (select q.a from raw.inner) a, raw.outer q order by a.from, q.b; "
+        "%let filename=sample.sas; quit; data result.one; merge raw.first raw.second; run; "
+        "proc sort data=lib.in out=lib.out; run; /* no.reference */");
+    {
+        const struct { const char *text; int role; } cases[] = {
+            {"TEMP.ADSL_EN", SA_STYLE_DATASET}, {"TEMP.ADSL_DM", SA_STYLE_DATASET}, {"RAW.EN", SA_STYLE_DATASET},
+            {"BASE.*", SA_STYLE_COLUMN}, {"En.ICDTC", SA_STYLE_COLUMN}, {"T.X", SA_STYLE_COLUMN},
+            {"BASE.SUBJID", SA_STYLE_COLUMN}, {"En.SUBJID", SA_STYLE_COLUMN}, {"En.VISIT", SA_STYLE_COLUMN},
+            {"T.Y", SA_STYLE_COLUMN}, {"a.from", SA_STYLE_COLUMN}, {"raw.inner", SA_STYLE_DATASET},
+            {"raw.outer", SA_STYLE_DATASET}, {"q.b", SA_STYLE_COLUMN}, {"result.one", SA_STYLE_DATASET},
+            {"raw.first", SA_STYLE_DATASET}, {"raw.second", SA_STYLE_DATASET}, {"lib.in", SA_STYLE_DATASET},
+            {"lib.out", SA_STYLE_DATASET}, {"1.25", SA_STYLE_DEFAULT}, {"Q.R", SA_STYLE_DEFAULT},
+            {"&v.suffix", SA_STYLE_DEFAULT}, {"sample.sas", SA_STYLE_DEFAULT}, {"no.reference", SA_STYLE_DEFAULT}
+        };
+        for (i = 0; i < (int)(sizeof(cases) / sizeof(cases[0])); ++i) {
+            const char *match = strstr(d.text, cases[i].text);
+            int covered = match != NULL;
+            for (size_t j = 0; covered && j < strlen(cases[i].text); ++j) {
+                int t = sa_token_at(&d, (size_t)(match - d.text) + j);
+                covered = t >= 0 && d.tokens[t].reference_style == cases[i].role;
+            }
+            check(covered, cases[i].text);
         }
     }
     sa_free(&d);

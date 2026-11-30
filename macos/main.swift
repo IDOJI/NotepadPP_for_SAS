@@ -101,8 +101,11 @@ func runSelfTest() throws {
     precondition(parsed.sections.first?.title == "한글🙂")
     let function = parsed.spans.first { $0.role == .function }
     precondition(function.map { (unicode as NSString).substring(with: $0.range) } == "left")
-    let sql = "libname TABLE 'example'; proc sql; create TABLE TABLE.out as select * from work.TABLE; quit;" as NSString
-    let tableKeywords = Analysis.parse(sql as String).spans.filter {
+    let sql = "libname TABLE 'example'; proc sql; create TABLE TABLE.out as select a.id from work.TABLE as a; quit;" as NSString
+    let sqlSpans = Analysis.parse(sql as String).spans
+    precondition(sqlSpans.filter { $0.role == .column }.map { sql.substring(with: $0.range) }.joined() == "a.id")
+    precondition(sqlSpans.filter { $0.role == .dataset }.map { sql.substring(with: $0.range) }.joined() == "TABLE.outwork.TABLE")
+    let tableKeywords = sqlSpans.filter {
         $0.role == .keyword && sql.substring(with: $0.range) == "TABLE"
     }
     precondition(tableKeywords.map(\.range.location) == [sql.range(of: "TABLE TABLE.out").location])
