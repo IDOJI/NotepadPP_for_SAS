@@ -7,7 +7,12 @@ enum { SA_WORD, SA_MACWORD, SA_VAR, SA_PUNCT, SA_STRING, SA_COMMENT, SA_DATA };
 enum { SA_STYLE_DEFAULT, SA_STYLE_STATEMENT, SA_STYLE_FUNCTION, SA_STYLE_IDENTIFIER, SA_STYLE_DATASET, SA_STYLE_COLUMN };
 enum { SA_PAREN, SA_DO, SA_MDO, SA_MACRO, SA_SELECT, SA_STEP, SA_PROC };
 enum { SA_SYM_MACRO, SA_SYM_VAR, SA_SYM_DATA, SA_SYM_PROC, SA_SYM_WORD };
-typedef struct { size_t start, end; int line, kind, closed, reference_style; } SaToken;
+typedef struct {
+    size_t start, end;
+    int line, kind;
+    unsigned short closed, statement_entry;
+    int reference_style;
+} SaToken;
 typedef struct { int kind, open, close, parent; char name[128]; } SaBlock;
 typedef struct { char name[128], value[512]; int keyword; } SaParam;
 typedef struct { char name[128]; int token, block, count, valid; SaParam params[SA_MAX_PARAMS]; } SaMacro;
@@ -24,6 +29,9 @@ typedef struct {
 } SaDoc;
 typedef struct { char *text; size_t starts[SA_MAX_PARAMS], ends[SA_MAX_PARAMS]; int count; size_t caret; } SaEdit;
 int sa_parse(const char *text, size_t length, SaDoc *doc);
+/* Lex a statement-aligned slice without building outlines, symbols or diagnostics for blocks. */
+int sa_lex_references(const char *text, size_t length, int proc_sql, SaDoc *doc);
+size_t sa_reference_restart(const SaDoc *doc, size_t unchanged_prefix, int *proc_sql);
 void sa_free(SaDoc *doc);
 int sa_equal(const char *a, const char *b);
 int sa_token_is(const SaDoc *d, int t, const char *value);

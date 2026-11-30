@@ -33,7 +33,10 @@ int sa_token_is(const SaDoc *d, int t, const char *value) {
 static int token(SaDoc *d, size_t a, size_t b, int line, int kind, int closed) {
     SaToken *t;
     if (!grow((void **)&d->tokens, &d->ct, d->nt, sizeof(SaToken))) return 0;
-    t = &d->tokens[d->nt++]; t->start = a; t->end = b; t->line = line; t->kind = kind; t->closed = closed; t->reference_style = SA_STYLE_DEFAULT; return 1;
+    t = &d->tokens[d->nt++];
+    t->start = a; t->end = b; t->line = line; t->kind = kind; t->closed = closed;
+    t->reference_style = SA_STYLE_DEFAULT; t->statement_entry = 0;
+    return 1;
 }
 static void diagnostic(SaDoc *d, int t, int severity, const char *message) {
     SaDiagnostic *v;
@@ -64,12 +67,14 @@ static int qualified_name(const SaDoc *d, int first) {
         name_word(d, first) && (name_word(d, first + 2) || sa_token_is(d, first + 2, "*"));
 }
 
+enum { STATEMENT_SAS = 1, STATEMENT_SQL };
+
 /* Classify two-part names by where they occur, so the same prefix can be a
    library in FROM and a table alias in SELECT. Parenthesized queries have
    their own FROM list; commas in function arguments do not introduce tables. */
-static void classify_references(SaDoc *d) {
+static void classify_references(SaDoc *d, int proc_sql) {
     unsigned char from_list[1025] = {0};
-    int statement_start = 1, prev = -1, depth = 0, proc_sql = 0, sql = 0, data_list = 0;
+    int statement_start = 1, prev = -1, depth = 0, sql = 0, data_list = 0;
     int i;
     for (i = 0; i < d->nt; ++i) {
         const SaToken *token = &d->tokens[i];
@@ -82,6 +87,7 @@ static void classify_references(SaDoc *d) {
             continue;
         }
         if (statement_start) {
+            d->tokens[i].statement_entry = proc_sql ? STATEMENT_SQL : STATEMENT_SAS;
             statement_start = 0;
             if (sa_token_is(d, i, "PROC")) proc_sql = sa_token_is(d, next_code(d, i), "SQL");
             else if (sa_token_is(d, i, "DATA") || sa_token_is(d, i, "QUIT")) proc_sql = 0;
@@ -195,9 +201,9 @@ static void signature(SaDoc *d, int t, int b) {
     }
     m->valid = 0;
 }
-int sa_parse(const char *text, size_t length, SaDoc *d) {
+int sa_lex_references(const char *text, size_t length, int proc_sql, SaDoc *d) {
     size_t i = 0, a; int line = 0, startline, statement = 1, data_pending = 0;
-    int stack[1024], top = 0, t, prev = -1, current_statement = 1;
+    int t;
     memset(d, 0, sizeof(*d));
     if (!text || length > SA_MAX_BYTES || memchr(text, 0, length)) return 0;
     d->text = malloc(length + 1); if (!d->text) return 0;
@@ -281,7 +287,14 @@ int sa_parse(const char *text, size_t length, SaDoc *d) {
         statement = c == ';';
     }
     d->lines = line + 1;
-    classify_references(d);
+    classify_references(d, proc_sql);
+    return 1;
+fail: sa_free(d); return 0;
+}
+
+int sa_parse(const char *text, size_t length, SaDoc *d) {
+    int stack[1024], top = 0, t, prev = -1, current_statement = 1;
+    if (!sa_lex_references(text, length, 0, d)) return 0;
     for (t = 0; t < d->nt; ++t) {
         int kind = -1, closing = -1, b, j, n;
         SaToken *tok = &d->tokens[t];
@@ -364,13 +377,26 @@ int sa_parse(const char *text, size_t length, SaDoc *d) {
     }
     for (t = 0; t < top; ++t) diagnostic(d, d->blocks[stack[t]].open, 1, "Unclosed block; check its matching END, MEND, RUN, QUIT or parenthesis");
     return 1;
-fail: sa_free(d); return 0;
 }
 void sa_free(SaDoc *d) { free(d->text); free(d->tokens); free(d->blocks); free(d->macros); free(d->symbols); free(d->diagnostics); memset(d, 0, sizeof(*d)); }
-int sa_token_at(const SaDoc *d, size_t p) {
+static int token_starting_at_or_before(const SaDoc *d, size_t p) {
     int lo = 0, hi = d->nt;
     while (lo < hi) { int m = lo + (hi - lo) / 2; if (d->tokens[m].start <= p) lo = m + 1; else hi = m; }
-    return lo && p <= d->tokens[lo - 1].end ? lo - 1 : -1;
+    return lo - 1;
+}
+size_t sa_reference_restart(const SaDoc *d, size_t unchanged_prefix, int *proc_sql) {
+    for (int i = token_starting_at_or_before(d, unchanged_prefix); i >= 0; --i) {
+        if (d->tokens[i].statement_entry) {
+            *proc_sql = d->tokens[i].statement_entry == STATEMENT_SQL;
+            return d->tokens[i].start;
+        }
+    }
+    *proc_sql = 0;
+    return 0;
+}
+int sa_token_at(const SaDoc *d, size_t p) {
+    int t = token_starting_at_or_before(d, p);
+    return t >= 0 && p <= d->tokens[t].end ? t : -1;
 }
 int sa_context(const SaDoc *d, size_t p) {
     int t = sa_token_at(d, p); if (t < 0) return 0;

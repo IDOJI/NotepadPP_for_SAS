@@ -7,6 +7,7 @@
 #define SA_OUTLINE_SET_RECOGNITION (WM_APP + 37)
 #define SA_OUTLINE_MODE_CHANGED (WM_APP + 38)
 #define SA_OUTLINE_FEEDBACK (WM_APP + 39)
+#define SA_REFRESH_REFERENCE_COLORS (WM_APP + 40)
 typedef struct SaOutlineRecognition {
     int minimum_equals;
     int minimum_stars;
@@ -25,6 +26,7 @@ int sa_assist_command(WPARAM wp, LPARAM lp);
 void sa_assist_notify(NotificationPrefix *event);
 void sa_assist_refresh(void);
 void sa_assist_tick(void);
+void sa_assist_visible_references(void);
 void sa_assist_shutdown(void);
 void __cdecl sa_assist_settings(void);
 void __cdecl sa_assist_complete(void);

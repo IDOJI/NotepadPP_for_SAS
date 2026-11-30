@@ -70,9 +70,28 @@ static void comment_enter(void) {
     d = parse("******** Demo ;");
     check(!sa_enter(&d, 13, "\n", 4, 1, 1, &e), "an existing semicolon to the right of the caret is not duplicated"); sa_edit_free(&e); sa_free(&d);
 }
+static void reference_slices(void) {
+    const char *program = "data source; datalines;\nselect fake.id;\n;\nrun; proc sql; "
+        "select 'x;y', a.id from /* ; */\nlib.rows a; update lib.rows set x=b.y; quit; "
+        "data lib.output; set lib.input; run;";
+    SaDoc full = parse(program);
+    for (int i = 0; i < full.nt; ++i) {
+        int sql;
+        size_t start = sa_reference_restart(&full, full.tokens[i].start, &sql);
+        SaDoc slice;
+        int matches = sa_lex_references(program + start, full.length - start, sql, &slice);
+        int t = sa_token_at(&slice, full.tokens[i].start - start);
+        check(matches && t >= 0 && slice.tokens[t].kind == full.tokens[i].kind &&
+            slice.tokens[t].reference_style == full.tokens[i].reference_style,
+            "reference window preserves SQL state, comments, strings and inline data across statement boundaries");
+        sa_free(&slice);
+    }
+    sa_free(&full);
+}
 int main(void) {
     SaDoc d; SaEdit e; char *f; int i;
     const char *nested = "%macro CAT(a, b=mean(1,2), label='a,b', blank=);\r\n%let out=abc;\r\ndata result;\r\nif x then do;\r\nx=(1+2);\r\nend;\r\nrun;\r\nproc sql;\r\nselect * from result;\r\nquit;\r\n%do i=1 %to 3;\r\n%put &out;\r\n%end;\r\n%mend cat;";
+    reference_slices();
     macro_templates();
     comment_enter();
     d = parse("proc sql; select LEFT /* gap */ (name), RIGHT(name), DM.id from t as DM LEFT JOIN q on t.id=q.id; "

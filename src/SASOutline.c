@@ -1651,6 +1651,9 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_SIZE:
         layout_panel(hwnd);
         return TRUE;
+    case SA_REFRESH_REFERENCE_COLORS:
+        sa_assist_visible_references();
+        return TRUE;
     case REVEAL_MESSAGE:
         if((LRESULT)lp==SendMessageW(npp.npp,NPPM_GETCURRENTBUFFERID,0,0)) reveal_current_section();
         return TRUE;

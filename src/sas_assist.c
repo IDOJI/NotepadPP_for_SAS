@@ -50,7 +50,8 @@ static wchar_t ini[32768], library_paths[SA_LIBRARY_PATHS][SA_PATH];
 static int path_count, initialized, busy, changed = 1, mode, indicator = -1, rows_count;
 static SaDoc doc;
 static int painting_syntax, syntax_invalidated;
-static int reference_indicator = -1;
+static int reference_indicator = -1, references_posted;
+static LRESULT reference_top_line = -1;
 static unsigned syntax_generation;
 static HWND doc_view;
 static LRESULT doc_id;
@@ -302,7 +303,8 @@ static void clear_reference_colors(HWND view) {
     SendMessageW(view, SCI_SETINDICATORCURRENT, previous, 0);
 }
 
-static void paint_references(HWND view) {
+/* All coordinates except offset are relative to the start of the tokenized slice. */
+static void paint_references(HWND view, const SaDoc *syntax, size_t offset, size_t from, size_t to) {
     if (reference_indicator < 0) return;
     LRESULT previous = SendMessageW(view, SCI_GETINDICATORCURRENT, 0, 0);
     LRESULT value = SendMessageW(view, SCI_GETINDICATORVALUE, 0, 0);
@@ -311,18 +313,76 @@ static void paint_references(HWND view) {
     COLORREF dataset = dark ? RGB(96, 218, 210) : RGB(0, 102, 96);
     COLORREF column = dark ? RGB(193, 165, 255) : RGB(106, 54, 139);
     SendMessageW(view, SCI_SETINDICATORCURRENT, reference_indicator, 0);
-    SendMessageW(view, SCI_INDICATORCLEARRANGE, 0, doc.length);
-    for (int i = 0; i < doc.nt; ++i) {
-        int role = doc.tokens[i].reference_style;
-        if (!role) continue;
-        size_t start = doc.tokens[i].start;
-        while (i + 1 < doc.nt && doc.tokens[i + 1].reference_style == role &&
-            doc.tokens[i].end == doc.tokens[i + 1].start) ++i;
-        SendMessageW(view, SCI_SETINDICATORVALUE, SC_INDICVALUEBIT | (role == SA_STYLE_DATASET ? dataset : column), 0);
-        SendMessageW(view, SCI_INDICATORFILLRANGE, start, doc.tokens[i].end - start);
+    size_t cursor = from;
+    for (int i = 0; i < syntax->nt; ++i) {
+        const SaToken *t = &syntax->tokens[i];
+        if (t->start >= to) break;
+        if (!t->reference_style || t->end <= from) continue;
+        size_t start = t->start > from ? t->start : from;
+        while (i + 1 < syntax->nt && syntax->tokens[i + 1].reference_style == t->reference_style &&
+            syntax->tokens[i].end == syntax->tokens[i + 1].start) ++i;
+        size_t end = syntax->tokens[i].end < to ? syntax->tokens[i].end : to;
+        if (cursor < start) SendMessageW(view, SCI_INDICATORCLEARRANGE, offset + cursor, start - cursor);
+        SendMessageW(view, SCI_SETINDICATORVALUE, SC_INDICVALUEBIT | (t->reference_style == SA_STYLE_DATASET ? dataset : column), 0);
+        SendMessageW(view, SCI_INDICATORFILLRANGE, offset + start, end - start);
+        cursor = end;
     }
+    if (cursor < to) SendMessageW(view, SCI_INDICATORCLEARRANGE, offset + cursor, to - cursor);
     SendMessageW(view, SCI_SETINDICATORVALUE, value, 0);
     SendMessageW(view, SCI_SETINDICATORCURRENT, previous, 0);
+}
+
+static void queue_reference_colors(void) {
+    if (reference_indicator >= 0 && !references_posted)
+        references_posted = PostMessageW(owner_panel, SA_REFRESH_REFERENCE_COLORS, 0, 0);
+}
+
+void sa_assist_visible_references(void) {
+    references_posted = 0;
+    if (!initialized || busy || reference_indicator < 0) return;
+    HWND view = active();
+    reference_top_line = SendMessageW(view, SCI_GETFIRSTVISIBLELINE, 0, 0);
+    if (SendMessageW(view, SCI_GETLEXER, 0, 0) != SCLEX_SAS) return;
+    LRESULT length = SendMessageW(view, SCI_GETLENGTH, 0, 0);
+    if (length <= 0 || length > SA_MAX_BYTES) return;
+    int cached = doc.text && doc_view == view && doc_id == buffer();
+    if (cached && !changed && syntax_generation == doc_generation) return;
+
+    LRESULT rows = SendMessageW(view, SCI_LINESONSCREEN, 0, 0);
+    LRESULT first = SendMessageW(view, SCI_DOCLINEFROMVISIBLE, reference_top_line, 0);
+    LRESULT last = SendMessageW(view, SCI_DOCLINEFROMVISIBLE, reference_top_line + rows + 1, 0);
+    LRESULT from = SendMessageW(view, SCI_POSITIONFROMLINE, first, 0);
+    LRESULT to = SendMessageW(view, SCI_POSITIONFROMLINE, last + 1, 0);
+    if (to < 0 || last < first) to = length;
+    if (from < 0 || from >= to) return;
+    if (cached && !changed) {
+        paint_references(view, &doc, 0, (size_t)from, (size_t)to);
+        return;
+    }
+
+    size_t offset = 0;
+    int proc_sql = 0;
+    if (cached && first_edit != (size_t)-1) {
+        size_t unchanged = first_edit < (size_t)from ? first_edit : (size_t)from;
+        offset = sa_reference_restart(&doc, unchanged, &proc_sql);
+    }
+    /* Look past the viewport so a parenthesis after a comment or line break
+       still distinguishes a qualified function call from a column. */
+    size_t end = (size_t)to;
+    SaDoc slice;
+    for (;;) {
+        size_t remaining = (size_t)length - end;
+        size_t extra = end - (size_t)to + 256;
+        end += extra < remaining ? extra : remaining;
+        const char *text = (const char *)SendMessageW(view, SCI_GETRANGEPOINTER, offset, end - offset);
+        if (!text || !sa_lex_references(text, end - offset, proc_sql, &slice)) return;
+        int last_code = slice.nt - 1;
+        while (last_code >= 0 && slice.tokens[last_code].kind == SA_COMMENT) --last_code;
+        if (end == (size_t)length || (last_code >= 0 && slice.tokens[last_code].start + offset >= (size_t)to)) break;
+        sa_free(&slice);
+    }
+    paint_references(view, &slice, offset, (size_t)from - offset, (size_t)to - offset);
+    sa_free(&slice);
 }
 
 static void paint_syntax(void) {
@@ -353,7 +413,7 @@ static void paint_syntax(void) {
     }
     /* Writing individual spans also moves Scintilla's end-of-styling position. */
     SendMessageW(view, SCI_STARTSTYLING, native_end, 0);
-    if (syntax_generation != doc_generation) paint_references(view);
+    if (syntax_generation != doc_generation) paint_references(view, &doc, 0, 0, doc.length);
     syntax_generation = doc_generation;
     syntax_invalidated = painting_syntax = 0;
     if (opt[OPT_FOLD]) { fold_cache_valid = 0; folds_generation = 0; }
@@ -1056,7 +1116,9 @@ void sa_assist_init(NppData data, HINSTANCE module, HWND owner, HWND tree, const
         }
     } else reference_indicator = -1;
     SendMessageW(host.npp, NPPM_ADDSCNMODIFIEDFLAGS, 0, SC_MOD_CHANGESTYLE);
-    sa_assist_rescan(); SetTimer(owner, ASSIST_TIMER, 750, NULL);
+    references_posted = 0;
+    queue_reference_colors();
+    sa_assist_rescan(); SetTimer(owner, ASSIST_TIMER, ASSIST_IDLE_MS, NULL);
 }
 void sa_assist_notify(NotificationPrefix *prefix_event) {
     struct SCNotification *e = (struct SCNotification *)prefix_event; UINT code = prefix_event->header.code;
@@ -1066,7 +1128,9 @@ void sa_assist_notify(NotificationPrefix *prefix_event) {
     if (code == SCN_MODIFIED && (prefix_event->modification_type & (SC_MOD_INSERTTEXT | SC_MOD_DELETETEXT))) {
         if (e->nmhdr.hwndFrom == doc_view && buffer() == doc_id && e->position >= 0 && (size_t)e->position < first_edit)
             first_edit = (size_t)e->position;
+        if (e->nmhdr.hwndFrom != doc_view) first_edit = 0;
         changed = 1; last_edit = edit_clock();
+        queue_reference_colors();
         if (e->linesAdded) fold_cache_valid = 0;
         if (pair_count && e->nmhdr.hwndFrom == pair_view) {
             int i; intptr_t delta = (e->modificationType & SC_MOD_INSERTTEXT) ? e->length : -e->length;
@@ -1084,15 +1148,20 @@ void sa_assist_notify(NotificationPrefix *prefix_event) {
             else { stop_end[stop_index] += delta; for (i = stop_index + 1; i < stop_count; ++i) { stop_start[i] += delta; stop_end[i] += delta; } snippet_end += delta; }
         }
     }
-    if (code == NPPN_BUFFERACTIVATED || code == NPPN_LANGCHANGED) { tab_pending = 1; tab_activated = edit_clock(); changed = 1; fold_cache_valid = 0; stop_count = 0; pair_count = 0; completion_view = NULL; retry_view = NULL; completion_request[0].pending = completion_request[1].pending = 0; clear_rows(); last_breadcrumb[0] = 0; }
+    if (code == NPPN_BUFFERACTIVATED || code == NPPN_LANGCHANGED) { first_edit = 0; queue_reference_colors(); tab_pending = 1; tab_activated = edit_clock(); changed = 1; fold_cache_valid = 0; stop_count = 0; pair_count = 0; completion_view = NULL; retry_view = NULL; completion_request[0].pending = completion_request[1].pending = 0; clear_rows(); last_breadcrumb[0] = 0; }
     if (code == NPPN_LANGCHANGED && SendMessageW(active(), SCI_GETLEXER, 0, 0) != SCLEX_SAS) clear_reference_colors(active());
-    if (code == NPPN_DARKMODECHANGED || code == NPPN_WORDSTYLESUPDATED) syntax_generation = 0;
+    if (code == NPPN_DARKMODECHANGED || code == NPPN_WORDSTYLESUPDATED) { syntax_generation = 0; queue_reference_colors(); }
     if (busy) return;
-    if (code == SCN_UPDATEUI && e->nmhdr.hwndFrom == active()) caret_display();
+    if (code == SCN_UPDATEUI && e->nmhdr.hwndFrom == active()) {
+        if ((changed || syntax_generation != doc_generation) && reference_indicator >= 0 &&
+            reference_top_line != SendMessageW(e->nmhdr.hwndFrom, SCI_GETFIRSTVISIBLELINE, 0, 0)) queue_reference_colors();
+        caret_display();
+    }
     if (code == SCN_CHARADDED && e->nmhdr.hwndFrom == active()) {
         LRESULT caret = SendMessageW(e->nmhdr.hwndFrom, SCI_GETCURRENTPOS, 0, 0);
         if (caret > 0 && (size_t)(caret - 1) < first_edit) first_edit = (size_t)(caret - 1);
         retry_view = NULL; changed = 1; last_edit = edit_clock();
+        queue_reference_colors();
         if ((e->ch >= 0 && e->ch < 128 && isalnum(e->ch)) || e->ch == '%' || e->ch == '&' || e->ch == '_') queue_completion(e->nmhdr.hwndFrom);
         else completion_request[e->nmhdr.hwndFrom == host.second_view].pending = 0;
     }

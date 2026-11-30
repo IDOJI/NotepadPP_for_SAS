@@ -2,7 +2,8 @@ param(
     [Parameter(Mandatory)][IntPtr]$EditorWindow,
     [Parameter(Mandatory)][string]$Document,
     [Parameter(Mandatory)][string]$EditorBackground,
-    [switch]$DeepBlack
+    [switch]$DeepBlack,
+    [ref]$ReferenceProbe
 )
 $ErrorActionPreference = 'Stop'
 Add-Type @'
@@ -13,6 +14,16 @@ public static class SasStyleProbe {
     public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string className, IntPtr title);
     [DllImport("user32", CharSet=CharSet.Unicode)]
     public static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+
+    public static long WaitForColor(IntPtr view, int indicator, int position, int expected) {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        do {
+            if (SendMessage(view, 2507, (IntPtr)indicator, (IntPtr)position).ToInt32() == expected)
+                return clock.ElapsedMilliseconds;
+            System.Threading.Thread.Sleep(5);
+        } while (clock.ElapsedMilliseconds < 2000);
+        throw new Exception("Reference foreground did not update at byte " + position);
+    }
 }
 '@
 
@@ -129,6 +140,30 @@ foreach ($ref in 'BASE.*', 'EN.ICDTC', 'BASE.SUBJID', 'EN.SUBJID', 'EN.VISIT') {
 foreach ($literal in 'LIBNAME TABLE', 'create table', 'as BASE', '"EN.ICDTC"', '/* BASE.SUBJID */', '1.25') {
     Assert-ReferenceColor $literal 0
 }
+
+# Removing and retyping the dot changes an ordinary identifier into a column again.
+$pos = Get-TokenPosition 'EN.visit'
+$dot = $pos + 2
+[SasStyleProbe]::SendMessage($view, 2160, $dot, $dot) | Out-Null # SCI_SETSEL
+[SasStyleProbe]::SendMessage($view, 2169, 0, 0) | Out-Null # SCI_SCROLLCARET
+[SasStyleProbe]::SendMessage($view, 2078, 0, 0) | Out-Null # SCI_BEGINUNDOACTION
+try {
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    [SasStyleProbe]::SendMessage($view, 2645, $dot, 1) | Out-Null # SCI_DELETERANGE
+    [void][SasStyleProbe]::WaitForColor($view, $indicator, $pos, 0)
+    $removed = $clock.ElapsedMilliseconds
+    $clock.Restart()
+    [SasStyleProbe]::SendMessage($view, 0x0102, 46, 0) | Out-Null # WM_CHAR '.'
+    [void][SasStyleProbe]::WaitForColor($view, $indicator, $pos, $column)
+    $typed = $clock.ElapsedMilliseconds
+    if ($removed -ge 500 -or $typed -ge 500) { throw "Reference colors lagged after an edit (remove ${removed}ms, type ${typed}ms)." }
+    $message = "Visible column on $EditorBackground, dot removed in ${removed}ms and retyped in ${typed}ms."
+    if ($env:GITHUB_ACTIONS) { Write-Host "::notice::$message" } else { Write-Host $message }
+} finally {
+    [SasStyleProbe]::SendMessage($view, 2079, 0, 0) | Out-Null # SCI_ENDUNDOACTION
+    [SasStyleProbe]::SendMessage($view, 2176, 0, 0) | Out-Null # SCI_UNDO
+}
+if ($ReferenceProbe) { $ReferenceProbe.Value = @{ View = $view; Indicator = $indicator; Column = $column } }
 
 # Remove the keyword on the preceding line, then undo. TABLE's role must follow each edit.
 $keyword = Get-TokenPosition 'LIBNAME /* edit probe */'

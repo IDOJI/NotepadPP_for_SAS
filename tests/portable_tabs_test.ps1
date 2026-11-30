@@ -12,7 +12,8 @@ $first = Join-Path $fixture.FullName 'first document.sas'
 $second = Join-Path $fixture.FullName '두 번째 문서.sas'
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'proc_sql_styles.sas') -Destination $first
 Add-Content -LiteralPath $first -Value "`n/* # Fold test */`n/* ## Child */`n/* ### Grandchild */" -Encoding UTF8
-Set-Content -LiteralPath $second -Value '/* portable tab test */'
+$secondProgram = 'proc sql; select A.id from work.example as A; quit;'
+[IO.File]::WriteAllText($second, $secondProgram, [Text.UTF8Encoding]::new($false))
 
 Add-Type @'
 using System;
@@ -295,7 +296,8 @@ try {
         $styles = [xml](Get-Content -LiteralPath $stylePath -Raw)
         $initialBackground = $styles.SelectSingleNode('//GlobalStyles/WidgetStyle[@name="Default Style"]').bgColor
     }
-    & $styleCheck -EditorWindow $window -Document $first -EditorBackground $initialBackground -DeepBlack:$deepBlack
+    $reference = $null
+    & $styleCheck -EditorWindow $window -Document $first -EditorBackground $initialBackground -DeepBlack:$deepBlack -ReferenceProbe ([ref]$reference)
     Assert-OutlineGuides $window
     Assert-OutlineFolding $window
     Assert-OutlineThemeButton $window
@@ -311,6 +313,15 @@ try {
         throw 'Opening the other workspace did not require a clean close.'
     }
     Start-Process -FilePath $Launcher -ArgumentList ('"' + $second + '"')
+    $deadline = [DateTime]::UtcNow.AddSeconds(10)
+    while ([SasStyleProbe]::SendMessage($reference.View, 2006, 0, 0).ToInt64() -ne $secondProgram.Length) {
+        if ([DateTime]::UtcNow -ge $deadline) { throw 'The new file did not appear in the editor.' }
+        Start-Sleep -Milliseconds 5
+    }
+    $opened = [SasStyleProbe]::WaitForColor($reference.View, $reference.Indicator, $secondProgram.IndexOf('A.id'), $reference.Column)
+    if ($opened -ge 500) { throw "Reference colors lagged after opening a new file (${opened}ms)." }
+    $message = "Visible column after the new document became active in the existing window: ${opened}ms."
+    if ($env:GITHUB_ACTIONS) { Write-Host "::notice::$message" } else { Write-Host $message }
     $active = Wait-ForDocument $second
     if ($active.Id -ne $original.Id -or $active.MainWindowHandle -ne $window) {
         throw 'The second document opened in a different editor window.'
