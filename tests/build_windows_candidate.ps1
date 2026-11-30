@@ -3,6 +3,10 @@ param(
     [string]$BaselineLauncher
 )
 $ErrorActionPreference = 'Stop'
+trap {
+    if ($env:GITHUB_ACTIONS) { Write-Host "::error::$($_.Exception.Message) at $($_.InvocationInfo.ScriptName):$($_.InvocationInfo.ScriptLineNumber)" }
+    throw $_
+}
 $root = Split-Path -Parent $PSScriptRoot
 $official = New-Item -ItemType Directory -Path (Join-Path $OutputDirectory 'upstream') -Force
 $binary = Join-Path $official.FullName 'npp.8.9.8.portable.x64.zip'
