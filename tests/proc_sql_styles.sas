@@ -17,6 +17,8 @@ Dm 'log; clear'; dm output "clear";
 %let report=summary;
 
 LIBNAME RAW "&path_raw.";
+LIBNAME STAT "&path_stat.";
+LIBNAME TEMP "&path_temp.";
 LIBNAME TABLE "&path_table." access=readonly;
 LiBnAmE /* library */ SeLeCt clear;
 proc sql;
@@ -24,3 +26,6 @@ proc sql;
     alter table TABLE.results add status char(1);
     drop table TABLE.results;
 quit;
+
+LIBNAME /* edit probe */
+    TABLE clear;

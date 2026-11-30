@@ -28,6 +28,7 @@
 static HWND move_children_checkbox;
 #define NPPM_DOOPEN (NPPMSG + 77)
 #define NPPM_ALLOCATEINDICATOR (NPPMSG + 113)
+#define NPPM_ADDSCNMODIFIEDFLAGS (NPPMSG + 117)
 enum { OPT_PAIR, OPT_QUOTES, OPT_STRUCTURE, OPT_INDENT, OPT_KEYWORDS, OPT_MACROS, OPT_SYMBOLS, OPT_SKELETON, OPT_TAB, OPT_WARN, OPT_FOLD, OPT_WATCH, OPT_COUNT };
 static const wchar_t *option_labels[OPT_COUNT] = {
  L"Auto-close parentheses / wrap selection", L"Auto-close quotes / wrap selection", L"Complete DO / macro blocks and statement templates",
@@ -48,7 +49,7 @@ static WPARAM suppressed_char[2];
 static wchar_t ini[32768], library_paths[SA_LIBRARY_PATHS][SA_PATH];
 static int path_count, initialized, busy, changed = 1, mode, indicator = -1, rows_count;
 static SaDoc doc;
-static int syntax_indicator = -1;
+static int painting_syntax, syntax_invalidated;
 static unsigned syntax_generation;
 static HWND doc_view;
 static LRESULT doc_id;
@@ -292,35 +293,35 @@ static void folds(void) {
     }
     free(fold_cache); fold_cache = levels; fold_cache_lines = doc.lines; fold_cache_valid = 1; folds_generation = doc_generation;
 }
-static void clear_syntax(HWND view) {
-    int previous = (int)SendMessageW(view, SCI_GETINDICATORCURRENT, 0, 0);
-    SendMessageW(view, SCI_SETINDICATORCURRENT, syntax_indicator, 0);
-    SendMessageW(view, SCI_INDICATORCLEARRANGE, 0, SendMessageW(view, SCI_GETLENGTH, 0, 0));
-    SendMessageW(view, SCI_SETINDICATORCURRENT, previous, 0);
-}
-
 static void paint_syntax(void) {
     HWND view = doc_view;
-    int i, previous, value;
-    int colors[SA_STYLE_IDENTIFIER + 1];
-    if (syntax_indicator < 0 || syntax_generation == doc_generation) return;
-    previous = (int)SendMessageW(view, SCI_GETINDICATORCURRENT, 0, 0);
-    value = (int)SendMessageW(view, SCI_GETINDICATORVALUE, 0, 0);
-    colors[SA_STYLE_STATEMENT] = (int)SendMessageW(view, SCI_STYLEGETFORE, 15, 0);
-    colors[SA_STYLE_FUNCTION] = (int)SendMessageW(view, SCI_STYLEGETFORE, 13, 0);
-    colors[SA_STYLE_IDENTIFIER] = (int)SendMessageW(view, SCI_STYLEGETFORE, 6, 0);
-    clear_syntax(view);
-    SendMessageW(view, SCI_SETINDICATORCURRENT, syntax_indicator, 0);
+    LRESULT native_end;
+    int i;
+    static const int styles[] = {
+        [SA_STYLE_IDENTIFIER] = SCE_SAS_IDENTIFIER,
+        [SA_STYLE_FUNCTION] = SCE_SAS_BLOCK_KEYWORD,
+        [SA_STYLE_STATEMENT] = SCE_SAS_STATEMENT
+    };
+    if (painting_syntax || (syntax_generation == doc_generation && !syntax_invalidated)) return;
+    if (SendMessageW(view, SCI_GETLEXER, 0, 0) != SCLEX_SAS) return;
+    painting_syntax = 1;
+    /* Restore the lexer baseline after edits that may have changed another token's role. */
+    if (syntax_generation != doc_generation ||
+        (size_t)SendMessageW(view, SCI_GETENDSTYLED, 0, 0) < doc.length)
+        SendMessageW(view, SCI_COLOURISE, 0, -1);
+    native_end = SendMessageW(view, SCI_GETENDSTYLED, 0, 0);
     for (i = 0; i < doc.nt; ++i) {
         const SaToken *token = &doc.tokens[i];
-        int style = sa_contextual_style(&doc, i);
-        if (style == SA_STYLE_DEFAULT) continue;
-        SendMessageW(view, SCI_SETINDICATORVALUE, SC_INDICVALUEBIT | colors[style], 0);
-        SendMessageW(view, SCI_INDICATORFILLRANGE, token->start, token->end - token->start);
+        int role = sa_contextual_style(&doc, i);
+        if (role == SA_STYLE_DEFAULT) continue;
+        SendMessageW(view, SCI_STARTSTYLING, token->start, 0);
+        SendMessageW(view, SCI_SETSTYLING, token->end - token->start, styles[role]);
     }
-    SendMessageW(view, SCI_SETINDICATORVALUE, value, 0);
-    SendMessageW(view, SCI_SETINDICATORCURRENT, previous, 0);
+    /* Writing individual spans also moves Scintilla's end-of-styling position. */
+    SendMessageW(view, SCI_STARTSTYLING, native_end, 0);
     syntax_generation = doc_generation;
+    syntax_invalidated = painting_syntax = 0;
+    if (opt[OPT_FOLD]) { fold_cache_valid = 0; folds_generation = 0; }
 }
 
 void sa_assist_refresh(void) {
@@ -1012,18 +1013,14 @@ void sa_assist_init(NppData data, HINSTANCE module, HWND owner, HWND tree, const
     }
     if (!SendMessageW(host.npp, NPPM_ALLOCATEINDICATOR, 1, (LPARAM)&indicator)) indicator = -1;
     if (indicator >= 0) for (i = 0; i < 2; ++i) { HWND v = i ? host.second_view : host.main_view; SendMessageW(v, SCI_INDICSETSTYLE, indicator, INDIC_ROUNDBOX); SendMessageW(v, SCI_INDICSETFORE, indicator, RGB(20,120,200)); SendMessageW(v, SCI_INDICSETALPHA, indicator, 60); }
-    if (SendMessageW(host.npp, NPPM_ALLOCATEINDICATOR, 1, (LPARAM)&syntax_indicator) && syntax_indicator != indicator) {
-        for (i = 0; i < 2; ++i) {
-            HWND view = i ? host.second_view : host.main_view;
-            SendMessageW(view, SCI_INDICSETSTYLE, syntax_indicator, INDIC_TEXTFORE);
-            SendMessageW(view, SCI_INDICSETFLAGS, syntax_indicator, SC_INDICFLAG_VALUEFORE);
-        }
-    } else syntax_indicator = -1;
+    SendMessageW(host.npp, NPPM_ADDSCNMODIFIEDFLAGS, 0, SC_MOD_CHANGESTYLE);
     sa_assist_rescan(); SetTimer(owner, ASSIST_TIMER, 750, NULL);
 }
 void sa_assist_notify(NotificationPrefix *prefix_event) {
     struct SCNotification *e = (struct SCNotification *)prefix_event; UINT code = prefix_event->header.code;
     if (!initialized) return;
+    if (code == SCN_MODIFIED && (e->modificationType & SC_MOD_CHANGESTYLE) &&
+        e->nmhdr.hwndFrom == doc_view && !painting_syntax) syntax_invalidated = 1;
     if (code == SCN_MODIFIED && (prefix_event->modification_type & (SC_MOD_INSERTTEXT | SC_MOD_DELETETEXT))) {
         if (e->nmhdr.hwndFrom == doc_view && buffer() == doc_id && e->position >= 0 && (size_t)e->position < first_edit)
             first_edit = (size_t)e->position;
@@ -1047,7 +1044,6 @@ void sa_assist_notify(NotificationPrefix *prefix_event) {
     }
     if (code == NPPN_BUFFERACTIVATED || code == NPPN_LANGCHANGED) { tab_pending = 1; tab_activated = edit_clock(); changed = 1; fold_cache_valid = 0; stop_count = 0; pair_count = 0; completion_view = NULL; retry_view = NULL; completion_request[0].pending = completion_request[1].pending = 0; clear_rows(); last_breadcrumb[0] = 0; }
     if (code == NPPN_DARKMODECHANGED || code == NPPN_WORDSTYLESUPDATED) syntax_generation = 0;
-    if (code == NPPN_LANGCHANGED && syntax_indicator >= 0 && !sas()) clear_syntax(active());
     if (busy) return;
     if (code == SCN_UPDATEUI && e->nmhdr.hwndFrom == active()) caret_display();
     if (code == SCN_CHARADDED && e->nmhdr.hwndFrom == active()) {
@@ -1064,7 +1060,6 @@ void sa_assist_shutdown(void) {
     int i; if (!initialized) return; KillTimer(owner_panel, ASSIST_TIMER); initialized = 0; retry_view = completion_view = NULL;
     for (i = 0; i < 2; ++i) { HWND v = i ? host.second_view : host.main_view;
         KillTimer(v, completion_message);
-        if (syntax_indicator >= 0) clear_syntax(v);
         if (view_subclassed[i]) { RemoveWindowSubclass(v, editor_proc, (UINT_PTR)module_handle); view_subclassed[i] = 0; }
         if (indicator >= 0) { SendMessageW(v, SCI_SETINDICATORCURRENT, indicator, 0); SendMessageW(v, SCI_INDICATORCLEARRANGE, 0, SendMessageW(v, SCI_GETLENGTH, 0, 0)); }
     }

@@ -284,16 +284,18 @@ $original = Wait-ForDocument $first
 $window = $original.MainWindowHandle
 try {
     Assert-Workspace $window 1
+    $deepBlack = $true
     $initialBackground = '000000' # Default on a fresh install
     if (Test-Path -LiteralPath (Join-Path $CacheDirectory '.migrated-from')) {
         $config = [xml](Get-Content -LiteralPath (Join-Path $CacheDirectory 'config.xml') -Raw)
         $mode = $config.SelectSingleNode('/NotepadPlus/GUIConfigs/GUIConfig[@name="DarkMode"]')
         $file = if ($mode.enable -eq 'yes') { $mode.darkThemeName } else { $mode.lightThemeName }
+        $deepBlack = $file -eq 'Deep Black.xml'
         $stylePath = if ($file) { Join-Path $CacheDirectory "themes/$file" } else { Join-Path $CacheDirectory 'stylers.xml' }
         $styles = [xml](Get-Content -LiteralPath $stylePath -Raw)
         $initialBackground = $styles.SelectSingleNode('//GlobalStyles/WidgetStyle[@name="Default Style"]').bgColor
     }
-    & $styleCheck -EditorWindow $window -Document $first -EditorBackground $initialBackground
+    & $styleCheck -EditorWindow $window -Document $first -EditorBackground $initialBackground -DeepBlack:$deepBlack
     Assert-OutlineGuides $window
     Assert-OutlineFolding $window
     Assert-OutlineThemeButton $window
@@ -328,7 +330,11 @@ Write-Host 'Two separate portable launches opened both SAS documents as tabs in 
 $configPath = Join-Path $CacheDirectory 'config.xml'
 $originalConfig = [IO.File]::ReadAllBytes($configPath)
 try {
-    foreach ($palette in $palettes) {
+    $testThemes = @($palettes)
+    if (!$deepBlack) {
+        $testThemes += [PSCustomObject]@{ name = 'Deep Black'; editor = '000000'; dark = $true }
+    }
+    foreach ($palette in $testThemes) {
         $config = [Xml.XmlDocument]::new()
         $config.Load($configPath)
         $gui = $config.SelectSingleNode('/NotepadPlus/GUIConfigs')
@@ -345,7 +351,7 @@ try {
         Start-Process -FilePath $Launcher -ArgumentList ('"' + $first + '"')
         $editor = Wait-ForDocument $first
         try {
-            & $styleCheck -EditorWindow $editor.MainWindowHandle -Document $first -EditorBackground $palette.editor
+            & $styleCheck -EditorWindow $editor.MainWindowHandle -Document $first -EditorBackground $palette.editor -DeepBlack:($palette.name -eq 'Deep Black')
             Assert-OutlineGuides $editor.MainWindowHandle
         } finally {
             $editor.CloseMainWindow() | Out-Null
@@ -355,7 +361,7 @@ try {
 } finally {
     [IO.File]::WriteAllBytes($configPath, $originalConfig)
 }
-Write-Host "Verified context colors, editor backgrounds, and outline hierarchy guides across all $($palettes.Count) SAS themes."
+Write-Host "Verified SAS token styles, editor backgrounds and outline guides in Deep Black and all $($palettes.Count) SAS themes."
 
 Start-Process -FilePath $Launcher -ArgumentList ('--full "' + $first + '"')
 $full = Wait-ForDocument $first
