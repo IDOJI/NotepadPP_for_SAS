@@ -24,6 +24,27 @@ public static class SasStyleProbe {
         } while (clock.ElapsedMilliseconds < 2000);
         throw new Exception("Reference foreground did not update at byte " + position);
     }
+
+    public static long[] MeasureDotEdit(IntPtr view, int indicator, int start, int dot, int column) {
+        SendMessage(view, 2160, (IntPtr)dot, (IntPtr)dot); // SCI_SETSEL
+        SendMessage(view, 2169, IntPtr.Zero, IntPtr.Zero); // SCI_SCROLLCARET
+        WaitForColor(view, indicator, start, column);
+        SendMessage(view, 2078, IntPtr.Zero, IntPtr.Zero); // SCI_BEGINUNDOACTION
+        try {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            SendMessage(view, 2645, (IntPtr)dot, (IntPtr)1); // SCI_DELETERANGE
+            WaitForColor(view, indicator, start, 0);
+            long removed = clock.ElapsedMilliseconds;
+            clock.Restart();
+            SendMessage(view, 0x0102, (IntPtr)46, IntPtr.Zero); // WM_CHAR '.'
+            WaitForColor(view, indicator, start, column);
+            return new long[] { removed, clock.ElapsedMilliseconds };
+        } finally {
+            SendMessage(view, 2079, IntPtr.Zero, IntPtr.Zero); // SCI_ENDUNDOACTION
+            SendMessage(view, 2176, IntPtr.Zero, IntPtr.Zero); // SCI_UNDO
+        }
+    }
+
 }
 '@
 
@@ -143,26 +164,10 @@ foreach ($literal in 'LIBNAME TABLE', 'create table', 'as BASE', '"EN.ICDTC"', '
 
 # Removing and retyping the dot changes an ordinary identifier into a column again.
 $pos = Get-TokenPosition 'EN.visit'
-$dot = $pos + 2
-[SasStyleProbe]::SendMessage($view, 2160, $dot, $dot) | Out-Null # SCI_SETSEL
-[SasStyleProbe]::SendMessage($view, 2169, 0, 0) | Out-Null # SCI_SCROLLCARET
-[SasStyleProbe]::SendMessage($view, 2078, 0, 0) | Out-Null # SCI_BEGINUNDOACTION
-try {
-    $clock = [Diagnostics.Stopwatch]::StartNew()
-    [SasStyleProbe]::SendMessage($view, 2645, $dot, 1) | Out-Null # SCI_DELETERANGE
-    [void][SasStyleProbe]::WaitForColor($view, $indicator, $pos, 0)
-    $removed = $clock.ElapsedMilliseconds
-    $clock.Restart()
-    [SasStyleProbe]::SendMessage($view, 0x0102, 46, 0) | Out-Null # WM_CHAR '.'
-    [void][SasStyleProbe]::WaitForColor($view, $indicator, $pos, $column)
-    $typed = $clock.ElapsedMilliseconds
-    if ($removed -ge 500 -or $typed -ge 500) { throw "Reference colors lagged after an edit (remove ${removed}ms, type ${typed}ms)." }
-    $message = "Visible column on $EditorBackground, dot removed in ${removed}ms and retyped in ${typed}ms."
-    if ($env:GITHUB_ACTIONS) { Write-Host "::notice::$message" } else { Write-Host $message }
-} finally {
-    [SasStyleProbe]::SendMessage($view, 2079, 0, 0) | Out-Null # SCI_ENDUNDOACTION
-    [SasStyleProbe]::SendMessage($view, 2176, 0, 0) | Out-Null # SCI_UNDO
-}
+$removed, $typed = [SasStyleProbe]::MeasureDotEdit($view, $indicator, $pos, ($pos + 2), $column)
+if ($removed -ge 500 -or $typed -ge 500) { throw "Reference colors lagged after an edit (remove ${removed}ms, type ${typed}ms)." }
+$message = "Visible column on $EditorBackground, dot removed in ${removed}ms and retyped in ${typed}ms."
+if ($env:GITHUB_ACTIONS) { Write-Host "::notice::$message" } else { Write-Host $message }
 if ($ReferenceProbe) { $ReferenceProbe.Value = @{ View = $view; Indicator = $indicator; Column = $column } }
 
 # Remove the keyword on the preceding line, then undo. TABLE's role must follow each edit.

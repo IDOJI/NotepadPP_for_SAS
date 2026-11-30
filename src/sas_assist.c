@@ -369,17 +369,22 @@ void sa_assist_visible_references(void) {
     /* Look past the viewport so a parenthesis after a comment or line break
        still distinguishes a qualified function call from a column. */
     size_t end = (size_t)to;
+    LRESULT next_line = last + 1, extra_lines = 1;
     SaDoc slice;
     for (;;) {
-        size_t remaining = (size_t)length - end;
-        size_t extra = end - (size_t)to + 256;
-        end += extra < remaining ? extra : remaining;
         const char *text = (const char *)SendMessageW(view, SCI_GETRANGEPOINTER, offset, end - offset);
         if (!text || !sa_lex_references(text, end - offset, proc_sql, &slice)) return;
         int last_code = slice.nt - 1;
         while (last_code >= 0 && slice.tokens[last_code].kind == SA_COMMENT) --last_code;
-        if (end == (size_t)length || (last_code >= 0 && slice.tokens[last_code].start + offset >= (size_t)to)) break;
+        if (end == (size_t)length || last_code < 0) break;
+        const SaToken *tail = &slice.tokens[last_code];
+        if (tail->start + offset >= (size_t)to || tail->end + offset <= (size_t)from ||
+            tail->reference_style != SA_STYLE_COLUMN) break;
         sa_free(&slice);
+        next_line += extra_lines;
+        extra_lines *= 2;
+        LRESULT next_end = SendMessageW(view, SCI_POSITIONFROMLINE, next_line, 0);
+        end = next_end > (LRESULT)end ? (size_t)next_end : (size_t)length;
     }
     paint_references(view, &slice, offset, (size_t)from - offset, (size_t)to - offset);
     sa_free(&slice);

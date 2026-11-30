@@ -12,7 +12,7 @@ $first = Join-Path $fixture.FullName 'first document.sas'
 $second = Join-Path $fixture.FullName '두 번째 문서.sas'
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'proc_sql_styles.sas') -Destination $first
 Add-Content -LiteralPath $first -Value "`n/* # Fold test */`n/* ## Child */`n/* ### Grandchild */" -Encoding UTF8
-$secondProgram = 'proc sql; select A.id from work.example as A; quit;'
+$secondProgram = "proc sql;`n" + ("select A.id from work.example as A;`n" * 4000) + 'quit;'
 [IO.File]::WriteAllText($second, $secondProgram, [Text.UTF8Encoding]::new($false))
 
 Add-Type @'
@@ -321,6 +321,11 @@ try {
     $opened = [SasStyleProbe]::WaitForColor($reference.View, $reference.Indicator, $secondProgram.IndexOf('A.id'), $reference.Column)
     if ($opened -ge 500) { throw "Reference colors lagged after opening a new file (${opened}ms)." }
     $message = "Visible column after the new document became active in the existing window: ${opened}ms."
+    if ($env:GITHUB_ACTIONS) { Write-Host "::notice::$message" } else { Write-Host $message }
+    $tail = $secondProgram.LastIndexOf('A.id')
+    $removed, $typed = [SasStyleProbe]::MeasureDotEdit($reference.View, $reference.Indicator, $tail, ($tail + 1), $reference.Column)
+    if ($removed -ge 500 -or $typed -ge 500) { throw "Large-file reference edit lagged (remove ${removed}ms, type ${typed}ms)." }
+    $message = "Column in the last of 4,000 SELECT statements, dot removed in ${removed}ms and retyped in ${typed}ms."
     if ($env:GITHUB_ACTIONS) { Write-Host "::notice::$message" } else { Write-Host $message }
     $active = Wait-ForDocument $second
     if ($active.Id -ne $original.Id -or $active.MainWindowHandle -ne $window) {
