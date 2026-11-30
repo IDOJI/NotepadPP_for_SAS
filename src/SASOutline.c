@@ -1063,7 +1063,7 @@ static void refresh_outline(int force) {
     buffer = SendMessageW(npp.npp, NPPM_GETCURRENTBUFFERID, 0, 0);
     if (!is_sas()) {
         clear_outline();
-        outline_notice(L"Open a .sas file or select SAS language.");
+        outline_notice(L"The SAS outline is available for SAS documents.");
         return;
     }
     length = SendMessageW(view, SCI_GETLENGTH, 0, 0);

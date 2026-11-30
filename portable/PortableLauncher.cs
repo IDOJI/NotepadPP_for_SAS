@@ -229,7 +229,9 @@ internal static class PortableLauncher
             Thread.Sleep(40);
         }
         if (mode == 0) throw new IOException("The existing editor has not finished starting. Try again shortly.");
-        if (mode != (full ? 2 : 1))
+        // An Explorer file association supplies paths without a workspace preference.
+        bool openInCurrentWorkspace = !full && documents.Length > 0;
+        if (!openInCurrentWorkspace && mode != (full ? 2 : 1))
             throw new IOException("Close the current portable editor normally before opening the other workspace mode.");
 
         if (IsIconic(window)) ShowWindowAsync(window, 9);

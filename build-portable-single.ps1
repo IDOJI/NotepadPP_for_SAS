@@ -98,7 +98,7 @@ It creates no application folder beside the EXE. First launch unpacks into:
 %LOCALAPPDATA%\SAS_Notepad_Outline\NotepadSASPortable-8.9.8-$version-data
 That local folder holds the program and this Windows account's settings.
 Copy the EXE to another computer to create a separate local copy there.
-The launcher never deletes files. Drop a .sas file on the EXE to open it.
+The launcher never deletes files. Drop SAS, Markdown or other text files on the EXE to open them in the current workspace.
 The launcher creates Welcome.sas beside the EXE. Open it from SAS > Open Example.
 First launch restores earlier tabs when a portable profile is available.
 The launcher verifies a local copy of the previous profile before migration.

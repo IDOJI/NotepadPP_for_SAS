@@ -427,7 +427,7 @@ static void paint_syntax(void) {
 void sa_assist_refresh(void) {
     if (!initialized || busy) return;
     tab_pending = 0;
-    if (!sas()) { sa_free(&doc); changed = 1; stop_count = pair_count = 0; if (mode == 4) fill_results(); else { clear_rows(); tell(L"Open a SAS file to use smart editing."); } return; }
+    if (!sas()) { sa_free(&doc); changed = 1; stop_count = pair_count = 0; if (mode == 4) fill_results(); else { clear_rows(); tell(L"The SAS outline is available for SAS documents."); } return; }
     if (analyze()) { paint_syntax(); caret_display(); folds(); fill_results(); retry_completion(); }
 }
 void sa_assist_tick(void) {

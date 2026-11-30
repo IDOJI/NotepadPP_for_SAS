@@ -2,6 +2,13 @@
   "product": "Notepad++ for SAS Portable (Windows x64)",
   "versions": [
     {
+      "version": "2.78",
+      "date": "2026-11-30",
+      "changes": [
+        "Opening Markdown and other documents from Explorer now adds a tab even when the portable editor is running in the full workspace."
+      ]
+    },
+    {
       "version": "2.77",
       "date": "2026-11-30",
       "changes": [

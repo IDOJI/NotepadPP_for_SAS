@@ -10,6 +10,10 @@ $styleCheck = Join-Path $PSScriptRoot 'portable_sas_styles_test.ps1'
 $fixture = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid()))
 $first = Join-Path $fixture.FullName 'first document.sas'
 $second = Join-Path $fixture.FullName '두 번째 문서.sas'
+$markdown = Join-Path $fixture.FullName '한글 편집 노트.md'
+$longExtension = Join-Path $fixture.FullName 'Meeting notes.markdown'
+[IO.File]::WriteAllText($markdown, "# 한글 제목`r`n`r`n**First note**`r`n", [Text.UTF8Encoding]::new($false))
+[IO.File]::WriteAllText($longExtension, "# Meeting notes`r`n- Second note`r`n", [Text.UTF8Encoding]::new($false))
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'proc_sql_styles.sas') -Destination $first
 Add-Content -LiteralPath $first -Value "`n/* # Fold test */`n/* ## Child */`n/* ### Grandchild */" -Encoding UTF8
 $secondProgram = "proc sql;`n" + ("select A.id from work.example as A;`n" * 4000) + 'quit;'
@@ -218,6 +222,49 @@ function Wait-ForDocument([string]$path) {
     throw "Timed out waiting for the packaged editor to show $name."
 }
 
+function Assert-MarkdownTab($editor, [string]$path) {
+    $active = Wait-ForDocument $path
+    if ($active.Id -ne $editor.Id -or $active.MainWindowHandle -ne $editor.MainWindowHandle) {
+        throw "Markdown opened in another window: $path"
+    }
+    $window = $editor.MainWindowHandle
+    $id = [WorkspaceProbe]::SendMessage($window, 2084, 0, 0) # NPPM_GETCURRENTBUFFERID
+    if ([WorkspaceProbe]::SendMessage($window, 2088, $id, 0).ToInt32() -eq 93) {
+        throw "The Markdown document was assigned the SAS language: $path"
+    }
+    $view = [SasStyleProbe]::FindWindowEx($window, [IntPtr]::Zero, 'Scintilla', [IntPtr]::Zero)
+    $bytes = [IO.File]::ReadAllBytes($path)
+    if ([SasStyleProbe]::SendMessage($view, 2006, 0, 0).ToInt64() -ne $bytes.Length) {
+        throw "The editor did not load the complete Markdown document: $path"
+    }
+    for ($i = 0; $i -lt $bytes.Length; $i++) {
+        if (([SasStyleProbe]::SendMessage($view, 2007, $i, 0).ToInt32() -band 255) -ne $bytes[$i]) {
+            throw "Markdown text differs at byte $i."
+        }
+    }
+}
+
+function Open-InFileDialog([IntPtr]$window, [string]$path) {
+    [WorkspaceProbe]::PostMessage($window, 0x0111, 41002, 0) | Out-Null # File > Open (Ctrl+O)
+    $deadline = [DateTime]::UtcNow.AddSeconds(10)
+    do {
+        $dialog = [WorkspaceProbe]::FindDialog($window, 'Open')
+        if ($dialog -ne [IntPtr]::Zero) { break }
+        Start-Sleep -Milliseconds 50
+    } while ([DateTime]::UtcNow -lt $deadline)
+    if ($dialog -eq [IntPtr]::Zero) { throw 'File > Open did not show the file picker.' }
+    try {
+        $edit = [WorkspaceProbe]::FileNameEdit($dialog)
+        if ($edit -eq [IntPtr]::Zero -or [WorkspaceProbe]::FindComboItem($edit, 0x000C, 0, $path) -eq [IntPtr]::Zero) {
+            throw 'Could not enter the Markdown path in File > Open.'
+        }
+        [WorkspaceProbe]::PostMessage($dialog, 0x0111, 1, 0) | Out-Null # IDOK
+        [void](Wait-ForDocument $path)
+    } finally {
+        if ([WorkspaceProbe]::IsWindowVisible($dialog)) { [WorkspaceProbe]::PostMessage($dialog, 0x0111, 2, 0) | Out-Null }
+    }
+}
+
 function Open-TemplatePicker([IntPtr]$Window) {
     $panel = [WorkspaceProbe]::FindOutline($Window)
     $button = [WorkspaceProbe]::GetDlgItem($panel, 166)
@@ -331,6 +378,10 @@ try {
     if ($active.Id -ne $original.Id -or $active.MainWindowHandle -ne $window) {
         throw 'The second document opened in a different editor window.'
     }
+    Open-InFileDialog $window $markdown
+    Assert-MarkdownTab $original $markdown
+    Start-Process -FilePath $Launcher -ArgumentList ('"' + $longExtension + '"')
+    Assert-MarkdownTab $original $longExtension
 } finally {
     $original.CloseMainWindow() | Out-Null
 }
@@ -379,9 +430,18 @@ try {
 }
 Write-Host "Verified SAS token styles, editor backgrounds and outline guides in Deep Black and all $($palettes.Count) SAS themes."
 
-Start-Process -FilePath $Launcher -ArgumentList ('--full "' + $first + '"')
-$full = Wait-ForDocument $first
+# New paths distinguish a fresh open from reactivating tabs restored from the last session.
+$startupMarkdown = Join-Path $fixture.FullName 'Startup.md'
+$forwardedMarkdown = Join-Path $fixture.FullName '다른 문서.md'
+Copy-Item -LiteralPath $markdown -Destination $startupMarkdown
+Copy-Item -LiteralPath $longExtension -Destination $forwardedMarkdown
+Start-Process -FilePath $Launcher -ArgumentList ('--full "' + $startupMarkdown + '"')
+$full = Wait-ForDocument $startupMarkdown
 try {
+    Assert-Workspace $full.MainWindowHandle 2
+    Assert-MarkdownTab $full $startupMarkdown
+    Start-Process -FilePath $Launcher -ArgumentList ('"' + $forwardedMarkdown + '"')
+    Assert-MarkdownTab $full $forwardedMarkdown
     Assert-Workspace $full.MainWindowHandle 2
     Start-Process -FilePath $Launcher -ArgumentList ('--full "' + $second + '"')
     if ((Wait-ForDocument $second).Id -ne $full.Id) { throw 'A full-mode launch opened a second editor.' }
