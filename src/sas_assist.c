@@ -301,20 +301,21 @@ static void clear_syntax(HWND view) {
 
 static void paint_syntax(void) {
     HWND view = doc_view;
-    int i, previous, value, color, statement, function;
+    int i, previous, value;
+    int colors[SA_STYLE_IDENTIFIER + 1];
     if (syntax_indicator < 0 || syntax_generation == doc_generation) return;
     previous = (int)SendMessageW(view, SCI_GETINDICATORCURRENT, 0, 0);
     value = (int)SendMessageW(view, SCI_GETINDICATORVALUE, 0, 0);
-    statement = (int)SendMessageW(view, SCI_STYLEGETFORE, 15, 0);
-    function = (int)SendMessageW(view, SCI_STYLEGETFORE, 13, 0);
+    colors[SA_STYLE_STATEMENT] = (int)SendMessageW(view, SCI_STYLEGETFORE, 15, 0);
+    colors[SA_STYLE_FUNCTION] = (int)SendMessageW(view, SCI_STYLEGETFORE, 13, 0);
+    colors[SA_STYLE_IDENTIFIER] = (int)SendMessageW(view, SCI_STYLEGETFORE, 6, 0);
     clear_syntax(view);
     SendMessageW(view, SCI_SETINDICATORCURRENT, syntax_indicator, 0);
     for (i = 0; i < doc.nt; ++i) {
         const SaToken *token = &doc.tokens[i];
         int style = sa_contextual_style(&doc, i);
         if (style == SA_STYLE_DEFAULT) continue;
-        color = style == SA_STYLE_FUNCTION ? function : statement;
-        SendMessageW(view, SCI_SETINDICATORVALUE, SC_INDICVALUEBIT | color, 0);
+        SendMessageW(view, SCI_SETINDICATORVALUE, SC_INDICVALUEBIT | colors[style], 0);
         SendMessageW(view, SCI_INDICATORFILLRANGE, token->start, token->end - token->start);
     }
     SendMessageW(view, SCI_SETINDICATORVALUE, value, 0);

@@ -88,6 +88,26 @@ int main(void) {
             "contextual colors select calls and DM commands while leaving joins, aliases, qualified names and quotes alone");
     }
     sa_free(&d);
+    d = parse("/* before */ LiBnAmE /* between */\nTaBlE clear; "
+        "proc sql; create table TABLE.results as select libname from work.TABLE; quit; "
+        "%if &flag %then libname LEFT (work); "
+        "libname _all_ list; if x = . then x=1; /* LIBNAME TABLE */");
+    {
+        const struct { const char *text; int style; } cases[] = {
+            {"TaBlE clear", SA_STYLE_IDENTIFIER}, {"TABLE.results", SA_STYLE_IDENTIFIER},
+            {"results as", SA_STYLE_IDENTIFIER}, {"work.TABLE", SA_STYLE_IDENTIFIER},
+            {"TABLE;", SA_STYLE_IDENTIFIER}, {"LEFT (work)", SA_STYLE_IDENTIFIER},
+            {"LiBnAmE /*", SA_STYLE_DEFAULT}, {"table TABLE", SA_STYLE_DEFAULT},
+            {"from work", SA_STYLE_DEFAULT}, {"_all_ list", SA_STYLE_DEFAULT},
+            {"then x=1", SA_STYLE_DEFAULT}, {"TABLE */", SA_STYLE_DEFAULT}
+        };
+        for (i = 0; i < (int)(sizeof(cases) / sizeof(cases[0])); ++i) {
+            const char *match = strstr(d.text, cases[i].text);
+            check(match && sa_contextual_style(&d, sa_token_at(&d, (size_t)(match - d.text))) == cases[i].style,
+                cases[i].text);
+        }
+    }
+    sa_free(&d);
     d = parse(nested);
     check(d.nm == 1 && d.macros[0].valid && d.macros[0].count == 4, "multiline-capable macro signature");
     check(!d.macros[0].params[0].keyword && d.macros[0].params[1].keyword, "positional and keyword parameters distinguished");

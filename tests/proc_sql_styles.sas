@@ -15,3 +15,12 @@ Dm 'log; clear'; dm output "clear";
 %let literal="right(quoted)";
 %let text='it''s left(literal)';
 %let report=summary;
+
+LIBNAME RAW "&path_raw.";
+LIBNAME TABLE "&path_table." access=readonly;
+LiBnAmE /* library */ SeLeCt clear;
+proc sql;
+    create table TABLE.results as select * from work.TABLE;
+    alter table TABLE.results add status char(1);
+    drop table TABLE.results;
+quit;

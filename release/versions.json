@@ -2,6 +2,13 @@
   "product": "Notepad++ for SAS Portable (Windows x64)",
   "versions": [
     {
+      "version": "2.73",
+      "date": "2026-11-30",
+      "changes": [
+        "Library references such as TABLE in LIBNAME TABLE and the names in TABLE.results or work.TABLE use the identifier color. SQL commands such as CREATE TABLE keep their keyword color."
+      ]
+    },
+    {
       "version": "2.72",
       "date": "2026-11-28",
       "changes": [

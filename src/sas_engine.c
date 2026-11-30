@@ -49,19 +49,39 @@ static void symbol(SaDoc *d, int t, int kind, int def) {
     if (s->name[0] == '%' || s->name[0] == '&') memmove(s->name, s->name + 1, strlen(s->name));
 }
 static int next_code(const SaDoc *d, int t) { while (++t < d->nt && d->tokens[t].kind == SA_COMMENT) {} return t; }
+static int previous_code(const SaDoc *d, int t) { while (--t >= 0 && d->tokens[t].kind == SA_COMMENT) {} return t; }
+
+static int name_word(const SaDoc *d, int t) {
+    return t >= 0 && t < d->nt && d->tokens[t].kind == SA_WORD &&
+        !isdigit((unsigned char)d->text[d->tokens[t].start]);
+}
+
+/* Require an attached dot so a SAS missing value in "if x = . then" stays punctuation. */
+static int qualified_name(const SaDoc *d, int first) {
+    if (first < 0 || first + 2 >= d->nt) return 0;
+    const SaToken *a = &d->tokens[first], *dot = a + 1, *b = a + 2;
+    return a->end == dot->start && dot->end == b->start && d->text[dot->start] == '.' &&
+        name_word(d, first) && (name_word(d, first + 2) || sa_token_is(d, first + 2, "*"));
+}
+
 int sa_contextual_style(const SaDoc *d, int t) {
     int previous, next;
     size_t start, length;
     if (t < 0 || t >= d->nt || d->tokens[t].kind != SA_WORD) return SA_STYLE_DEFAULT;
     start = d->tokens[t].start;
     length = d->tokens[t].end - start;
+    if (qualified_name(d, t) || qualified_name(d, t - 2)) return SA_STYLE_IDENTIFIER;
+    previous = previous_code(d, t);
+    if (sa_token_is(d, previous, "LIBNAME") && name_word(d, t) && !sa_token_is(d, t, "_ALL_")) {
+        int before = previous_code(d, previous);
+        if (before < 0 || sa_token_is(d, before, ";") || d->tokens[before].kind == SA_DATA ||
+            sa_token_is(d, before, "%then") || sa_token_is(d, before, "%else")) return SA_STYLE_IDENTIFIER;
+    }
     if (length >= 4 && length <= 5 && (sa_token_is(d, t, "LEFT") || sa_token_is(d, t, "RIGHT"))) {
         if (start && d->text[start - 1] == '.') return SA_STYLE_DEFAULT;
         return sa_token_is(d, next_code(d, t), "(") ? SA_STYLE_FUNCTION : SA_STYLE_DEFAULT;
     }
     if (length != 2 || !sa_token_is(d, t, "DM")) return SA_STYLE_DEFAULT;
-    previous = t - 1;
-    while (previous >= 0 && d->tokens[previous].kind == SA_COMMENT) --previous;
     if (previous >= 0 && !sa_token_is(d, previous, ";")) return SA_STYLE_DEFAULT;
     next = next_code(d, t);
     if (next < d->nt && d->tokens[next].kind == SA_WORD) next = next_code(d, next);

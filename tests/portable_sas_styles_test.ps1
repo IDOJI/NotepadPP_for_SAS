@@ -102,4 +102,14 @@ Assert-ContextColor 'DM.id' 2 6
 Assert-ContextColor 'left(comment)' 4 -1
 Assert-ContextColor 'right(quoted)' 5 -1
 Assert-ContextColor 'left(literal)' 4 -1
-Write-Host 'Verified SQL clauses, function calls, aliases, DM commands and quoted examples in the packaged editor.'
+Assert-ContextColor 'LIBNAME TABLE' 7 15
+Assert-ContextColor 'LIBNAME TABLE' 5 6 8
+Assert-ContextColor 'LIBNAME RAW' 3 6 8
+Assert-ContextColor 'SeLeCt clear' 6 6
+Assert-ContextColor '"&path_table."' 14 7
+Assert-ContextColor 'create table TABLE' 5 15 7
+Assert-ContextColor 'alter table TABLE' 5 15 6
+Assert-ContextColor 'drop table TABLE' 5 15 5
+Assert-ContextColor 'TABLE.results' 5 6
+Assert-ContextColor 'work.TABLE' 5 6 5
+Write-Host 'Verified SQL clauses, library names, function calls, aliases, DM commands and quoted examples in the packaged editor.'

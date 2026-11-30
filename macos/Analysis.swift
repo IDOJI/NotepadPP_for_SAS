@@ -94,7 +94,8 @@ struct Analysis {
                     let name = text.substring(with: range).lowercased()
                     let contextual = sa_contextual_style(&document, Int32(i))
                     let qualified = token.start > 0 && bytes[token.start - 1] == 46
-                    if contextual == SA_STYLE_FUNCTION { role = .function }
+                    if contextual == SA_STYLE_IDENTIFIER { role = nil }
+                    else if contextual == SA_STYLE_FUNCTION { role = .function }
                     else if contextual == SA_STYLE_STATEMENT || (!qualified && keywords.contains(name)) { role = .keyword }
                     else if let first = name.utf8.first, (48...57).contains(first) { role = .number }
                     else if !qualified, i + 1 < Int(document.nt),

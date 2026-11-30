@@ -101,6 +101,11 @@ func runSelfTest() throws {
     precondition(parsed.sections.first?.title == "한글🙂")
     let function = parsed.spans.first { $0.role == .function }
     precondition(function.map { (unicode as NSString).substring(with: $0.range) } == "left")
+    let sql = "libname TABLE 'example'; proc sql; create TABLE TABLE.out as select * from work.TABLE; quit;" as NSString
+    let tableKeywords = Analysis.parse(sql as String).spans.filter {
+        $0.role == .keyword && sql.substring(with: $0.range) == "TABLE"
+    }
+    precondition(tableKeywords.map(\.range.location) == [sql.range(of: "TABLE TABLE.out").location])
     precondition(Analysis.parse("/* # First */\n/* ## Child */\n/* # Last */").sections.first?.children.count == 1)
     print("SAS Editor verified five bundled themes, outline hierarchy, contextual syntax and Unicode offsets.")
 }
