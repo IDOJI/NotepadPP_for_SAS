@@ -550,7 +550,7 @@ final class EditorController: NSWindowController, NSTextViewDelegate, NSSearchFi
         var document = SaDoc()
         guard source.withCString({ sa_parse($0, source.utf8.count, &document) }) != 0 else { NSSound.beep(); return }
         defer { sa_free(&document) }
-        guard let formatted = sa_format(&document, 0, document.length, 4) else { NSSound.beep(); return }
+        guard let formatted = sa_format(&document, 0, document.length, SaIndent(width: 4, tab_width: 4, use_tabs: 0)) else { NSSound.beep(); return }
         defer { free(formatted) }
         let output = String(cString: formatted)
         guard output != source else { return }

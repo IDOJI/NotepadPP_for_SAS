@@ -124,7 +124,36 @@ static int sas(void) { int lang = 0; wchar_t name[32768]; const wchar_t *dot;
  name[0] = 0; SendMessageW(host.npp, NPPM_GETFILENAME, 32768, (LPARAM)name); dot = wcsrchr(name, L'.'); return dot && !_wcsicmp(dot, L".sas"); }
 static int editable(HWND v) { return sas() && !SendMessageW(v, SCI_GETREADONLY, 0, 0) && SendMessageW(v, SCI_GETSELECTIONS, 0, 0) == 1 && !SendMessageW(v, SCI_SELECTIONISRECTANGLE, 0, 0); }
 static const char *eol(HWND v) { int n = (int)SendMessageW(v, SCI_GETEOLMODE, 0, 0); return n == SC_EOL_CR ? "\r" : n == SC_EOL_LF ? "\n" : "\r\n"; }
-static int indent_width(HWND v) { int n = (int)SendMessageW(v, SCI_GETINDENT, 0, 0); return n > 0 && n <= 8 ? n : 4; }
+static SaIndent indent_settings(HWND v) {
+    SaIndent settings;
+    settings.tab_width = (int)SendMessageW(v, SCI_GETTABWIDTH, 0, 0);
+    settings.width = (int)SendMessageW(v, SCI_GETINDENT, 0, 0);
+    if (settings.width <= 0) settings.width = settings.tab_width;
+    settings.use_tabs = (int)SendMessageW(v, SCI_GETUSETABS, 0, 0);
+    return settings;
+}
+
+/* Native BackTab subtracts a whole step even from a hanging indent.
+   Delegate on-grid positions and selections to Scintilla as usual. */
+static int dedent_to_stop(HWND v) {
+    LRESULT caret, line, columns, pos;
+    int width;
+    if (!editable(v) || !SendMessageW(v, SCI_GETTABINDENTS, 0, 0) ||
+        SendMessageW(v, SCI_AUTOCACTIVE, 0, 0) ||
+        SendMessageW(v, SCI_GETSELECTIONNCARETVIRTUALSPACE, 0, 0) ||
+        SendMessageW(v, SCI_GETSELECTIONNANCHORVIRTUALSPACE, 0, 0)) return 0;
+    caret = SendMessageW(v, SCI_GETCURRENTPOS, 0, 0);
+    if (caret != SendMessageW(v, SCI_GETANCHOR, 0, 0)) return 0;
+    line = SendMessageW(v, SCI_LINEFROMPOSITION, caret, 0);
+    if (caret > SendMessageW(v, SCI_GETLINEINDENTPOSITION, line, 0)) return 0;
+    columns = SendMessageW(v, SCI_GETLINEINDENTATION, line, 0);
+    width = indent_settings(v).width;
+    if (width <= 0 || columns % width == 0) return 0;
+    SendMessageW(v, SCI_SETLINEINDENTATION, line, columns - columns % width);
+    pos = SendMessageW(v, SCI_GETLINEINDENTPOSITION, line, 0);
+    SendMessageW(v, SCI_SETSEL, pos, pos);
+    return 1;
+}
 static void tell(const wchar_t *message) {
     SetWindowTextW(breadcrumb, message);
     if (!mode) SendMessageW(owner_panel, SA_OUTLINE_FEEDBACK, 0, (LPARAM)message);
@@ -628,7 +657,7 @@ static int expand_keyword(HWND v, const char *name, size_t a, size_t b) {
     SaEdit edit; char indent[201]; size_t end;
     if (!opt[OPT_STRUCTURE] || !block_keyword(name) || !standalone_call(a, b, &end)) return 0;
     copy_indent(a, indent);
-    if (!sa_snippet(name, eol(v), indent, &edit)) return 0;
+    if (!sa_snippet(name, eol(v), indent, indent_settings(v), &edit)) return 0;
     completion_view = retry_view = NULL; completion_request[v == host.second_view].pending = 0;
     SendMessageW(v, SCI_AUTOCCANCEL, 0, 0);
     insert_edit(v, a, end, &edit, 1); sa_edit_free(&edit); return 1;
@@ -729,7 +758,7 @@ static void format_range(int choice) {
     else if (choice == 1) { block = sa_block_at(&doc, p); if (block < 0 || doc.blocks[block].close < 0) return; a = doc.tokens[doc.blocks[block].open].start; b = doc.tokens[doc.blocks[block].close].end;
         while (a && doc.text[a - 1] != '\r' && doc.text[a - 1] != '\n') --a; while (b < doc.length && doc.text[b] != '\r' && doc.text[b] != '\n') ++b;
     } else { size_t q = (size_t)SendMessageW(v, SCI_GETANCHOR, 0, 0); a = p < q ? p : q; b = p > q ? p : q; if (a == b) return; }
-    text = sa_format(&doc, a, b, indent_width(v)); if (text) { replace(v, a, b, text, a, a + strlen(text)); free(text); }
+    text = sa_format(&doc, a, b, indent_settings(v)); if (text) { replace(v, a, b, text, a, a + strlen(text)); free(text); }
 }
 void __cdecl sa_assist_format_selection(void) { format_range(0); }
 void __cdecl sa_assist_format_block(void) { format_range(1); }
@@ -820,6 +849,13 @@ static LRESULT CALLBACK editor_proc(HWND v, UINT msg, WPARAM wp, LPARAM lp, UINT
     /* Scintilla performs Return/Tab on WM_KEYDOWN, before WM_CHAR.
        Consume both messages only when we actually replace the key action. */
     if (msg == WM_CHAR && suppressed_char[vi] == wp) { suppressed_char[vi] = 0; return 0; }
+    if ((msg == SCI_BACKTAB || (msg == WM_KEYDOWN && wp == VK_TAB && (GetKeyState(VK_SHIFT) & 0x8000) &&
+        !(GetKeyState(VK_CONTROL) & 0x8000) && !(GetKeyState(VK_MENU) & 0x8000))) &&
+        initialized && !busy && v == active() && !(stop_count && snippet_view == v && snippet_doc == buffer()) &&
+        dedent_to_stop(v)) {
+        if (msg == WM_KEYDOWN) suppressed_char[vi] = '\t';
+        return 0;
+    }
     if (msg == WM_KEYDOWN) {
         suppressed_char[vi] = 0;
         if ((wp == VK_RETURN || wp == VK_TAB) && !(GetKeyState(VK_CONTROL) & 0x8000) && !(GetKeyState(VK_MENU) & 0x8000) &&
@@ -855,10 +891,10 @@ static LRESULT CALLBACK editor_proc(HWND v, UINT msg, WPARAM wp, LPARAM lp, UINT
                     char name[128], indent[201]; size_t s, z;
                     if (prefix(name, &s, &z)) {
                         if (*name == '%') handled = expand_keyword(v, name, s, z);
-                        else { copy_indent(s, indent); if (sa_snippet(name, eol(v), indent, &edit)) { insert_edit(v, s, z, &edit, 1); sa_edit_free(&edit); handled = 1; } }
+                        else { copy_indent(s, indent); if (sa_snippet(name, eol(v), indent, indent_settings(v), &edit)) { insert_edit(v, s, z, &edit, 1); sa_edit_free(&edit); handled = 1; } }
                     }
                 } else if (wp == '\r' && a == b && (opt[OPT_INDENT] || opt[OPT_STRUCTURE] || semi_mode)) {
-                    if (sa_enter(&doc, p, eol(v), indent_width(v), opt[OPT_STRUCTURE], semi_mode, &edit)) {
+                    if (sa_enter(&doc, p, eol(v), indent_settings(v), opt[OPT_STRUCTURE], semi_mode, &edit)) {
                         if (!opt[OPT_INDENT] && !opt[OPT_STRUCTURE]) { int semi = edit.text[0] == ';'; sprintf(edit.text, "%s%s", semi ? ";" : "", eol(v)); edit.caret = strlen(edit.text); }
                         insert_edit(v, p, p, &edit, 0); sa_edit_free(&edit); handled = 1;
                     }

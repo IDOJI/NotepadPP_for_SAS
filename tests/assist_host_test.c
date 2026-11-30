@@ -52,7 +52,8 @@ static LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case SCI_GETSELECTIONS: return selections;
     case SCI_SELECTIONISRECTANGLE: return rectangular;
     case SCI_GETEOLMODE: return test_eol_mode;
-    case SCI_GETINDENT: return 4;
+    case SCI_GETTABWIDTH: return 4;
+    case SCI_GETINDENT: return 0;
     case SCI_SETSEL: anchor = wp; caret = lp; return 0;
     case SCI_SETTARGETRANGE: ta = wp; tb = lp; return 0;
     case SCI_REPLACETARGET: edit(ta, tb, (const char *)lp, wp); return wp;
@@ -282,7 +283,7 @@ int main(void) {
         buffer_text("  %ma"); sa_assist_complete();
         { struct SCNotification selection = {0}; selection.nmhdr.hwndFrom = view; selection.nmhdr.code = SCN_AUTOCSELECTION;
           selection.text = "%MACRO"; sa_assist_notify((NotificationPrefix *)&selection); }
-        check(!strcmp(text, "  %MACRO ();\n      \n  %MEND;") && !popup,
+        check(!strcmp(text, "  %MACRO ();\n    \n  %MEND;") && !popup,
             "mouse selection expands MACRO and cancels Scintilla's duplicate text insertion");
         buffer_text("%ma"); SendMessageW(view, SCI_AUTOCSHOW, 2, (LPARAM)"macro");
         { struct SCNotification selection = {0}; selection.nmhdr.hwndFrom = view; selection.nmhdr.code = SCN_AUTOCSELECTION;

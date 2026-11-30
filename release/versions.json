@@ -2,6 +2,14 @@
   "product": "Notepad++ for SAS Portable (Windows x64)",
   "versions": [
     {
+      "version": "2.79",
+      "date": "2026-11-30",
+      "changes": [
+        "Shift+Tab in SAS leading whitespace moves back to the previous indentation stop. Enter and SAS snippets use the editor’s indent and tab settings.",
+        "Formatting a PROC SQL block lines up its clauses and aligns continued SELECT items under the first field."
+      ]
+    },
+    {
       "version": "2.78",
       "date": "2026-11-30",
       "changes": [

@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 static int checks, failures;
+static const SaIndent spaces4 = {4, 4, 0}, spaces2 = {2, 4, 0};
 static void check(int ok, const char *name) { ++checks; if (!ok) { ++failures; printf("FAIL engine: %s\n", name); } }
 static SaDoc parse(const char *s) { SaDoc d; check(sa_parse(s, strlen(s), &d), "parse succeeds"); return d; }
 static int kinds(SaDoc *d, int kind) { int i, n = 0; for (i = 0; i < d->nb; ++i) if (d->blocks[i].kind == kind) ++n; return n; }
@@ -54,21 +55,21 @@ static void comment_enter(void) {
     };
     size_t i; SaDoc d; SaEdit e; int result;
     for (i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
-        d = parse(cases[i].text); result = sa_enter(&d, d.length, cases[i].eol, 4, 1, cases[i].semicolon, &e);
+        d = parse(cases[i].text); result = sa_enter(&d, d.length, cases[i].eol, spaces4, 1, cases[i].semicolon, &e);
         check(cases[i].expected ? result && !strcmp(e.text, cases[i].expected) && e.caret == strlen(e.text) : !result,
             "comment semicolon handles titles separators encodings context existing terminators and Off");
         sa_edit_free(&e); sa_free(&d);
     }
     d = parse("******** Demographics\nproc print; run;");
-    check(sa_enter(&d, 21, "\n", 4, 1, 1, &e) && !strcmp(e.text, ";\n"), "heading in an existing document closes before following code is swallowed"); sa_edit_free(&e); sa_free(&d);
+    check(sa_enter(&d, 21, "\n", spaces4, 1, 1, &e) && !strcmp(e.text, ";\n"), "heading in an existing document closes before following code is swallowed"); sa_edit_free(&e); sa_free(&d);
     d = parse("*---------------------\nproc print; run;");
-    check(sa_enter(&d, 22, "\n", 4, 1, 1, &e) && !strcmp(e.text, ";\n"), "dash separator closes before the following SAS statement"); sa_edit_free(&e); sa_free(&d);
+    check(sa_enter(&d, 22, "\n", spaces4, 1, 1, &e) && !strcmp(e.text, ";\n"), "dash separator closes before the following SAS statement"); sa_edit_free(&e); sa_free(&d);
     d = parse("* ordinary comment\ncontinued deliberately;");
-    check(!sa_enter(&d, 18, "\n", 4, 1, 1, &e), "ordinary existing multiline comment retains its later terminator"); sa_edit_free(&e); sa_free(&d);
+    check(!sa_enter(&d, 18, "\n", spaces4, 1, 1, &e), "ordinary existing multiline comment retains its later terminator"); sa_edit_free(&e); sa_free(&d);
     d = parse("******** Demo remaining text");
-    check(!sa_enter(&d, 13, "\n", 4, 1, 1, &e), "Enter in the middle of a heading does not insert a terminator"); sa_edit_free(&e); sa_free(&d);
+    check(!sa_enter(&d, 13, "\n", spaces4, 1, 1, &e), "Enter in the middle of a heading does not insert a terminator"); sa_edit_free(&e); sa_free(&d);
     d = parse("******** Demo ;");
-    check(!sa_enter(&d, 13, "\n", 4, 1, 1, &e), "an existing semicolon to the right of the caret is not duplicated"); sa_edit_free(&e); sa_free(&d);
+    check(!sa_enter(&d, 13, "\n", spaces4, 1, 1, &e), "an existing semicolon to the right of the caret is not duplicated"); sa_edit_free(&e); sa_free(&d);
 }
 static void reference_slices(void) {
     const char *program = "data source; datalines;\nselect fake.id;\n;\nrun; proc sql; "
@@ -88,10 +89,45 @@ static void reference_slices(void) {
     }
     sa_free(&full);
 }
+static void tab_alignment(void) {
+    SaIndent tabs = {8, 4, 1}, wide = {12, 12, 0};
+    SaEdit e;
+    const char *input = "proc sql;\r\n\t\tcreate table stat.adsl as\r\n\t\tselect BASE.*,\r\n"
+        "     SUBJID as SUBJNO,\r\n\t\t  SMOKE\r\n       from temp.adsl as BASE\r\n       order by SUBJID;\r\nquit;";
+    const char *expected = "proc sql;\r\n\t\tcreate table stat.adsl as\r\n\t\tselect BASE.*,\r\n"
+        "\t\t\t   SUBJID as SUBJNO,\r\n\t\t\t   SMOKE\r\n\t\tfrom temp.adsl as BASE\r\n\t\torder by SUBJID;\r\nquit;";
+    SaDoc d = parse(input), formatted;
+    char *f = sa_format(&d, 0, d.length, tabs), *again;
+    check(f && !strcmp(f, expected), "mixed SQL clause indentation and off-grid SELECT list align at visual columns 8 and 15");
+    formatted = parse(expected);
+    again = sa_format(&formatted, 0, formatted.length, tabs);
+    check(again && !strcmp(again, expected), "SQL formatting is idempotent");
+    free(again); sa_free(&formatted); free(f); sa_free(&d);
+
+    d = parse("proc sql;\n\t\tselect\tA.x,\n  A.y\n from ds;\nquit;");
+    f = sa_format(&d, strstr(d.text, "  A.y") - d.text, strstr(d.text, " from ds") - d.text, spaces4);
+    check(f && !strcmp(f, "                A.y\n"), "a partial selection uses the original SELECT indentation and tab after keyword");
+    free(f); sa_free(&d);
+    d = parse("proc sql;\nselect distinct\n x,\n 'from,', /*,*/\n coalesce(a,\n b) as c,\n t.from\nfrom t\norder by x,\n y;\nquit;");
+    f = sa_format(&d, 0, d.length, spaces4);
+    check(f && !strcmp(f, "proc sql;\n    select distinct\n        x,\n        'from,', /*,*/\n        coalesce(a,\n    b) as c,\n        t.from\n    from t\n    order by x,\n    y;\nquit;"),
+        "a standalone SELECT uses one indent step and ignores commas in comments, functions, strings and later clauses");
+    free(f); sa_free(&d);
+    d = parse("data x;\nselect (a);\nwhen (1) y=0;\nend;\nrun;");
+    f = sa_format(&d, 0, d.length, wide);
+    check(f && strstr(f, "\n            select (a);\n                        when"), "DATA step SELECT keeps structural formatting and supports a twelve-column tab width");
+    free(f); sa_free(&d);
+    d = parse("\t  proc sql;");
+    check(sa_enter(&d, d.length, "\n", tabs, 1, 0, &e) && !strcmp(e.text, "\n\t  \t"), "Enter adds indentation to the next stop from a mixed prefix");
+    sa_edit_free(&e); sa_free(&d);
+    check(sa_snippet("psql", "\n", "\t  ", tabs, &e) && !strcmp(e.text, "PROC SQL;\n\t  \tSELECT \n\t  \tFROM \n\t  \tWHERE ;\n\t  QUIT;"), "SQL snippet uses the same tab stops as Enter");
+    sa_edit_free(&e);
+}
 int main(void) {
     SaDoc d; SaEdit e; char *f; int i;
     const char *nested = "%macro CAT(a, b=mean(1,2), label='a,b', blank=);\r\n%let out=abc;\r\ndata result;\r\nif x then do;\r\nx=(1+2);\r\nend;\r\nrun;\r\nproc sql;\r\nselect * from result;\r\nquit;\r\n%do i=1 %to 3;\r\n%put &out;\r\n%end;\r\n%mend cat;";
     reference_slices();
+    tab_alignment();
     macro_templates();
     comment_enter();
     d = parse("proc sql; select LEFT /* gap */ (name), RIGHT(name), DM.id from t as DM LEFT JOIN q on t.id=q.id; "
@@ -174,32 +210,32 @@ int main(void) {
     d = parse("proc sql; select x from y; run;"); check(d.nd >= 1 && d.blocks[0].close < 0, "RUN does not terminate SQL block"); sa_free(&d);
     d = parse("x='unterminated"); check(d.nd == 1 && sa_context(&d, d.length) == SA_STRING, "unclosed quote at EOF"); sa_free(&d);
     d = parse("/* unfinished"); check(d.nd == 1 && sa_context(&d, d.length) == SA_COMMENT, "unclosed block comment at EOF"); sa_free(&d);
-    d = parse("run"); check(sa_enter(&d, d.length, "\r\n", 4, 1, 1, &e) && !strcmp(e.text, ";\r\n"), "safe semicolon RUN"); sa_edit_free(&e); sa_free(&d);
-    d = parse("proc means data=test"); check(sa_enter(&d, d.length, "\n", 4, 1, 1, &e) && !strcmp(e.text, "\n"), "multiline PROC never terminated automatically"); sa_edit_free(&e); sa_free(&d);
-    d = parse("set first"); check(sa_enter(&d, d.length, "\n", 4, 1, 1, &e) && !strcmp(e.text, "\n"), "safe mode preserves multiline SET"); sa_edit_free(&e);
-    check(sa_enter(&d, d.length, "\n", 4, 1, 2, &e) && !strcmp(e.text, ";\n"), "aggressive mode is opt-in"); sa_edit_free(&e); sa_free(&d);
-    d = parse("%CAT(x)"); check(sa_enter(&d, d.length, "\n", 4, 1, 2, &e) && !strcmp(e.text, "\n"), "macro invocation has no automatic semicolon"); sa_edit_free(&e); sa_free(&d);
-    d = parse("  %macro test;"); check(sa_enter(&d, d.length, "\n", 4, 1, 1, &e) && !strcmp(e.text, "\n      \n  %MEND test;") && e.caret == 7, "macro closer is uppercase and preserves name indent and cursor"); sa_edit_free(&e); sa_free(&d);
-    d = parse("do;\nend;"); check(sa_enter(&d, 3, "\n", 4, 1, 1, &e) && !strstr(e.text, "END;"), "existing matching closer not duplicated"); sa_edit_free(&e); sa_free(&d);
-    d = parse("%if x %then %do;"); check(sa_enter(&d, d.length, "\r", 2, 1, 1, &e) && !strcmp(e.text, "\r  \r%END;"), "conditional macro DO completion"); sa_edit_free(&e); sa_free(&d);
-    d = parse("do;"); check(sa_enter(&d, d.length, "\n", 4, 1, 1, &e) && !strcmp(e.text, "\n    \nEND;"), "ordinary DO adds uppercase END"); sa_edit_free(&e); sa_free(&d);
-    d = parse("x='line"); check(!sa_enter(&d, d.length, "\n", 4, 1, 2, &e), "no automatic edit inside string"); sa_free(&d);
-    d = parse("data a;\nif x then do;\nx=1;\nend;\nrun;\n"); f = sa_format(&d, 0, d.length, 4);
+    d = parse("run"); check(sa_enter(&d, d.length, "\r\n", spaces4, 1, 1, &e) && !strcmp(e.text, ";\r\n"), "safe semicolon RUN"); sa_edit_free(&e); sa_free(&d);
+    d = parse("proc means data=test"); check(sa_enter(&d, d.length, "\n", spaces4, 1, 1, &e) && !strcmp(e.text, "\n"), "multiline PROC never terminated automatically"); sa_edit_free(&e); sa_free(&d);
+    d = parse("set first"); check(sa_enter(&d, d.length, "\n", spaces4, 1, 1, &e) && !strcmp(e.text, "\n"), "safe mode preserves multiline SET"); sa_edit_free(&e);
+    check(sa_enter(&d, d.length, "\n", spaces4, 1, 2, &e) && !strcmp(e.text, ";\n"), "aggressive mode is opt-in"); sa_edit_free(&e); sa_free(&d);
+    d = parse("%CAT(x)"); check(sa_enter(&d, d.length, "\n", spaces4, 1, 2, &e) && !strcmp(e.text, "\n"), "macro invocation has no automatic semicolon"); sa_edit_free(&e); sa_free(&d);
+    d = parse("  %macro test;"); check(sa_enter(&d, d.length, "\n", spaces4, 1, 1, &e) && !strcmp(e.text, "\n    \n  %MEND test;") && e.caret == 5, "macro closer is uppercase and preserves name indent and cursor"); sa_edit_free(&e); sa_free(&d);
+    d = parse("do;\nend;"); check(sa_enter(&d, 3, "\n", spaces4, 1, 1, &e) && !strstr(e.text, "END;"), "existing matching closer not duplicated"); sa_edit_free(&e); sa_free(&d);
+    d = parse("%if x %then %do;"); check(sa_enter(&d, d.length, "\r", spaces2, 1, 1, &e) && !strcmp(e.text, "\r  \r%END;"), "conditional macro DO completion"); sa_edit_free(&e); sa_free(&d);
+    d = parse("do;"); check(sa_enter(&d, d.length, "\n", spaces4, 1, 1, &e) && !strcmp(e.text, "\n    \nEND;"), "ordinary DO adds uppercase END"); sa_edit_free(&e); sa_free(&d);
+    d = parse("x='line"); check(!sa_enter(&d, d.length, "\n", spaces4, 1, 2, &e), "no automatic edit inside string"); sa_free(&d);
+    d = parse("data a;\nif x then do;\nx=1;\nend;\nrun;\n"); f = sa_format(&d, 0, d.length, spaces4);
     check(f && !strcmp(f, "data a;\n    if x then do;\n        x=1;\n    end;\nrun;\n"), "structural indentation"); free(f); sa_free(&d);
-    d = parse("data a;\ninput x;\ndatalines;\n  raw text\n;\nrun;\n"); f = sa_format(&d, 0, d.length, 4);
+    d = parse("data a;\ninput x;\ndatalines;\n  raw text\n;\nrun;\n"); f = sa_format(&d, 0, d.length, spaces4);
     check(f && strstr(f, "\n  raw text\n;\n"), "formatter preserves inline data bytes"); free(f); sa_free(&d);
-    check(sa_snippet("pfreq", "\n", "", &e) && e.count == 2 && !strcmp(e.text, "PROC FREQ DATA=;\n    TABLES ;\nRUN;"), "uppercase PROC FREQ snippet stops"); sa_edit_free(&e);
-    check(sa_snippet("psql", "\r\n", "    ", &e) && e.count == 3 && !strcmp(e.text, "PROC SQL;\r\n        SELECT \r\n        FROM \r\n        WHERE ;\r\n    QUIT;"), "uppercase SQL snippet and CRLF indentation"); sa_edit_free(&e);
-    check(sa_snippet("pDaTa", "\n", "", &e) && e.count == 2 && !strcmp(e.text, "DATA ;\n    SET ;\nRUN;"), "mixed-case trigger generates uppercase DATA template"); sa_edit_free(&e);
-    check(sa_snippet("%MACRO", "\r\n", "  ", &e) && e.count == 3 &&
-        !strcmp(e.text, "%MACRO ();\r\n      \r\n  %MEND;"), "macro definition template includes parameters body and MEND with CRLF indentation"); sa_edit_free(&e);
-    check(sa_snippet("%DO", "\n", "", &e) && e.count == 1 && !strcmp(e.text, "%DO;\n    \n%END;"), "macro DO template includes END"); sa_edit_free(&e);
-    check(sa_snippet("%IF", "\n", "", &e) && e.count == 2 && !strcmp(e.text, "%IF  %THEN %DO;\n    \n%END;"), "macro IF template includes condition body and END"); sa_edit_free(&e);
+    check(sa_snippet("pfreq", "\n", "", spaces4, &e) && e.count == 2 && !strcmp(e.text, "PROC FREQ DATA=;\n    TABLES ;\nRUN;"), "uppercase PROC FREQ snippet stops"); sa_edit_free(&e);
+    check(sa_snippet("psql", "\r\n", "    ", spaces4, &e) && e.count == 3 && !strcmp(e.text, "PROC SQL;\r\n        SELECT \r\n        FROM \r\n        WHERE ;\r\n    QUIT;"), "uppercase SQL snippet and CRLF indentation"); sa_edit_free(&e);
+    check(sa_snippet("pDaTa", "\n", "", spaces4, &e) && e.count == 2 && !strcmp(e.text, "DATA ;\n    SET ;\nRUN;"), "mixed-case trigger generates uppercase DATA template"); sa_edit_free(&e);
+    check(sa_snippet("%MACRO", "\r\n", "  ", spaces4, &e) && e.count == 3 &&
+        !strcmp(e.text, "%MACRO ();\r\n    \r\n  %MEND;"), "macro definition template includes parameters body and MEND with CRLF indentation"); sa_edit_free(&e);
+    check(sa_snippet("%DO", "\n", "", spaces4, &e) && e.count == 1 && !strcmp(e.text, "%DO;\n    \n%END;"), "macro DO template includes END"); sa_edit_free(&e);
+    check(sa_snippet("%IF", "\n", "", spaces4, &e) && e.count == 2 && !strcmp(e.text, "%IF  %THEN %DO;\n    \n%END;"), "macro IF template includes condition body and END"); sa_edit_free(&e);
     d = parse("%macro q(a=%str(a,b; c),b=%str(%'));\n%mend;\n%let out=x; title \"Result &out\";");
     check(d.nm == 1 && d.macros[0].valid && d.macros[0].count == 2 && d.nd == 0, "macro quoting masks commas semicolons and escaped unmatched quote");
     { int refs = 0; for (i = 0; i < d.ns; ++i) if (d.symbols[i].kind == SA_SYM_VAR && !d.symbols[i].definition && sa_equal(d.symbols[i].name, "out")) ++refs; check(refs == 1, "macro references in double quoted strings indexed"); } sa_free(&d);
-    d = parse("%macro many(\n    x,\n    y=\n);"); check(sa_enter(&d, d.length, "\n", 4, 1, 1, &e) && strstr(e.text, "%MEND many;"), "multiline macro header structural completion"); sa_edit_free(&e); sa_free(&d);
-    { char *large = calloc(1, 400001); size_t n = 0; for (i = 0; i < 10000; ++i) n += sprintf(large + n, "do;\nx=1;\nend;\n"); d = parse(large); f = sa_format(&d, 0, d.length, 4); check(d.nb == 10000 && f && strlen(f) > d.length, "large block list formatting completes with bounded memory"); free(f); sa_free(&d); free(large); }
+    d = parse("%macro many(\n    x,\n    y=\n);"); check(sa_enter(&d, d.length, "\n", spaces4, 1, 1, &e) && strstr(e.text, "%MEND many;"), "multiline macro header structural completion"); sa_edit_free(&e); sa_free(&d);
+    { char *large = calloc(1, 400001); size_t n = 0; for (i = 0; i < 10000; ++i) n += sprintf(large + n, "do;\nx=1;\nend;\n"); d = parse(large); f = sa_format(&d, 0, d.length, spaces4); check(d.nb == 10000 && f && strlen(f) > d.length, "large block list formatting completes with bounded memory"); free(f); sa_free(&d); free(large); }
     for (i = 0; i < 200; ++i) { char fuzz[512]; int j; unsigned x = (unsigned)i + 1; for (j = 0; j < 511; ++j) { x = x * 1664525u + 1013904223u; fuzz[j] = "abc%&;()'\"/* \r\n"[x % 15]; } fuzz[511] = 0; d = parse(fuzz); sa_free(&d); }
     printf("SAS engine: %d checks, %d failures\n", checks, failures); return failures ? 1 : 0;
 }

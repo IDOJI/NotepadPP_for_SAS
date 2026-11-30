@@ -43,8 +43,9 @@ int sa_block_at(const SaDoc *d, size_t position);
 int sa_definition(const SaDoc *d, const char *name, int kind, size_t position);
 int sa_macro_signature_equal(const SaMacro *a, const SaMacro *b);
 int sa_skeleton(const SaMacro *macro, const char *eol, const char *indent, int terminate, SaEdit *out);
-int sa_snippet(const char *name, const char *eol, const char *indent, SaEdit *out);
-int sa_enter(const SaDoc *d, size_t position, const char *eol, int width, int structure, int semicolon, SaEdit *out);
-char *sa_format(const SaDoc *d, size_t start, size_t end, int width);
+typedef struct { int width, tab_width, use_tabs; } SaIndent;
+int sa_snippet(const char *name, const char *eol, const char *indent, SaIndent settings, SaEdit *out);
+int sa_enter(const SaDoc *d, size_t position, const char *eol, SaIndent settings, int structure, int semicolon, SaEdit *out);
+char *sa_format(const SaDoc *d, size_t start, size_t end, SaIndent settings);
 void sa_edit_free(SaEdit *edit);
 #endif

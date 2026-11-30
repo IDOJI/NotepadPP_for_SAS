@@ -461,21 +461,47 @@ int sa_skeleton(const SaMacro *m, const char *eol, const char *indent, int termi
     s[used++] = ')'; if (terminate) s[used++] = ';'; s[used] = 0;
     out->text = s; out->count = m->count; out->caret = out->starts[0]; return 1;
 }
-int sa_snippet(const char *name, const char *eol, const char *indent, SaEdit *out) {
+/* Columns and stored bytes differ when tabs and spaces share a line. */
+static int advance_column(int column, char c, int tab_width) {
+    return column + (c == '\t' ? tab_width - column % tab_width : 1);
+}
+static size_t write_indent(char *out, int column, int target, SaIndent settings) {
+    size_t n = 0;
+    if (settings.use_tabs) {
+        int next;
+        while ((next = advance_column(column, '\t', settings.tab_width)) <= target) {
+            out[n++] = '\t';
+            column = next;
+        }
+    }
+    memset(out + n, ' ', target - column);
+    return n + (size_t)(target - column);
+}
+static int valid_indent(SaIndent settings) {
+    return settings.width > 0 && settings.width <= 240 && settings.tab_width > 0 && settings.tab_width <= 240;
+}
+static size_t write_indent_step(char *out, const char *prefix, SaIndent settings) {
+    int column = 0;
+    while (*prefix) column = advance_column(column, *prefix++, settings.tab_width);
+    return write_indent(out, column, column + settings.width - column % settings.width, settings);
+}
+int sa_snippet(const char *name, const char *eol, const char *indent, SaIndent settings, SaEdit *out) {
     const char *pattern; size_t u = 0, i; char *s;
     memset(out, 0, sizeof(*out));
-    if (sa_equal(name, "pfreq")) pattern = "PROC FREQ DATA=|;\n    TABLES |;\nRUN;";
-    else if (sa_equal(name, "psql")) pattern = "PROC SQL;\n    SELECT |\n    FROM |\n    WHERE |;\nQUIT;";
-    else if (sa_equal(name, "pdata")) pattern = "DATA |;\n    SET |;\nRUN;";
-    else if (sa_equal(name, "pmacro") || sa_equal(name, "%MACRO")) pattern = "%MACRO |(|);\n    |\n%MEND;";
-    else if (sa_equal(name, "%DO")) pattern = "%DO;\n    |\n%END;";
-    else if (sa_equal(name, "%IF")) pattern = "%IF | %THEN %DO;\n    |\n%END;";
+    if (!valid_indent(settings)) return 0;
+    if (sa_equal(name, "pfreq")) pattern = "PROC FREQ DATA=|;\n\tTABLES |;\nRUN;";
+    else if (sa_equal(name, "psql")) pattern = "PROC SQL;\n\tSELECT |\n\tFROM |\n\tWHERE |;\nQUIT;";
+    else if (sa_equal(name, "pdata")) pattern = "DATA |;\n\tSET |;\nRUN;";
+    else if (sa_equal(name, "pmacro") || sa_equal(name, "%MACRO")) pattern = "%MACRO |(|);\n\t|\n%MEND;";
+    else if (sa_equal(name, "%DO")) pattern = "%DO;\n\t|\n%END;";
+    else if (sa_equal(name, "%IF")) pattern = "%IF | %THEN %DO;\n\t|\n%END;";
     else if (sa_equal(name, "%LET")) pattern = "%LET |=|;";
     else return 0;
     s = calloc(1, 8192); if (!s) return 0;
     for (i = 0; pattern[i]; ++i) {
         if (pattern[i] == '|') { out->starts[out->count] = out->ends[out->count] = u; ++out->count; }
         else if (pattern[i] == '\n') u += sprintf(s + u, "%s%s", eol, indent);
+        else if (pattern[i] == '\t') u += write_indent_step(s + u, indent, settings);
         else s[u++] = pattern[i];
     }
     out->text = s; out->caret = out->starts[0]; return 1;
@@ -499,7 +525,7 @@ static int comment_needs_semicolon(const SaDoc *d, size_t first, size_t pos) {
     if (d->tokens[t].closed && !decorated) return 0;
     return 1;
 }
-int sa_enter(const SaDoc *d, size_t pos, const char *eol, int width, int structure, int semicolon, SaEdit *out) {
+int sa_enter(const SaDoc *d, size_t pos, const char *eol, SaIndent settings, int structure, int semicolon, SaEdit *out) {
     size_t a = pos, end = pos, i, indentation; char indent[257], close[180] = "", *s; int t = -1, b = -1, semi = 0, extra = 0, j;
     memset(out, 0, sizeof(*out)); if (pos > d->length) return 0;
     while (a && d->text[a - 1] != '\n' && d->text[a - 1] != '\r') --a;
@@ -539,18 +565,85 @@ int sa_enter(const SaDoc *d, size_t pos, const char *eol, int width, int structu
             }
         }
     }
-    width = width > 0 && width <= 8 ? width : 4;
+    if (!valid_indent(settings)) return 0;
     s = calloc(1, 2048); if (!s) return 0;
     i = sprintf(s, "%s%s%s", semi ? ";" : "", eol, indent);
-    if (extra) { memset(s + i, ' ', width); i += width; }
+    if (extra) i += write_indent_step(s + i, indent, settings);
     out->caret = i;
     if (*close) i += sprintf(s + i, "%s%s%s", eol, indent, close);
     s[i] = 0; out->text = s; return 1;
 }
-char *sa_format(const SaDoc *d, size_t start, size_t end, int width) {
+/* Return the physical line start only when this token follows just indentation. */
+static size_t leading_start(const SaDoc *d, size_t pos) {
+    while (pos && (d->text[pos - 1] == ' ' || d->text[pos - 1] == '\t')) --pos;
+    return !pos || d->text[pos - 1] == '\r' || d->text[pos - 1] == '\n' ? pos : (size_t)-1;
+}
+
+static int select_item_column(const SaDoc *d, int select, int item, int base, size_t range_start, SaIndent settings) {
+    size_t p, start = d->tokens[select].start, line_start = leading_start(d, start);
+    if (line_start == (size_t)-1) return base + settings.width;
+    if (line_start < range_start) {
+        /* A selection may start below SELECT. Its indentation stays as typed. */
+        base = 0;
+        for (p = line_start; p < start; ++p) base = advance_column(base, d->text[p], settings.tab_width);
+    }
+    if (item >= d->nt || d->tokens[item].kind == SA_COMMENT || d->tokens[item].line != d->tokens[select].line)
+        return base + settings.width;
+    for (p = start; p < d->tokens[item].start; ++p) base = advance_column(base, d->text[p], settings.tab_width);
+    return base;
+}
+
+static int ends_select_list(const SaDoc *d, int t) {
+    return sa_token_is(d, t, ";") || sa_token_is(d, t, "FROM") || sa_token_is(d, t, "INTO") ||
+        sa_token_is(d, t, "WHERE") || sa_token_is(d, t, "HAVING") || sa_token_is(d, t, "UNION") ||
+        sa_token_is(d, t, "EXCEPT") || sa_token_is(d, t, "INTERSECT") ||
+        ((sa_token_is(d, t, "ORDER") || sa_token_is(d, t, "GROUP")) && sa_token_is(d, next_code(d, t), "BY"));
+}
+
+/* Each open parenthesis has its own SELECT list. A comma inside SUM(a,b)
+   or a subquery must not start an item in the enclosing list. */
+static void align_select_items(const SaDoc *d, int *columns, size_t start, size_t end, SaIndent settings) {
+    int anchors[1025], level = 0, sql = 0, expect_item = 0, modifier = -1, t;
+    anchors[0] = -1;
+    for (t = 0; t < d->nt && d->tokens[t].start < end; ++t) {
+        const SaToken *tok = &d->tokens[t];
+        int qualified;
+        if (tok->kind == SA_COMMENT || t == modifier) continue;
+        if (tok->statement_entry) {
+            sql = tok->statement_entry == STATEMENT_SQL;
+            level = expect_item = 0;
+            anchors[0] = -1;
+        }
+        if (!sql) continue;
+        if (sa_token_is(d, t, ")")) {
+            if (level > 0) --level;
+            expect_item = 0;
+            continue;
+        }
+        if (level < 1025) {
+            qualified = qualified_name(d, t) || (t && sa_token_is(d, t - 1, "."));
+            if (!qualified && sa_token_is(d, t, "SELECT")) {
+                int item = t + 1, anchor;
+                if (sa_token_is(d, item, "DISTINCT") || sa_token_is(d, item, "ALL")) modifier = item++;
+                anchor = select_item_column(d, t, item, columns[tok->line], start, settings);
+                anchors[level] = anchor > 240 ? 240 : anchor;
+                expect_item = 1;
+                continue;
+            }
+            if (anchors[level] >= 0) {
+                if (!qualified && ends_select_list(d, t)) anchors[level] = -1;
+                else if (expect_item && leading_start(d, tok->start) != (size_t)-1) columns[tok->line] = anchors[level];
+            }
+        }
+        if (sa_token_is(d, t, "(") && ++level < 1025) anchors[level] = -1;
+        expect_item = sa_token_is(d, t, ",");
+    }
+}
+
+char *sa_format(const SaDoc *d, size_t start, size_t end, SaIndent settings) {
     size_t a = start, u = 0, capacity; char *out; int j, line = 0, *depths;
     if (start > end || end > d->length) return NULL;
-    width = width > 0 && width <= 8 ? width : 4;
+    if (!valid_indent(settings)) return NULL;
     capacity = end - start + (size_t)d->lines * 256 + 1;
     if (capacity > 32 * 1024 * 1024) return NULL;
     out = malloc(capacity); if (!out) return NULL;
@@ -562,16 +655,19 @@ char *sa_format(const SaDoc *d, size_t start, size_t end, int width) {
         if (last >= first) { ++depths[first]; --depths[last]; }
     }
     for (j = 1; j < d->lines; ++j) depths[j] += depths[j - 1];
+    for (j = 0; j < d->lines; ++j) {
+        int indent = depths[j] * settings.width;
+        depths[j] = indent > 240 ? 240 : indent;
+    }
+    align_select_items(d, depths, start, end, settings);
     { size_t k; for (k = 0; k < start; ++k) if (d->text[k] == '\n' || (d->text[k] == '\r' && (k + 1 == start || d->text[k + 1] != '\n'))) ++line; }
     while (a < end) {
-        size_t b = a, p; int depth = 0, spaces, protected_line;
+        size_t b = a, p; int protected_line;
         while (b < end && d->text[b] != '\r' && d->text[b] != '\n') ++b;
         p = a; while (p < b && (d->text[p] == ' ' || d->text[p] == '\t')) ++p;
         protected_line = sa_context(d, a) || (a && d->text[a - 1] != '\n' && d->text[a - 1] != '\r');
         if (!protected_line) {
-            depth = depths[line];
-            spaces = depth * width; if (spaces > 240) spaces = 240;
-            if (p < b) { memset(out + u, ' ', spaces); u += spaces; }
+            if (p < b) u += write_indent(out + u, 0, depths[line], settings);
             memcpy(out + u, d->text + p, b - p); u += b - p;
         } else { memcpy(out + u, d->text + a, b - a); u += b - a; }
         if (b < end) { out[u++] = d->text[b++]; if (out[u - 1] == '\r' && b < end && d->text[b] == '\n') out[u++] = d->text[b++]; }

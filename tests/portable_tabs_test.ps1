@@ -25,6 +25,8 @@ using System.Runtime.InteropServices;
 using System.Text;
 public static class WorkspaceProbe {
     [DllImport("user32.dll")] public static extern IntPtr GetMenu(IntPtr window);
+    [DllImport("user32.dll")] public static extern IntPtr GetSubMenu(IntPtr menu, int position);
+    [DllImport("user32.dll")] public static extern uint GetMenuItemID(IntPtr menu, int position);
     [DllImport("user32.dll")] public static extern int GetMenuItemCount(IntPtr menu);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern int GetMenuString(IntPtr menu, int position, StringBuilder label, int count, uint flags);
@@ -90,6 +92,74 @@ public static class WorkspaceProbe {
     }
 }
 '@
+
+# Exercise the shipped menu command on the first PROC SQL in proc_sql_styles.sas.
+function Assert-SqlIndentation([IntPtr]$Window, [IntPtr]$View) {
+    function Sci([int]$Message, [int]$W = 0, [int]$L = 0) {
+        [WorkspaceProbe]::SendMessage($View, $Message, $W, $L).ToInt32()
+    }
+    $sasMenu = [WorkspaceProbe]::GetSubMenu([WorkspaceProbe]::GetMenu($Window), 4)
+    $command = 0
+    for ($i = 0; $i -lt [WorkspaceProbe]::GetMenuItemCount($sasMenu); $i++) {
+        $label = [Text.StringBuilder]::new(128)
+        [WorkspaceProbe]::GetMenuString($sasMenu, $i, $label, 128, 0x400) | Out-Null
+        if ($label.ToString() -eq 'Format and Sections') {
+            $format = [WorkspaceProbe]::GetSubMenu($sasMenu, $i)
+            $command = [WorkspaceProbe]::GetMenuItemID($format, 1) # Format SAS block (indentation)
+            break
+        }
+    }
+    if (!$command) { throw 'Missing SAS block formatting command.' }
+    $tab = Sci 2121
+    $indent = Sci 2123
+    $useTabs = Sci 2125
+    $tabIndents = Sci 2261
+    $caret = Sci 2008
+    $anchor = Sci 2009
+    $length = Sci 2006
+    Sci 2078 | Out-Null # SCI_BEGINUNDOACTION
+    try {
+        Sci 2036 4 | Out-Null # SCI_SETTABWIDTH
+        Sci 2122 8 | Out-Null # SCI_SETINDENT
+        Sci 2124 1 | Out-Null # SCI_SETUSETABS
+        Sci 2260 1 | Out-Null # SCI_SETTABINDENTS
+        $pos = Sci 2128 6 # first FROM
+        Sci 2160 $pos $pos | Out-Null
+        [WorkspaceProbe]::SendMessage($Window, 0x111, $command, 0) | Out-Null
+        $clauseX = Sci 2164 0 (Sci 2128 3)
+        foreach ($line in 2, 3, 6, 10) {
+            $pos = Sci 2128 $line
+            if ((Sci 2129 $pos) -ne 8 -or (Sci 2164 0 $pos) -ne $clauseX) {
+                throw "SQL clause on line $line did not align at column 8."
+            }
+        }
+        $firstItemX = Sci 2164 0 ((Sci 2128 3) + 7) # SELECT and one space
+        foreach ($line in 4, 5) {
+            $pos = Sci 2128 $line
+            if ((Sci 2129 $pos) -ne 15 -or (Sci 2164 0 $pos) -ne $firstItemX) {
+                throw "SQL field on line $line did not align with the first SELECT item."
+            }
+        }
+        Sci 2122 0 | Out-Null # inherit the four-column tab width
+        $pos = Sci 2128 4
+        Sci 2160 $pos $pos | Out-Null
+        foreach ($expected in 12, 8) {
+            Sci 2328 | Out-Null # SCI_BACKTAB
+            if ((Sci 2127 4) -ne $expected) { throw "Shift+Tab missed column $expected." }
+        }
+        Sci 2327 | Out-Null # SCI_TAB
+        if ((Sci 2127 4) -ne 12) { throw 'Tab did not return to column 12.' }
+    } finally {
+        Sci 2079 | Out-Null # SCI_ENDUNDOACTION
+        if (Sci 2159) { Sci 2176 | Out-Null } # undo the fixture edits
+        Sci 2036 $tab | Out-Null
+        Sci 2122 $indent | Out-Null
+        Sci 2124 $useTabs | Out-Null
+        Sci 2260 $tabIndents | Out-Null
+        Sci 2160 $anchor $caret | Out-Null
+    }
+    if ((Sci 2006) -ne $length -or (Sci 2159)) { throw 'SQL alignment probe did not restore the original fixture.' }
+}
 
 function Assert-Workspace([IntPtr]$Window, [int]$Mode) {
     $deadline = [DateTime]::UtcNow.AddSeconds(10)
@@ -345,6 +415,7 @@ try {
     }
     $reference = $null
     & $styleCheck -EditorWindow $window -Document $first -EditorBackground $initialBackground -DeepBlack:$deepBlack -ReferenceProbe ([ref]$reference)
+    Assert-SqlIndentation $window $reference.View
     Assert-OutlineGuides $window
     Assert-OutlineFolding $window
     Assert-OutlineThemeButton $window

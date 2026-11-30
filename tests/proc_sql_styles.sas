@@ -4,11 +4,11 @@ proc sql;
     SeLeCt DM.*, EN.visit label="방문 일자", abs(EN.score) as score,
            LeFt (EN.name) as first, right(EN.name) as last,
            left /* keep this comment */ (EN.name) as trimmed
-    from work.subjects as DM
+       from work.subjects as DM
     LEFT join work.visits as EN
       on DM.id = EN.id and EN.visit = 0
     RIGHT OUTER JOIN work.names as N on N.id = DM.id
-    order BY DM.id;
+	   order BY DM.id;
 quit;
 Dm 'log; clear'; dm output "clear";
 /* left(comment) and dm 'log' */

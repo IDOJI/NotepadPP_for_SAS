@@ -61,6 +61,10 @@ In the portable app, **Ctrl+Tab** selects the next tab in tab-bar order and **Ct
 
 Press **Ctrl+Shift+O** to show or hide the SAS Outline panel. The same shortcut reopens a hidden or closed panel and keeps its docked or floating placement. Change the **Show/hide SAS Outline** entry in **Shortcuts** to assign another key. The command is also available under **Plugins > SAS Outline > Show/hide SAS Outline**.
 
+To realign an existing query, place the caret on its `FROM` line and open **SAS > Format and Sections > Format SAS block (indentation)**. The clause keywords line up vertically. Fields on subsequent lines align under the first field after `SELECT`. When `SELECT` is on its own line, fields start one indent level farther in. One Undo restores the original whitespace.
+
+In leading whitespace, **Tab** moves to the next indent stop and **Shift+Tab** moves back to the previous one. For example, with four-column stops, two presses of **Shift+Tab** from column 15 move to columns 12 and 8 (counting from zero). Enter after a block opener and the built-in snippets use the active editor’s tab and indent settings.
+
 The plugin also offers optional editing aids. Select text and press **Ctrl+Shift+C** to comment it; press the same shortcut again with that selection to uncomment it. Open **Settings** in the panel for macro completion, snippets, comment toggling, indentation, structural completion, and related controls. Press **Ctrl+Alt+Shift+S** or click **Shortcuts** to open the shortcut assignment window. It shows current assignments and accepts new key combinations by double-clicking a shortcut cell and pressing and releasing the desired keys. These are default shortcuts; use the current assignments if you have changed them.
 
 ### Macro completion and templates
