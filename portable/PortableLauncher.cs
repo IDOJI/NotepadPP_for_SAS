@@ -95,6 +95,30 @@ internal static class PortableLauncher
         return welcome;
     }
 
+    static string TemplateDirectory(string root, string launcherDirectory)
+    {
+        string bundled = Path.Combine(root, "Templates");
+        string personal = Path.Combine(launcherDirectory, "Templates");
+        try
+        {
+            PortableProfile.CheckDirectory(personal);
+            if (!Directory.Exists(personal))
+            {
+                PortableProfile.CheckDirectory(bundled);
+                string[] templates = Directory.GetFiles(bundled, "*.sas");
+                Directory.CreateDirectory(personal);
+                foreach (string template in templates)
+                {
+                    if ((File.GetAttributes(template) & FileAttributes.ReparsePoint) != 0) continue;
+                    File.Copy(template, Path.Combine(personal, Path.GetFileName(template)), false);
+                }
+            }
+            return personal;
+        }
+        catch (IOException) { return bundled; }
+        catch (UnauthorizedAccessException) { return bundled; }
+    }
+
     // Windows argv quoting: preserve spaces, quotes and trailing backslashes.
     static string Quote(string value)
     {
@@ -292,6 +316,7 @@ internal static class PortableLauncher
                     start.UseShellExecute = false;
                     start.EnvironmentVariables["SAS_OUTLINE_PORTABLE_MODE"] = full ? "full" : "minimal";
                     start.EnvironmentVariables["SAS_OUTLINE_PORTABLE_EXAMPLE"] = welcome;
+                    start.EnvironmentVariables["SAS_OUTLINE_TEMPLATE_DIR"] = TemplateDirectory(root, Path.GetDirectoryName(welcome));
                     editor = Process.Start(start);
                 }
                 finally { if (held) mutex.ReleaseMutex(); }

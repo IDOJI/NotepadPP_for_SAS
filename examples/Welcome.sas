@@ -54,6 +54,8 @@
 /* Ctrl+Alt+Shift+Down selects the current section through its last child. */
 
 /* ## Files, tabs, and settings */
+/* Click Template beside Theme to open a fresh SAS tab from a saved program. */
+/* Add your own .sas files to the Templates folder beside the portable EXE. */
 /* Choose File > New SAS file... to name and open a new file. */
 /* With .sas files associated with the portable launcher, double-click another file to open it in a new tab. */
 /* Ctrl+Tab moves right through the open tabs. On the last tab it takes you back to the first. */

@@ -42,7 +42,22 @@ public static class WorkspaceProbe {
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetWindowText(IntPtr window, StringBuilder title, int capacity);
-    public static IntPtr FindStyleConfigurator(IntPtr editor) {
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassName(IntPtr window, StringBuilder name, int capacity);
+    public static IntPtr FileNameEdit(IntPtr dialog) {
+        IntPtr edit = GetDlgItem(dialog, 0x0480);
+        if (edit != IntPtr.Zero && IsWindowVisible(edit)) return edit;
+        IntPtr combo = GetDlgItem(dialog, 0x047c);
+        EnumChildWindows(combo == IntPtr.Zero ? dialog : combo, (child, unused) => {
+            var name = new StringBuilder(64);
+            GetClassName(child, name, name.Capacity);
+            if (name.ToString() != "Edit" || !IsWindowVisible(child)) return true;
+            edit = child;
+            return false;
+        }, IntPtr.Zero);
+        return edit;
+    }
+    public static IntPtr FindDialog(IntPtr editor, string caption) {
         uint editorPid;
         GetWindowThreadProcessId(editor, out editorPid);
         IntPtr dialog = IntPtr.Zero;
@@ -52,7 +67,7 @@ public static class WorkspaceProbe {
             if (pid != editorPid || !IsWindowVisible(window)) return true;
             StringBuilder title = new StringBuilder(80);
             GetWindowText(window, title, title.Capacity);
-            if (title.ToString() != "Style Configurator") return true;
+            if (title.ToString() != caption) return true;
             dialog = window;
             return false;
         }, IntPtr.Zero);
@@ -171,7 +186,7 @@ function Assert-OutlineThemeButton([IntPtr]$Window) {
     }
     $deadline = [DateTime]::UtcNow.AddSeconds(8)
     do {
-        $dialog = [WorkspaceProbe]::FindStyleConfigurator($Window)
+        $dialog = [WorkspaceProbe]::FindDialog($Window, 'Style Configurator')
         if ($dialog -eq [IntPtr]::Zero) { Start-Sleep -Milliseconds 100 }
     } while ($dialog -eq [IntPtr]::Zero -and [DateTime]::UtcNow -lt $deadline)
     if ($dialog -eq [IntPtr]::Zero) { throw 'The Theme button did not open the editor theme selector.' }
@@ -202,15 +217,87 @@ function Wait-ForDocument([string]$path) {
     throw "Timed out waiting for the packaged editor to show $name."
 }
 
+function Open-TemplatePicker([IntPtr]$Window) {
+    $panel = [WorkspaceProbe]::FindOutline($Window)
+    $button = [WorkspaceProbe]::GetDlgItem($panel, 166)
+    if (![WorkspaceProbe]::IsWindowVisible($button)) { throw 'The Template button is missing.' }
+    [WorkspaceProbe]::PostMessage($button, 0x00F5, 0, 0) | Out-Null # BM_CLICK
+    $deadline = [DateTime]::UtcNow.AddSeconds(10)
+    do {
+        $dialog = [WorkspaceProbe]::FindDialog($Window, 'Choose a SAS template')
+        if ($dialog -ne [IntPtr]::Zero) { return $dialog }
+        Start-Sleep -Milliseconds 100
+    } while ([DateTime]::UtcNow -lt $deadline)
+    throw 'The Template button did not open the SAS file picker.'
+}
+
+function Assert-TemplateTabs([IntPtr]$Window) {
+    $folder = Join-Path (Split-Path -Parent $Launcher) 'Templates'
+    foreach ($name in 'DATA step.sas', 'PROC SQL.sas') {
+        if (!(Test-Path -LiteralPath (Join-Path $folder $name))) { throw "Missing starter template $name." }
+    }
+    $text = "/* # 한글 🙂 */`r`nPROC PRINT DATA=sashelp.class;`r`nRUN;`r`n"
+    $path = Join-Path $folder '한글 template.sas'
+    [IO.File]::WriteAllText($path, $text, [Text.Encoding]::Unicode)
+    $originalHash = (Get-FileHash -LiteralPath $path).Hash
+    $utf8 = [Text.Encoding]::UTF8.GetBytes($text)
+    $activeBuffer = 2084 # NPPM_GETCURRENTBUFFERID
+    $originalID = [WorkspaceProbe]::SendMessage($Window, $activeBuffer, 0, 0)
+    $lastID = $originalID
+    $dialog = Open-TemplatePicker $Window
+    [WorkspaceProbe]::SendMessage($dialog, 0x0111, 2, 0) | Out-Null # IDCANCEL
+    if ([WorkspaceProbe]::SendMessage($Window, $activeBuffer, 0, 0) -ne $originalID) { throw 'Cancel changed tabs.' }
+
+    foreach ($copy in 1..2) {
+        $dialog = Open-TemplatePicker $Window
+        $edit = [WorkspaceProbe]::FileNameEdit($dialog)
+        if ($edit -eq [IntPtr]::Zero -or
+            [WorkspaceProbe]::FindComboItem($edit, 0x000C, 0, $path) -eq [IntPtr]::Zero) { throw 'Could not enter a template file name.' }
+        [WorkspaceProbe]::PostMessage($dialog, 0x0111, 1, 0) | Out-Null # IDOK
+        $deadline = [DateTime]::UtcNow.AddSeconds(10)
+        do {
+            Start-Sleep -Milliseconds 100
+            $id = [WorkspaceProbe]::SendMessage($Window, $activeBuffer, 0, 0)
+        } while ($id -eq $lastID -and [DateTime]::UtcNow -lt $deadline)
+        if ($id -eq $lastID -or [WorkspaceProbe]::SendMessage($Window, 2088, $id, 0).ToInt32() -ne 93) {
+            throw "Template selection $copy did not create a distinct SAS tab."
+        }
+        $view = [SasStyleProbe]::FindWindowEx($Window, [IntPtr]::Zero, 'Scintilla', [IntPtr]::Zero)
+        if ([WorkspaceProbe]::SendMessage($view, 2006, 0, 0).ToInt32() -ne $utf8.Length) { throw 'Incorrect template length.' }
+        for ($i = 0; $i -lt $utf8.Length; $i++) {
+            if (([WorkspaceProbe]::SendMessage($view, 2007, $i, 0).ToInt32() -band 255) -ne $utf8[$i]) {
+                throw "Template byte $i differs."
+            }
+        }
+        $lastID = $id
+    }
+    foreach ($copy in 1..2) {
+        [WorkspaceProbe]::SendMessage($view, 2176, 0, 0) | Out-Null # SCI_UNDO
+        [WorkspaceProbe]::SendMessage($Window, 2072, 0, 41003) | Out-Null # Close the empty untitled tab
+    }
+    if ([WorkspaceProbe]::SendMessage($Window, $activeBuffer, 0, 0) -ne $originalID -or
+        (Get-FileHash -LiteralPath $path).Hash -ne $originalHash) { throw 'Template use changed the source file or original tab.' }
+}
+
 Start-Process -FilePath $Launcher -ArgumentList ('"' + $first + '"')
 $original = Wait-ForDocument $first
 $window = $original.MainWindowHandle
 try {
     Assert-Workspace $window 1
-    & $styleCheck -EditorWindow $window -Document $first -EditorBackground ($palettes | Where-Object id -eq 'light').editor
+    $initialBackground = '000000' # Default on a fresh install
+    if (Test-Path -LiteralPath (Join-Path $CacheDirectory '.migrated-from')) {
+        $config = [xml](Get-Content -LiteralPath (Join-Path $CacheDirectory 'config.xml') -Raw)
+        $mode = $config.SelectSingleNode('/NotepadPlus/GUIConfigs/GUIConfig[@name="DarkMode"]')
+        $file = if ($mode.enable -eq 'yes') { $mode.darkThemeName } else { $mode.lightThemeName }
+        $stylePath = if ($file) { Join-Path $CacheDirectory "themes/$file" } else { Join-Path $CacheDirectory 'stylers.xml' }
+        $styles = [xml](Get-Content -LiteralPath $stylePath -Raw)
+        $initialBackground = $styles.SelectSingleNode('//GlobalStyles/WidgetStyle[@name="Default Style"]').fgColor
+    }
+    & $styleCheck -EditorWindow $window -Document $first -EditorBackground $initialBackground
     Assert-OutlineGuides $window
     Assert-OutlineFolding $window
     Assert-OutlineThemeButton $window
+    try { Assert-TemplateTabs $window } catch { Write-Host "::error::$($_.Exception.Message)"; throw }
     $conflicting = Start-Process -FilePath $Launcher -ArgumentList '--full' -PassThru
     $deadline = [DateTime]::UtcNow.AddSeconds(10)
     do {
@@ -241,7 +328,7 @@ Write-Host 'Two separate portable launches opened both SAS documents as tabs in 
 $configPath = Join-Path $CacheDirectory 'config.xml'
 $originalConfig = [IO.File]::ReadAllBytes($configPath)
 try {
-    foreach ($palette in ($palettes | Where-Object id -ne 'light')) {
+    foreach ($palette in $palettes) {
         $config = [Xml.XmlDocument]::new()
         $config.Load($configPath)
         $gui = $config.SelectSingleNode('/NotepadPlus/GUIConfigs')

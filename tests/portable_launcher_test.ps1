@@ -82,6 +82,8 @@ $editorCode = Join-Path $fixture 'editor.cs'
 if ($LASTEXITCODE -ne 0) { throw 'Could not compile the fake editor.' }
 [IO.File]::WriteAllText((Join-Path $pluginFolder 'SASOutline.dll'), 'synthetic plugin marker')
 [IO.File]::WriteAllBytes((Join-Path $payloadRoot 'Welcome.sas'), $template)
+$templateRoot = New-Item -ItemType Directory -Path (Join-Path $payloadRoot 'Templates')
+[IO.File]::WriteAllText((Join-Path $templateRoot.FullName 'Starter.sas'), '/* Starter */')
 Set-Content -LiteralPath (Join-Path $payloadRoot 'config.xml') -Value '<NotepadPlus><GUIConfigs/></NotepadPlus>' -Encoding UTF8
 
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -161,8 +163,12 @@ if ($tabs.Count -ne 2 -or $tabs[0].filename -ne 'first.sas' -or $tabs[1].filenam
 Write-Host 'A missing recovery file failed safely, then migration succeeded with a verified local backup, settings, theme, tabs and unsaved document.'
 
 [IO.File]::WriteAllText($expectedWelcome, '/* Changed locally */')
+$personalTemplate = Join-Path (Split-Path -Parent $syntheticLauncher) 'Templates/Starter.sas'
+if ([IO.File]::ReadAllText($personalTemplate) -ne '/* Starter */') { throw 'The starter template was not copied.' }
+[IO.File]::WriteAllText($personalTemplate, '/* My template */')
 $process = Start-Process -FilePath $syntheticLauncher -WorkingDirectory $fixture -WindowStyle Hidden -PassThru -Wait
 if ($process.ExitCode -ne 0) { throw 'Repeat synthetic launch failed.' }
+if ([IO.File]::ReadAllText($personalTemplate) -ne '/* My template */') { throw 'An existing template was overwritten.' }
 $opened = [IO.File]::ReadAllLines($env:SAS_LAUNCH_TEST_OUTPUT)
 if ($opened.Count -ne 1 -or $opened[0] -ne '-multiInst' -or [IO.File]::ReadAllText($expectedWelcome) -ne '/* Changed locally */') { throw 'Repeat launch changed the welcome file or normal session behavior.' }
 $movedFolder = Join-Path $fixture '캐시 생성 후 다른 폴더'

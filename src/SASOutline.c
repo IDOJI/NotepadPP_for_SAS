@@ -14,6 +14,7 @@
 #include "sas_scintilla.h"
 #include "sas_shortcuts.h"
 #include "sas_workspace.h"
+#include "sas_templates.h"
 
 #define REFRESH_TIMER 1
 #define OUTLINE_IDLE_MS 750
@@ -39,13 +40,14 @@
 #define COMPACT_SETTINGS_ID 163
 #define COMPACT_SHORTCUTS_ID 164
 #define COMPACT_THEME_ID 165
+#define COMPACT_TEMPLATE_ID 166
 #define INCREASE_SECTION_LEVEL_ID 116
 #define DECREASE_SECTION_LEVEL_ID 117
 #define SEARCH_TIMER 43
 #define REVEAL_MESSAGE (WM_APP + 35)
 static HHOOK reveal_hook;
 static HWND search_box, collapse_button, expand_button, expand_current_button;
-static HWND expand_limit_combo, compact_button, depth_button, theme_button;
+static HWND expand_limit_combo, compact_button, depth_button, theme_button, template_button;
 static int compact, current_mode, has_notice;
 static int expand_limit_level;
 static WNDPROC original_search_proc;
@@ -564,17 +566,28 @@ static void layout_panel(HWND hwnd) {
     if (compact) {
         int options_width = MulDiv(34, dpi, 96);
         int theme_width = MulDiv(57, dpi, 96);
+        int template_width = MulDiv(74, dpi, 96);
         int header_top = margin;
         int footer = has_notice ? row + gap + margin : margin;
-        int search_width = content - theme_width - options_width - gap * 2;
+        int button_width = theme_width + template_width + options_width + 2 * gap;
+        int search_width = content - button_width - gap;
         if (search_width < MulDiv(72, dpi, 96)) {
             search_width = content;
             header_top += row + gap;
         }
         MoveWindow(search_box, margin, margin, search_width, row, TRUE);
-        MoveWindow(theme_button, margin + content - options_width - gap - theme_width,
-                   header_top, theme_width, row, TRUE);
-        MoveWindow(compact_button, margin + content - options_width, header_top, options_width, row, TRUE);
+        if (content >= button_width) {
+            int x = margin + content - button_width;
+            MoveWindow(theme_button, x, header_top, theme_width, row, TRUE);
+            MoveWindow(template_button, x + theme_width + gap, header_top, template_width, row, TRUE);
+            MoveWindow(compact_button, margin + content - options_width, header_top, options_width, row, TRUE);
+        } else {
+            int half_width = content > gap ? (content - gap) / 2 : 1;
+            MoveWindow(theme_button, margin, header_top, half_width, row, TRUE);
+            MoveWindow(template_button, margin + half_width + gap, header_top, half_width, row, TRUE);
+            header_top += row + gap;
+            MoveWindow(compact_button, margin, header_top, content, row, TRUE);
+        }
         top = header_top + row + margin;
         if (!current_mode) {
             int fold_row = MulDiv(25, dpi, 96);
@@ -1575,6 +1588,9 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             theme_button = CreateWindowExW(0, L"BUTTON", L"Theme…",
                 WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 57, 28,
                 hwnd, (HMENU)COMPACT_THEME_ID, instance, NULL);
+            template_button = CreateWindowExW(0, L"BUTTON", L"Template…",
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 74, 28,
+                hwnd, (HMENU)COMPACT_TEMPLATE_ID, instance, NULL);
             compact_button = CreateWindowExW(0, L"BUTTON", L"Outline options",
                 WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 34, 28,
                 hwnd, (HMENU)COMPACT_MENU_ID, instance, NULL);
@@ -1724,6 +1740,10 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_COMMAND:
         if (LOWORD(wp) == COMPACT_MENU_ID) { show_compact_menu(hwnd); return TRUE; }
         if (LOWORD(wp) == COMPACT_DEPTH_ID) { show_depth_menu(hwnd); return TRUE; }
+        if (LOWORD(wp) == COMPACT_TEMPLATE_ID) {
+            sas_choose_template(npp, hwnd);
+            return TRUE;
+        }
         if (LOWORD(wp) == COMPACT_THEME_ID) {
             SendMessageW(npp.npp, NPPM_MENUCOMMAND, 0, IDM_LANGSTYLE_CONFIG_DLG);
             return TRUE;
@@ -1803,7 +1823,7 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (ui_font) { DeleteObject(ui_font); ui_font = NULL; }
         if (outline_font) { DeleteObject(outline_font); outline_font = NULL; }
         panel = NULL; tree = NULL; status_label = NULL;
-        compact_button = NULL; depth_button = NULL; theme_button = NULL;
+        compact_button = NULL; depth_button = NULL; theme_button = NULL; template_button = NULL;
         return TRUE;
     }
     return FALSE;
