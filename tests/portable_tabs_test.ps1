@@ -291,7 +291,7 @@ try {
         $file = if ($mode.enable -eq 'yes') { $mode.darkThemeName } else { $mode.lightThemeName }
         $stylePath = if ($file) { Join-Path $CacheDirectory "themes/$file" } else { Join-Path $CacheDirectory 'stylers.xml' }
         $styles = [xml](Get-Content -LiteralPath $stylePath -Raw)
-        $initialBackground = $styles.SelectSingleNode('//GlobalStyles/WidgetStyle[@name="Default Style"]').fgColor
+        $initialBackground = $styles.SelectSingleNode('//GlobalStyles/WidgetStyle[@name="Default Style"]').bgColor
     }
     & $styleCheck -EditorWindow $window -Document $first -EditorBackground $initialBackground
     Assert-OutlineGuides $window
