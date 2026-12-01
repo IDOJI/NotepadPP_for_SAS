@@ -800,6 +800,17 @@ static int can_toggle_read_only(void) {
     return state != (UINT)-1 && !(state & (MF_GRAYED | MF_DISABLED));
 }
 
+static void use_panel_checkbox_colors(HWND checkbox) {
+    /* Classic checkbox drawing honors the outline's WM_CTLCOLORSTATIC text color,
+       including when the editor palette is dark and the Windows theme is light. */
+    HMODULE themes = GetModuleHandleW(L"uxtheme.dll");
+    if (themes) {
+        typedef HRESULT (WINAPI *SetWindowThemeFn)(HWND, LPCWSTR, LPCWSTR);
+        SetWindowThemeFn set_theme = (SetWindowThemeFn)GetProcAddress(themes, "SetWindowTheme");
+        if (set_theme) set_theme(checkbox, L"", L"");
+    }
+}
+
 static void sync_read_only(void) {
     HWND view = active_view();
     SendMessageW(read_only_check, BM_SETCHECK,
@@ -1586,6 +1597,7 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         read_only_check = CreateWindowExW(0, L"BUTTON", L"Read only",
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX, 0, 0, 0, 0,
             hwnd, (HMENU)READ_ONLY_ID, instance, NULL);
+        use_panel_checkbox_colors(read_only_check);
         SendMessageW(read_only_check, WM_SETFONT, (WPARAM)ui_font, TRUE);
         sync_read_only();
         font_label = CreateWindowExW(0, L"STATIC", L"Font", WS_CHILD | WS_VISIBLE,
