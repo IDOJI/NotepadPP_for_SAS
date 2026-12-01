@@ -2,6 +2,14 @@
   "product": "Notepad++ for SAS Portable (Windows x64)",
   "versions": [
     {
+      "version": "2.83",
+      "date": "2026-12-01",
+      "changes": [
+        "Search the Windows Shortcuts window by function name or current key combination.",
+        "Alt+Shift+R toggles read-only mode for the current document. Change the binding under Toggle read only in Shortcuts."
+      ]
+    },
+    {
       "version": "2.82",
       "date": "2026-12-01",
       "changes": [

@@ -4,7 +4,7 @@
 
 The portable opens in the minimal workspace. The right side contains section search and the outline. Use **Depth**, **Expand all**, and **Collapse all** just under the search field. Use **⋯** for structure, diagnostics, references, the macro library, expanding the current section, outline font size, docking, settings, and shortcuts. Use **SAS** for editor commands and the **Theme** button next to search to choose Light, Dark, Dawn, Sand, or Forest. After closing the app, run `NotepadSASPortable.exe --full` to use the complete Notepad++ workspace with the same profile.
 
-Check **Read only** in the Windows outline to lock the current document. You can still navigate sections, search, and copy code. Each tab shows its own lock state. Clear the checkbox to resume editing. Windows files marked read-only show a disabled, checked box.
+Press **Alt+Shift+R** or check **Read only** in the Windows outline to lock the current document. You can still navigate sections, search, and copy code. Each tab shows its own lock state. Use the same shortcut or clear the checkbox to resume editing. Windows files marked read-only show a disabled, checked box.
 
 SAS Outline shows section comments in a dockable Notepad++ panel. It recognizes separator comments, star banners, and `#` hierarchy markers inside SAS block comments. The marker syntax remains valid SAS comments and is hidden from the displayed outline labels.
 
@@ -67,7 +67,7 @@ To realign an existing query, place the caret on its `FROM` line and open **SAS 
 
 In leading whitespace, **Tab** moves to the next indent stop and **Shift+Tab** moves back to the previous one. For example, with four-column stops, two presses of **Shift+Tab** from column 15 move to columns 12 and 8 (counting from zero). Enter after a block opener and the built-in snippets use the active editor’s tab and indent settings.
 
-The plugin also offers optional editing aids. Select text and press **Ctrl+Shift+C** to comment it; press the same shortcut again with that selection to uncomment it. Open **Settings** in the panel for macro completion, snippets, comment toggling, indentation, structural completion, and related controls. Press **Ctrl+Alt+Shift+S** or click **Shortcuts** to open the shortcut assignment window. It shows current assignments and accepts new key combinations by double-clicking a shortcut cell and pressing and releasing the desired keys. These are default shortcuts; use the current assignments if you have changed them.
+The plugin also offers optional editing aids. Select text and press **Ctrl+Shift+C** to comment it; press the same shortcut again with that selection to uncomment it. Open **Settings** in the panel for macro completion, snippets, comment toggling, indentation, structural completion, and related controls. Press **Ctrl+Alt+Shift+S** or click **Shortcuts** to open the shortcut assignment window. Type part of a function name or key combination in **Search** to filter the list. Clear the search to see every command. To change the read-only shortcut, search for **read only**, double-click the shortcut beside **Toggle read only**, then press and release your preferred keys. These are default shortcuts; use the current assignments if you have changed them.
 
 ### Macro completion and templates
 

@@ -22,7 +22,7 @@
 #define SUBSECTION_MIN_ID 103
 #define INCREASE_SECTION_LEVEL_ID 116
 #define DECREASE_SECTION_LEVEL_ID 117
-#define TEST_COMMAND_COUNT 23
+#define TEST_COMMAND_COUNT 24
 #ifndef NPPM_GETPLUGINSCONFIGDIR
 #define NPPM_GETPLUGINSCONFIGDIR (NPPMSG + 46)
 #endif
@@ -136,6 +136,7 @@ static LRESULT CALLBACK mock_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             if (wp >= 50000 && wp < 50000 + TEST_COMMAND_COUNT && lp) { *(ShortcutKey *)lp = mapped_shortcuts[wp - 50000]; return mapped_shortcuts[wp - 50000].key != 0; }
             return FALSE;
         case NPPM_MENUCOMMAND:
+            if (lp == IDM_EDIT_TOGGLEREADONLY) { read_only = !read_only; return TRUE; }
             if (lp == IDM_SETTING_SHORTCUT_MAPPER) {
                 NotificationPrefix remapped = {0}; ++mapper_calls;
                 mapped_shortcuts[7].ctrl = 1; mapped_shortcuts[7].alt = 0; mapped_shortcuts[7].shift = 1; mapped_shortcuts[7].key = VK_F10;
@@ -727,6 +728,22 @@ int main(int argc, char **argv)
         check(shortcut_cell_is(5, L"Ctrl+Shift+C") && shortcut_cell_is(7, L"Ctrl+Alt+Space") && shortcut_cell_is(0, L"Not assigned"),
             "overview shows assigned shortcuts and explicit unassigned commands");
         check(shortcut_cell_is(22, L"Ctrl+Shift+O"), "shortcut overview includes the panel toggle default");
+        SetDlgItemTextW(shortcuts_window, 408, L"rEaD OnLy");
+        check(SendDlgItemMessageW(shortcuts_window, 401, LVM_GETITEMCOUNT, 0, 0) == 1 &&
+            shortcut_cell_is(0, L"Alt+Shift+R"), "search finds the read-only command and its default binding");
+        SetDlgItemTextW(shortcuts_window, 408, L"");
+        AppendMenuW(main_menu, MF_STRING, IDM_EDIT_TOGGLEREADONLY, L"Read only");
+        SendMessageW(host, WM_COMMAND, 50023, 0);
+        check(read_only && SendDlgItemMessageW(captured_panel, 167, BM_GETCHECK, 0, 0) == BST_CHECKED,
+            "read-only command locks the active editor and checks the outline box");
+        EnableMenuItem(main_menu, IDM_EDIT_TOGGLEREADONLY, MF_BYCOMMAND | MF_GRAYED);
+        SendMessageW(host, WM_COMMAND, 50023, 0);
+        check(read_only, "shortcut respects a disabled native read-only command");
+        EnableMenuItem(main_menu, IDM_EDIT_TOGGLEREADONLY, MF_BYCOMMAND | MF_ENABLED);
+        SendMessageW(host, WM_COMMAND, 50023, 0);
+        check(!read_only && SendDlgItemMessageW(captured_panel, 167, BM_GETCHECK, 0, 0) == BST_UNCHECKED,
+            "read-only command restores editing and clears the outline box");
+        RemoveMenu(main_menu, IDM_EDIT_TOGGLEREADONLY, MF_BYCOMMAND);
         selected.stateMask = LVIS_SELECTED; selected.state = LVIS_SELECTED;
         SendMessageW(GetDlgItem(shortcuts_window, 401), LVM_SETITEMSTATE, 5, (LPARAM)&selected);
         mapped_shortcuts[5].ctrl = 1; mapped_shortcuts[5].alt = 1; mapped_shortcuts[5].shift = 0; mapped_shortcuts[5].key = VK_F9;

@@ -37,7 +37,22 @@ public static class WorkspaceProbe {
     [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageW")]
     public static extern IntPtr ReadText(IntPtr window, uint message, IntPtr capacity, StringBuilder text);
     [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageW")]
-    public static extern IntPtr FindComboItem(IntPtr window, uint message, IntPtr start, string text);
+    public static extern IntPtr SendText(IntPtr window, uint message, IntPtr start, string text);
+    public static int FindCommand(IntPtr menu, string caption) {
+        for (int i = 0; i < GetMenuItemCount(menu); i++) {
+            IntPtr child = GetSubMenu(menu, i);
+            if (child != IntPtr.Zero) {
+                int id = FindCommand(child, caption);
+                if (id != 0) return id;
+            } else {
+                var label = new StringBuilder(128);
+                GetMenuString(menu, i, label, label.Capacity, 0x400);
+                if (label.ToString().Split('\t')[0].Replace("&", "") == caption)
+                    return (int)GetMenuItemID(menu, i);
+            }
+        }
+        return 0;
+    }
     [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr parent, int id);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr window);
@@ -232,6 +247,29 @@ function Assert-OutlineReadOnly([IntPtr]$Window, [IntPtr]$View) {
         throw "Expected read-only state $Expected, found checkbox=$checked, editor=$locked."
     }
     Assert-LockState 0
+    $plugins = [WorkspaceProbe]::SendMessage($Window, 2049, 0, 0) # NPPM_GETMENUHANDLE, NPPPLUGINMENU
+    $shortcuts = [WorkspaceProbe]::FindCommand($plugins, 'SASOutline Shortcuts')
+    $toggle = [WorkspaceProbe]::FindCommand($plugins, 'Toggle read only')
+    if (!$shortcuts -or !$toggle) { throw 'The shortcut settings or read-only command is missing.' }
+    [WorkspaceProbe]::SendMessage($Window, 2072, 0, $shortcuts) | Out-Null
+    $dialog = [WorkspaceProbe]::FindDialog($Window, 'SAS Outline - Shortcuts')
+    try {
+        $search = [WorkspaceProbe]::GetDlgItem($dialog, 408)
+        $table = [WorkspaceProbe]::GetDlgItem($dialog, 401)
+        foreach ($query in @('READ ONLY', 'alt+shift+r', 'no such command')) {
+            [WorkspaceProbe]::SendText($search, 0x000C, 0, $query) | Out-Null # WM_SETTEXT
+            $expected = if ($query -eq 'no such command') { 0 } else { 1 }
+            if ([WorkspaceProbe]::SendMessage($table, 0x1004, 0, 0).ToInt32() -ne $expected) {
+                throw "Unexpected number of shortcut results for '$query'."
+            }
+        }
+    } finally {
+        [WorkspaceProbe]::SendMessage($dialog, 0x0010, 0, 0) | Out-Null # WM_CLOSE
+    }
+    [WorkspaceProbe]::SendMessage($Window, 0x0111, (0x10000 -bor $toggle), 0) | Out-Null # WM_COMMAND from accelerator
+    Assert-LockState 1
+    [WorkspaceProbe]::SendMessage($Window, 0x0111, (0x10000 -bor $toggle), 0) | Out-Null
+    Assert-LockState 0
     $length = [WorkspaceProbe]::SendMessage($View, 2006, 0, 0).ToInt32()
     $original = [WorkspaceProbe]::SendMessage($Window, 2084, 0, 0) # NPPM_GETCURRENTBUFFERID
     [WorkspaceProbe]::SendMessage($check, 0x00F5, 0, 0) | Out-Null # BM_CLICK
@@ -368,7 +406,7 @@ function Assert-OutlineThemeButton([IntPtr]$Window) {
         $themes = [WorkspaceProbe]::GetDlgItem($dialog, 2307) # IDC_SWITCH2THEME_COMBO
         if ($themes -eq [IntPtr]::Zero) { throw 'The theme selector is missing its theme list.' }
         foreach ($palette in $palettes) {
-            if ([WorkspaceProbe]::FindComboItem($themes, 0x0158, -1, $palette.name).ToInt64() -lt 0) { # CB_FINDSTRINGEXACT
+            if ([WorkspaceProbe]::SendText($themes, 0x0158, -1, $palette.name).ToInt64() -lt 0) { # CB_FINDSTRINGEXACT
                 throw "The outline Theme button did not offer $($palette.name)."
             }
         }
@@ -424,7 +462,7 @@ function Open-InFileDialog([IntPtr]$window, [string]$path) {
     if ($dialog -eq [IntPtr]::Zero) { throw 'File > Open did not show the file picker.' }
     try {
         $edit = [WorkspaceProbe]::FileNameEdit($dialog)
-        if ($edit -eq [IntPtr]::Zero -or [WorkspaceProbe]::FindComboItem($edit, 0x000C, 0, $path) -eq [IntPtr]::Zero) {
+        if ($edit -eq [IntPtr]::Zero -or [WorkspaceProbe]::SendText($edit, 0x000C, 0, $path) -eq [IntPtr]::Zero) {
             throw 'Could not enter the Markdown path in File > Open.'
         }
         [WorkspaceProbe]::PostMessage($dialog, 0x0111, 1, 0) | Out-Null # IDOK
@@ -469,7 +507,7 @@ function Assert-TemplateTabs([IntPtr]$Window) {
         $dialog = Open-TemplatePicker $Window
         $edit = [WorkspaceProbe]::FileNameEdit($dialog)
         if ($edit -eq [IntPtr]::Zero -or
-            [WorkspaceProbe]::FindComboItem($edit, 0x000C, 0, $path) -eq [IntPtr]::Zero) { throw 'Could not enter a template file name.' }
+            [WorkspaceProbe]::SendText($edit, 0x000C, 0, $path) -eq [IntPtr]::Zero) { throw 'Could not enter a template file name.' }
         [WorkspaceProbe]::PostMessage($dialog, 0x0111, 1, 0) | Out-Null # IDOK
         $deadline = [DateTime]::UtcNow.AddSeconds(10)
         do {

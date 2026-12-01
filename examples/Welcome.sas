@@ -34,7 +34,7 @@
 /* Click a title to bring its code to the top of the editor. The red dot marks the current section. */
 /* Type part of a title in the search box. Enter finds the next match. Esc clears the search. */
 /* Press Ctrl+Shift+S to find the cursor's section in the outline. */
-/* Check Read only in the outline to browse or copy code. Clear it to edit this tab again. */
+/* Press Alt+Shift+R to lock this tab while you browse or copy code. Press it again to edit. */
 /* To put a floating panel back beside the editor, click Dock to editor. */
 
 /* ## Fold headings */
@@ -65,7 +65,7 @@
 /* To reindent code, select the lines and choose Plugins > SAS Outline > Format SAS selection (indentation). */
 /* Font (pt) sets the outline text size. Under Settings, use the advanced options to set minimum banner lengths. */
 /* Click Apply to use the new lengths. Explicit # headings always use the depth you type. */
-/* To change a shortcut, press Ctrl+Alt+Shift+S, double-click its shortcut cell, then press and release the new keys. */
+/* Press Ctrl+Alt+Shift+S to find a command by name or shortcut. Double-click its shortcut to assign new keys. */
 
 /* ## Read PROC SQL colors */
 /* LEFT JOIN uses the keyword color. In left(name), LEFT uses the function color. */

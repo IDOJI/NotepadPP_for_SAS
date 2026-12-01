@@ -248,6 +248,26 @@ int main(void) {
     check(!recorder() && mapper_calls == calls, "scrolling cancels the recorder instead of leaving it over a different row");
     click(7, 1); SendMessageW(overview, WM_CLOSE, 0, 0);
     check(!recorder() && mapper_calls == calls, "closing the overview cancels capture without saving");
+    {
+        HWND table = GetDlgItem(overview, 401);
+        sa_shortcuts_show();
+        SetDlgItemTextW(overview, 408, L"FUNCTION 12");
+        check(SendMessageW(table, LVM_GETITEMCOUNT, 0, 0) == 1 && cell_is(0, L"Ctrl+Alt+F9"),
+            "search matches part of the function name without regard to case");
+        expected_index = 12; click(0, 1); stroke(VK_F10, 1, 0, 1, 1);
+        check(last_edited == 12 && cell_is(0, L"Ctrl+Shift+F10") && !keys[0].key,
+            "recording in the first filtered row changes the original command");
+        SetDlgItemTextW(overview, 408, L"sHiFt+F10");
+        check(SendMessageW(table, LVM_GETITEMCOUNT, 0, 0) == 1 && cell_is(0, L"Ctrl+Shift+F10"),
+            "search matches the current assignment after remapping");
+        SendMessageW(overview, WM_COMMAND, 407, 0);
+        check(!keys[12].key && SendMessageW(table, LVM_GETITEMCOUNT, 0, 0) == 0 &&
+            !IsWindowEnabled(GetDlgItem(overview, 402)) && !IsWindowEnabled(GetDlgItem(overview, 407)),
+            "clearing a matching shortcut removes it from key search and disables row actions");
+        SetDlgItemTextW(overview, 408, L"");
+        check(SendMessageW(table, LVM_GETITEMCOUNT, 0, 0) == 17 && cell_is(12, L"Not assigned"),
+            "clearing search restores all commands in their original order");
+    }
     sa_shortcuts_show(); click(7, 1);
     check(!timeouts && !visibility_leaks && !source_writes && !leaked_keys, "native dialogs close automatically without visible windows document edits or accelerator key leaks");
     sa_shortcuts_shutdown(); check(!IsWindow(overview), "shutdown removes overview and temporary routing hooks");

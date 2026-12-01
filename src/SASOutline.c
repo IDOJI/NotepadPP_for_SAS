@@ -228,7 +228,7 @@ static COLORREF hierarchy_text_color(int level, COLORREF background) {
     if (sidebar_color == RGB(41,33,55) && level == 2) return RGB(255,194,170);
     return dark_background(background) ? dark[level - 1] : light[level - 1];
 }
-#define COMMAND_COUNT 23
+#define COMMAND_COUNT 24
 static FuncItem commands[COMMAND_COUNT];
 static ShortcutKey deeper_shortcut = {1, 0, 1, VK_OEM_PLUS};
 static ShortcutKey shallower_shortcut = {1, 0, 1, VK_OEM_MINUS};
@@ -236,6 +236,7 @@ static ShortcutKey select_section_shortcut = {1, 1, 1, VK_DOWN};
 static ShortcutKey reveal_shortcut = {1, 0, 1, 'S'};
 static ShortcutKey shortcuts_shortcut = {1, 1, 1, 'S'};
 static ShortcutKey toggle_outline_shortcut = {1, 0, 1, 'O'};
+static ShortcutKey read_only_shortcut = {0, 1, 1, 'R'};
 static ShortcutKey comment_shortcut = {1, 0, 1, 'C'};
 static ShortcutKey complete_shortcut = {1, 1, 0, VK_SPACE};
 static ShortcutKey definition_shortcut = {1, 1, 0, 'D'};
@@ -816,6 +817,12 @@ static void sync_read_only(void) {
     SendMessageW(read_only_check, BM_SETCHECK,
         SendMessageW(view, SCI_GETREADONLY, 0, 0) ? BST_CHECKED : BST_UNCHECKED, 0);
     EnableWindow(read_only_check, view && can_toggle_read_only());
+}
+
+static void __cdecl toggle_read_only(void) {
+    if (can_toggle_read_only())
+        SendMessageW(npp.npp, NPPM_MENUCOMMAND, 0, IDM_EDIT_TOGGLEREADONLY);
+    if (read_only_check) sync_read_only();
 }
 
 static void highlight_item(HTREEITEM item) {
@@ -1785,9 +1792,7 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_COMMAND:
         if (LOWORD(wp) == READ_ONLY_ID && HIWORD(wp) == BN_CLICKED) {
-            if (can_toggle_read_only())
-                SendMessageW(npp.npp, NPPM_MENUCOMMAND, 0, IDM_EDIT_TOGGLEREADONLY);
-            sync_read_only();
+            toggle_read_only();
             return TRUE;
         }
         if (LOWORD(wp) == COMPACT_MENU_ID) { show_compact_menu(hwnd); return TRUE; }
@@ -2228,6 +2233,7 @@ __declspec(dllexport) FuncItem *__cdecl getFuncsArray(int *count) {
         lstrcpyW(commands[20].name,L"Reveal current section in outline"); commands[20].function=reveal_current_section; commands[20].shortcut=&reveal_shortcut;
         lstrcpyW(commands[21].name,L"New SAS file..."); commands[21].function=new_sas_file;
         lstrcpyW(commands[22].name,L"Show/hide SAS Outline"); commands[22].function=toggle_outline; commands[22].shortcut=&toggle_outline_shortcut;
+        lstrcpyW(commands[23].name, L"Toggle read only"); commands[23].function = toggle_read_only; commands[23].shortcut = &read_only_shortcut;
     }
     *count = COMMAND_COUNT; return commands;
 }
