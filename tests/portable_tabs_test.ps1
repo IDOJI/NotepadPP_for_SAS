@@ -161,6 +161,37 @@ function Assert-SqlIndentation([IntPtr]$Window, [IntPtr]$View) {
     if ((Sci 2006) -ne $length -or (Sci 2159)) { throw 'SQL alignment probe did not restore the original fixture.' }
 }
 
+function Assert-SqlEnter([IntPtr]$View) {
+    function Sci([int]$Message, [int]$W = 0, [int]$L = 0) {
+        [WorkspaceProbe]::SendMessage($View, $Message, $W, $L).ToInt32()
+    }
+    $length = Sci 2006
+    $caret = Sci 2008
+    $anchor = Sci 2009
+    Sci 2078 | Out-Null # SCI_BEGINUNDOACTION
+    try {
+        Sci 2160 $length $length | Out-Null
+        Sci 2329 | Out-Null # SCI_NEWLINE
+        foreach ($ch in 'PROC SQL;'.ToCharArray()) { Sci 0x0102 ([int]$ch) | Out-Null }
+        $head = Sci 2166 (Sci 2008) # SCI_LINEFROMPOSITION
+        Sci 0x0100 13 | Out-Null # WM_KEYDOWN, VK_RETURN
+        Sci 0x0102 13 | Out-Null # WM_CHAR
+        $body = $head + 1
+        if ((Sci 2166 (Sci 2008)) -ne $body -or (Sci 2008) -ne (Sci 2136 $body) -or (Sci 2127 $body) -le 0) {
+            throw 'Enter after PROC SQL; did not place the caret on an indented empty line.'
+        }
+        $first = Sci 2167 ($body + 1)
+        if ($first -lt 0 -or (Sci 2006) -ne ($first + 5)) { throw 'Missing generated QUIT; line.' }
+        $closer = -join (0..4 | ForEach-Object { [char](Sci 2007 ($first + $_)) })
+        if ($closer -cne 'QUIT;') { throw "Unexpected SQL closer '$closer'." }
+    } finally {
+        Sci 2079 | Out-Null
+        if (Sci 2159) { Sci 2176 | Out-Null }
+        Sci 2160 $anchor $caret | Out-Null
+    }
+    if ((Sci 2006) -ne $length -or (Sci 2159)) { throw 'SQL Enter probe did not restore the fixture.' }
+}
+
 function Assert-Workspace([IntPtr]$Window, [int]$Mode) {
     $deadline = [DateTime]::UtcNow.AddSeconds(10)
     do {
@@ -416,6 +447,7 @@ try {
     $reference = $null
     & $styleCheck -EditorWindow $window -Document $first -EditorBackground $initialBackground -DeepBlack:$deepBlack -ReferenceProbe ([ref]$reference)
     Assert-SqlIndentation $window $reference.View
+    Assert-SqlEnter $reference.View
     Assert-OutlineGuides $window
     Assert-OutlineFolding $window
     Assert-OutlineThemeButton $window

@@ -249,6 +249,16 @@ int main(void) {
     language = 0; buffer_text("******** Demographics"); type("\r"); language = SAS_LANGUAGE_ID; check(!strchr(text, ';'), "comment correction is limited to SAS files");
     buffer_text(""); type("run\r"); check(!strcmp(text, "run;\n"), "complete word dismisses exact keyword candidate before Enter");
     buffer_text("proc means data=x"); type("\r"); check(!strcmp(text, "proc means data=x\n"), "multiline PROC stays open");
+    buffer_text(""); type("PROC SQL;\r");
+    check(!strcmp(text, "PROC SQL;\n    \nQUIT;") && caret == 14 && anchor == caret &&
+          !strcmp(undo_text, "PROC SQL;"), "typing a complete SQL header and Enter creates a body and QUIT in one undo");
+    type("select"); check(strstr(text, "\n    select\nQUIT;") != NULL, "subsequent typing goes inside the SQL step");
+    buffer_text("x=%scan;"); caret = anchor = strlen(text) - 1; type("\r");
+    check(!strcmp(text, "x=%SCAN(, );") && caret == 8, "Enter inserts builtin function fields inside an expression and preserves its semicolon");
+    type("value"); popup = 0; type("\t");
+    check(caret == (size_t)(strstr(text, ", ") - text + 2), "Tab advances to the second builtin function argument");
+    buffer_text("x=%upc /* keep */ (value);"); caret = anchor = 6; sa_assist_complete(); type("\t");
+    check(!strcmp(text, "x=%UPCASE /* keep */ (value);"), "completing a builtin keeps existing arguments after a comment");
     buffer_text("%macro test;"); type("\r"); check(!strcmp(text, "%macro test;\n    \n%MEND test;") && caret == 17, "macro structural completion uppercases only the added keyword");
     buffer_text("do;\nend;"); caret = anchor = 3; type("\r"); check(!strcmp(text, "do;\n    \nend;"), "existing END not duplicated");
     buffer_text("data x;\n    do;\n        end"); type(";"); check(strstr(text, "\n    end;") != NULL, "closing END dedents to matching opener");

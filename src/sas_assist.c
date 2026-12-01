@@ -31,7 +31,7 @@ static HWND move_children_checkbox;
 #define NPPM_ADDSCNMODIFIEDFLAGS (NPPMSG + 117)
 enum { OPT_PAIR, OPT_QUOTES, OPT_STRUCTURE, OPT_INDENT, OPT_KEYWORDS, OPT_MACROS, OPT_SYMBOLS, OPT_SKELETON, OPT_TAB, OPT_WARN, OPT_FOLD, OPT_WATCH, OPT_COUNT };
 static const wchar_t *option_labels[OPT_COUNT] = {
- L"Auto-close parentheses / wrap selection", L"Auto-close quotes / wrap selection", L"Complete DO / macro blocks and statement templates",
+ L"Auto-close parentheses / wrap selection", L"Auto-close quotes / wrap selection", L"Complete SAS blocks and macro templates",
  L"Automatic indentation", L"SAS keyword / PROC / function completion", L"Current file and library macro completion",
  L"Current document symbol completion", L"Insert macro parameter skeleton", L"Tab through snippet parameters",
  L"Show structural warnings", L"Parser folding (replaces SAS view fold levels)", L"Watch macro folders automatically"
@@ -654,8 +654,15 @@ static int block_keyword(const char *name) {
     return sa_equal(name, "%MACRO") || sa_equal(name, "%DO") || sa_equal(name, "%IF") || sa_equal(name, "%LET");
 }
 static int expand_keyword(HWND v, const char *name, size_t a, size_t b) {
-    SaEdit edit; char indent[201]; size_t end;
-    if (!opt[OPT_STRUCTURE] || !block_keyword(name) || !standalone_call(a, b, &end)) return 0;
+    SaEdit edit; char indent[201]; size_t end = b;
+    if (!opt[OPT_STRUCTURE]) return 0;
+    if (sa_function_template(name)) {
+        int token = sa_token_at(&doc, a), next;
+        if (token < 0 || doc.tokens[token].kind != SA_MACWORD || doc.tokens[token].end != b) return 0;
+        next = token + 1;
+        while (next < doc.nt && doc.tokens[next].kind == SA_COMMENT) ++next;
+        if (sa_token_is(&doc, next, "(")) return 0;
+    } else if (!block_keyword(name) || !standalone_call(a, b, &end)) return 0;
     copy_indent(a, indent);
     if (!sa_snippet(name, eol(v), indent, indent_settings(v), &edit)) return 0;
     completion_view = retry_view = NULL; completion_request[v == host.second_view].pending = 0;
@@ -664,15 +671,18 @@ static int expand_keyword(HWND v, const char *name, size_t a, size_t b) {
 }
 static int expand_exact_macro(HWND v) {
     size_t a, b, p, end; char name[128];
-    if (!opt[OPT_MACROS] || !opt[OPT_SKELETON]) return 0;
+    if (!opt[OPT_STRUCTURE] && (!opt[OPT_MACROS] || !opt[OPT_SKELETON])) return 0;
     changed = 1; if (!analyze()) return 0;
     p = (size_t)SendMessageW(v, SCI_GETCURRENTPOS, 0, 0);
     if (p > doc.length || (size_t)SendMessageW(v, SCI_GETANCHOR, 0, 0) != p || sa_context(&doc, p)) return 0;
     b = p; while (b && (doc.text[b - 1] == ' ' || doc.text[b - 1] == '\t')) --b;
     a = b; while (a && (isalnum((unsigned char)doc.text[a - 1]) || doc.text[a - 1] == '_')) --a;
     if (!a || a == b || doc.text[a - 1] != '%' || b - (a - 1) >= sizeof(name)) return 0;
-    --a; if (!standalone_call(a, p, &end) || sa_context(&doc, a)) return 0;
+    --a; if (sa_context(&doc, a)) return 0;
     memcpy(name, doc.text + a, b - a); name[b - a] = 0;
+    if (b == p && sa_function_template(name) && !SendMessageW(v, SCI_AUTOCACTIVE, 0, 0))
+        return expand_keyword(v, name, a, b);
+    if (!standalone_call(a, p, &end)) return 0;
     return expand_macro(v, name, a, p);
 }
 static int accept_choice(HWND v, const char *choice) {
@@ -684,7 +694,7 @@ static int accept_choice(HWND v, const char *choice) {
     if (!owns) {
         if (*pre != '%' || !opt[OPT_KEYWORDS]) return 0;
         if (*name != '%') { memmove(name + 1, name, strlen(name) + 1); name[0] = '%'; }
-        if (!block_keyword(name)) return 0;
+        if (!block_keyword(name) && !sa_function_template(name)) return 0;
         for (i = 0; name[i]; ++i) name[i] = (char)toupper((unsigned char)name[i]);
     } else if (a != completion_start) return 0;
     if (_strnicmp(name, pre, strlen(pre))) return 0;

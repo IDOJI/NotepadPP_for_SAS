@@ -76,7 +76,9 @@
 /* Type the name, press Tab for the parameters, then Tab again for the body. %MEND is already in place. */
 /* Shift+Tab moves back a field. Esc ends field navigation. */
 /* Try %DO for a paired %END, %IF for a conditional block, or %LET for a name and value. */
-/* Under Settings, Complete DO / macro blocks and statement templates controls these four templates. */
+/* Type PROC SQL; and press Enter. Write the query on the blank line above QUIT;. */
+/* In an expression, complete %SCAN, type the first argument, then press Tab for the second. */
+/* Turn these on or off in Settings under Complete SAS blocks and macro templates. */
 /* Generated SAS keywords are uppercase. Completing a name on a line with arguments keeps those arguments. */
 /* To open suggestions manually, choose Plugins > SAS Outline > Complete SAS code / macro. */
 

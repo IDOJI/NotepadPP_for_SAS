@@ -2,6 +2,14 @@
   "product": "Notepad++ for SAS Portable (Windows x64)",
   "versions": [
     {
+      "version": "2.81",
+      "date": "2026-12-01",
+      "changes": [
+        "Press Enter after PROC SQL; to open an indented body with QUIT; below it. DATA steps and common procedures also offer their closing statement.",
+        "Common macro functions such as %SCAN, %SUBSTR and %SYSFUNC now offer argument fields when completed in a SAS expression."
+      ]
+    },
+    {
       "version": "2.80",
       "date": "2026-12-01",
       "changes": [

@@ -118,15 +118,45 @@ static void tab_alignment(void) {
     check(f && strstr(f, "\n            select (a);\n                        when"), "DATA step SELECT keeps structural formatting and supports a twelve-column tab width");
     free(f); sa_free(&d);
     d = parse("\t  proc sql;");
-    check(sa_enter(&d, d.length, "\n", tabs, 1, 0, &e) && !strcmp(e.text, "\n\t  \t"), "Enter adds indentation to the next stop from a mixed prefix");
+    check(sa_enter(&d, d.length, "\n", tabs, 1, 0, &e) && !strcmp(e.text, "\n\t  \t\n\t  QUIT;"), "Enter adds indentation to the next stop from a mixed prefix");
     sa_edit_free(&e); sa_free(&d);
     check(sa_snippet("psql", "\n", "\t  ", tabs, &e) && !strcmp(e.text, "PROC SQL;\n\t  \tSELECT \n\t  \tFROM \n\t  \tWHERE ;\n\t  QUIT;"), "SQL snippet uses the same tab stops as Enter");
     sa_edit_free(&e);
+}
+static void enter_templates(void) {
+    const struct { const char *source, *edit; int enabled; } cases[] = {
+        {"PROC SQL;|", "\r\n    \r\nQUIT;", 1},
+        {"  pRoC sQl\r\n      noprint;|", "\r\n    \r\n  QUIT;", 1},
+        {"proc sql;|\r\n/* existing */\r\nqUiT;", "\r\n    ", 1},
+        {"proc sql;|\r\nselect * from sample;", "\r\n    ", 1},
+        {"proc sql;| /* same line */", "\r\n    ", 1},
+        {"proc sql;|\r\ndata next; run;", "\r\n    \r\nQUIT;", 1},
+        {"%macro task;\r\nproc sql;|\r\n%mend;", "\r\n    \r\nQUIT;", 1},
+        {"proc sql;|", "\r\n    ", 0},
+        {"proc sql|", "\r\n", 1},
+        {"data work.sample;|", "\r\n    \r\nRUN;", 1},
+        {"proc means data=sample;|", "\r\n    \r\nRUN;", 1},
+        {"proc datasets lib=work;|", "\r\n    \r\nQUIT;", 1},
+        {"proc custom;|", "\r\n    ", 1},
+        {"%do i=1 %to 4;|", "\r\n    \r\n%END;", 1},
+        {"%do %while(&more);|\r\n%end;", "\r\n    ", 1}
+    };
+    size_t i;
+    for (i = 0; i < sizeof(cases)/sizeof(cases[0]); ++i) {
+        char source[160]; SaDoc d; SaEdit e; size_t pos;
+        strcpy(source, cases[i].source);
+        pos = (size_t)(strchr(source, '|') - source);
+        memmove(source + pos, source + pos + 1, strlen(source + pos));
+        d = parse(source);
+        check(sa_enter(&d, pos, "\r\n", spaces4, cases[i].enabled, 1, &e) && !strcmp(e.text, cases[i].edit), cases[i].source);
+        sa_edit_free(&e); sa_free(&d);
+    }
 }
 int main(void) {
     SaDoc d; SaEdit e; char *f; int i;
     const char *nested = "%macro CAT(a, b=mean(1,2), label='a,b', blank=);\r\n%let out=abc;\r\ndata result;\r\nif x then do;\r\nx=(1+2);\r\nend;\r\nrun;\r\nproc sql;\r\nselect * from result;\r\nquit;\r\n%do i=1 %to 3;\r\n%put &out;\r\n%end;\r\n%mend cat;";
     reference_slices();
+    enter_templates();
     tab_alignment();
     macro_templates();
     comment_enter();

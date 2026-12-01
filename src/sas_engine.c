@@ -485,6 +485,19 @@ static size_t write_indent_step(char *out, const char *prefix, SaIndent settings
     while (*prefix) column = advance_column(column, *prefix++, settings.tab_width);
     return write_indent(out, column, column + settings.width - column % settings.width, settings);
 }
+const char *sa_function_template(const char *name) {
+    static const struct { const char *name, *pattern; } functions[] = {
+        {"%SYSFUNC", "%SYSFUNC(|)"}, {"%QSYSFUNC", "%QSYSFUNC(|)"},
+        {"%UPCASE", "%UPCASE(|)"}, {"%QUPCASE", "%QUPCASE(|)"}, {"%LENGTH", "%LENGTH(|)"},
+        {"%EVAL", "%EVAL(|)"}, {"%SYSEVALF", "%SYSEVALF(|)"},
+        {"%SCAN", "%SCAN(|, |)"}, {"%QSCAN", "%QSCAN(|, |)"},
+        {"%SUBSTR", "%SUBSTR(|, |)"}, {"%QSUBSTR", "%QSUBSTR(|, |)"}, {"%INDEX", "%INDEX(|, |)"}
+    };
+    size_t i;
+    for (i = 0; i < sizeof(functions) / sizeof(functions[0]); ++i)
+        if (sa_equal(name, functions[i].name)) return functions[i].pattern;
+    return NULL;
+}
 int sa_snippet(const char *name, const char *eol, const char *indent, SaIndent settings, SaEdit *out) {
     const char *pattern; size_t u = 0, i; char *s;
     memset(out, 0, sizeof(*out));
@@ -496,7 +509,7 @@ int sa_snippet(const char *name, const char *eol, const char *indent, SaIndent s
     else if (sa_equal(name, "%DO")) pattern = "%DO;\n\t|\n%END;";
     else if (sa_equal(name, "%IF")) pattern = "%IF | %THEN %DO;\n\t|\n%END;";
     else if (sa_equal(name, "%LET")) pattern = "%LET |=|;";
-    else return 0;
+    else if (!(pattern = sa_function_template(name))) return 0;
     s = calloc(1, 8192); if (!s) return 0;
     for (i = 0; pattern[i]; ++i) {
         if (pattern[i] == '|') { out->starts[out->count] = out->ends[out->count] = u; ++out->count; }
@@ -525,16 +538,42 @@ static int comment_needs_semicolon(const SaDoc *d, size_t first, size_t pos) {
     if (d->tokens[t].closed && !decorated) return 0;
     return 1;
 }
+static const char *step_closer(const SaDoc *d, const SaBlock *block, int header_end, size_t caret) {
+    static const char *const run_procs[] = {
+        "CONTENTS", "FREQ", "MEANS", "PRINT", "REPORT", "SORT", "SUMMARY", "TRANSPOSE"
+    };
+    size_t i, right = caret;
+    int next = next_code(d, header_end);
+    /* In an existing program the parser also records an implicit end at the
+       next DATA/PROC. Insert only into an empty step, before a new statement
+       boundary or at EOF. Never put a closer ahead of an existing body. */
+    while (right < d->length && (d->text[right] == ' ' || d->text[right] == '\t')) ++right;
+    if (right < d->length && d->text[right] != '\r' && d->text[right] != '\n') return "";
+    if (next < d->nt && !sa_token_is(d, next, "data") && !sa_token_is(d, next, "proc") &&
+        !sa_token_is(d, next, "%end") && !sa_token_is(d, next, "%mend")) return "";
+    if (block->kind == SA_STEP) return "RUN;";
+    if (sa_equal(block->name, "SQL") || sa_equal(block->name, "DATASETS")) return "QUIT;";
+    for (i = 0; i < sizeof(run_procs) / sizeof(run_procs[0]); ++i)
+        if (sa_equal(block->name, run_procs[i])) return "RUN;";
+    return "";
+}
+static size_t copy_line_indent(const SaDoc *d, size_t pos, char *indent, size_t capacity) {
+    size_t line = pos, first;
+    while (line && d->text[line - 1] != '\n' && d->text[line - 1] != '\r') --line;
+    if (!line && pos >= 3 && !memcmp(d->text, "\xEF\xBB\xBF", 3)) line = 3;
+    first = line;
+    while (first < pos && (d->text[first] == ' ' || d->text[first] == '\t')) ++first;
+    if (first - line >= capacity) return (size_t)-1;
+    span(d->text, line, first, indent, capacity);
+    return first;
+}
 int sa_enter(const SaDoc *d, size_t pos, const char *eol, SaIndent settings, int structure, int semicolon, SaEdit *out) {
-    size_t a = pos, end = pos, i, indentation; char indent[257], close[180] = "", *s; int t = -1, b = -1, semi = 0, extra = 0, j;
+    size_t end = pos, i; char indent[201], close[180] = "", *s; int t = -1, b = -1, semi = 0, extra = 0, j;
     memset(out, 0, sizeof(*out)); if (pos > d->length) return 0;
-    while (a && d->text[a - 1] != '\n' && d->text[a - 1] != '\r') --a;
-    if (!a && pos >= 3 && (unsigned char)d->text[0] == 239 && (unsigned char)d->text[1] == 187 && (unsigned char)d->text[2] == 191) a = 3;
-    i = a; while (i < pos && (d->text[i] == ' ' || d->text[i] == '\t')) ++i;
+    i = copy_line_indent(d, pos, indent, sizeof(indent));
+    if (i == (size_t)-1) return 0;
     semi = semicolon && comment_needs_semicolon(d, i, pos);
     if (sa_context(d, pos) && !semi) return 0;
-    indentation = i - a; if (indentation > 200) return 0;
-    span(d->text, a, i, indent, sizeof(indent));
     while (end > i && white(d->text[end - 1])) --end;
     for (j = 0; j < d->nt; ++j) if (d->tokens[j].end <= end && d->tokens[j].start >= i && d->tokens[j].kind < SA_STRING) t = j;
     if (semicolon && t >= 0 && d->tokens[t].end == end && !sa_token_is(d, t, ";")) {
@@ -553,12 +592,15 @@ int sa_enter(const SaDoc *d, size_t pos, const char *eol, SaIndent settings, int
             if (k == SA_PAREN || d->tokens[d->blocks[j].open].start >= pos) continue;
             while (first_semi < d->nt && !sa_token_is(d, first_semi, ";")) ++first_semi;
             if (first_semi != t) continue;
-            if (d->blocks[j].close >= 0 && d->tokens[d->blocks[j].close].start < pos) continue;
+            if (d->blocks[j].close >= 0 && d->blocks[j].close < t) continue;
             b = j;
         }
         if (b >= 0) {
             SaBlock *v = &d->blocks[b]; extra = 1;
-            if (structure && v->close < 0) {
+            if (v->kind == SA_STEP || v->kind == SA_PROC) {
+                if (copy_line_indent(d, d->tokens[v->open].start, indent, sizeof(indent)) == (size_t)-1) return 0;
+                if (structure) strcpy(close, step_closer(d, v, t, pos));
+            } else if (structure && v->close < 0) {
                 if (v->kind == SA_MACRO) sprintf(close, "%%MEND %s;", v->name);
                 else if (v->kind == SA_MDO) strcpy(close, "%END;");
                 else if (v->kind == SA_DO || v->kind == SA_SELECT) strcpy(close, "END;");
