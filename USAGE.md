@@ -4,6 +4,8 @@
 
 The portable opens in the minimal workspace. The right side contains section search and the outline. Use **Depth**, **Expand all**, and **Collapse all** just under the search field. Use **⋯** for structure, diagnostics, references, the macro library, expanding the current section, outline font size, docking, settings, and shortcuts. Use **SAS** for editor commands and the **Theme** button next to search to choose Light, Dark, Dawn, Sand, or Forest. After closing the app, run `NotepadSASPortable.exe --full` to use the complete Notepad++ workspace with the same profile.
 
+Check **Read only** in the Windows outline to lock the current document. You can still navigate sections, search, and copy code. Each tab shows its own lock state. Clear the checkbox to resume editing. Windows files marked read-only show a disabled, checked box.
+
 SAS Outline shows section comments in a dockable Notepad++ panel. It recognizes separator comments, star banners, and `#` hierarchy markers inside SAS block comments. The marker syntax remains valid SAS comments and is hidden from the displayed outline labels.
 
 The following single SAS statement comment also creates a level-one (`#`) section named `2. DATA IMPORTING`. Both borders must meet the configured minimum equals count, and the semicolon belongs only on the final border:

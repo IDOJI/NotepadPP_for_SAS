@@ -2,6 +2,13 @@
   "product": "Notepad++ for SAS Portable (Windows x64)",
   "versions": [
     {
+      "version": "2.82",
+      "date": "2026-12-01",
+      "changes": [
+        "The Windows outline has a Read only checkbox for the active document. Lock a tab while browsing or copying code and clear the checkbox to edit it again."
+      ]
+    },
+    {
       "version": "2.81",
       "date": "2026-12-01",
       "changes": [

@@ -34,6 +34,7 @@
 /* Click a title to bring its code to the top of the editor. The red dot marks the current section. */
 /* Type part of a title in the search box. Enter finds the next match. Esc clears the search. */
 /* Press Ctrl+Shift+S to find the cursor's section in the outline. */
+/* Check Read only in the outline to browse or copy code. Clear it to edit this tab again. */
 /* To put a floating panel back beside the editor, click Dock to editor. */
 
 /* ## Fold headings */

@@ -41,6 +41,8 @@
 #define COMPACT_SHORTCUTS_ID 164
 #define COMPACT_THEME_ID 165
 #define COMPACT_TEMPLATE_ID 166
+#define READ_ONLY_ID 167
+#define SYNC_READ_ONLY (WM_APP + 41)
 #define INCREASE_SECTION_LEVEL_ID 116
 #define DECREASE_SECTION_LEVEL_ID 117
 #define SEARCH_TIMER 43
@@ -48,6 +50,7 @@
 static HHOOK reveal_hook;
 static HWND search_box, collapse_button, expand_button, expand_current_button;
 static HWND expand_limit_combo, compact_button, depth_button, theme_button, template_button;
+static HWND read_only_check;
 static int compact, current_mode, has_notice;
 static int expand_limit_level;
 static WNDPROC original_search_proc;
@@ -610,6 +613,8 @@ static void layout_panel(HWND hwnd) {
                        actions_width - expand_width > gap ? actions_width - expand_width - gap : 1, fold_row, TRUE);
             top = fold_top + fold_row + margin;
         }
+        MoveWindow(read_only_check, margin, top, content, row, TRUE);
+        top += row + gap;
         MoveWindow(status_label, margin, height > footer ? height - footer : 0, content, row + gap, TRUE);
         ShowWindow(status_label, has_notice ? SW_SHOW : SW_HIDE);
         sa_assist_compact_layout(width, height, top, footer, margin);
@@ -621,6 +626,8 @@ static void layout_panel(HWND hwnd) {
     label_width = MulDiv(52, dpi, 96); combo_width = MulDiv(52, dpi, 96);
     top = margin;
     MoveWindow(status_label, margin, top, content, row + gap, TRUE);
+    top += row + gap;
+    MoveWindow(read_only_check, margin, top, content, row, TRUE);
     top += row + gap;
     MoveWindow(font_label, margin, top + gap / 2, label_width, row, TRUE);
     MoveWindow(font_size_control, margin + label_width, top, combo_width, row * 9, TRUE);
@@ -785,6 +792,19 @@ static HWND active_view(void) {
     int view = 0;
     SendMessageW(npp.npp, NPPM_GETCURRENTSCINTILLA, 0, (LPARAM)&view);
     return view == 1 ? npp.second_view : npp.main_view;
+}
+
+static int can_toggle_read_only(void) {
+    HMENU menu = (HMENU)SendMessageW(npp.npp, NPPM_GETMENUHANDLE, 1, 0);
+    UINT state = GetMenuState(menu, IDM_EDIT_TOGGLEREADONLY, MF_BYCOMMAND);
+    return state != (UINT)-1 && !(state & (MF_GRAYED | MF_DISABLED));
+}
+
+static void sync_read_only(void) {
+    HWND view = active_view();
+    SendMessageW(read_only_check, BM_SETCHECK,
+        SendMessageW(view, SCI_GETREADONLY, 0, 0) ? BST_CHECKED : BST_UNCHECKED, 0);
+    EnableWindow(read_only_check, view && can_toggle_read_only());
 }
 
 static void highlight_item(HTREEITEM item) {
@@ -1563,6 +1583,11 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         ui_font = make_font(hwnd, 10);
         status_label = CreateWindowExW(0, L"STATIC", L"SAS Outline", WS_CHILD | WS_VISIBLE,
             8, 6, 230, 38, hwnd, NULL, instance, NULL);
+        read_only_check = CreateWindowExW(0, L"BUTTON", L"Read only",
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX, 0, 0, 0, 0,
+            hwnd, (HMENU)READ_ONLY_ID, instance, NULL);
+        SendMessageW(read_only_check, WM_SETFONT, (WPARAM)ui_font, TRUE);
+        sync_read_only();
         font_label = CreateWindowExW(0, L"STATIC", L"Font", WS_CHILD | WS_VISIBLE,
             8, 44, 180, 28, hwnd, NULL, instance, NULL);
         font_size_control = number_combo(hwnd, FONT_SIZE_ID, 8, 28, font_size);
@@ -1664,8 +1689,14 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if ((HTREEITEM)wp == (HTREEITEM)SendMessageW(tree, TVM_GETNEXTITEM, TVGN_CARET, 0) &&
             (LRESULT)lp == SendMessageW(npp.npp, NPPM_GETCURRENTBUFFERID, 0, 0)) jump_selected();
         return TRUE;
+    case SYNC_READ_ONLY:
+        sync_read_only();
+        return TRUE;
     case WM_SHOWWINDOW:
-        if (wp && !shutting_down) SetTimer(hwnd, REFRESH_TIMER, 30, NULL);
+        if (wp && !shutting_down) {
+            sync_read_only();
+            SetTimer(hwnd, REFRESH_TIMER, 30, NULL);
+        }
         return FALSE;
     case WM_TIMER:
         if(wp==SEARCH_TIMER) search_sections(0);
@@ -1741,6 +1772,12 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return FALSE;
     }
     case WM_COMMAND:
+        if (LOWORD(wp) == READ_ONLY_ID && HIWORD(wp) == BN_CLICKED) {
+            if (can_toggle_read_only())
+                SendMessageW(npp.npp, NPPM_MENUCOMMAND, 0, IDM_EDIT_TOGGLEREADONLY);
+            sync_read_only();
+            return TRUE;
+        }
         if (LOWORD(wp) == COMPACT_MENU_ID) { show_compact_menu(hwnd); return TRUE; }
         if (LOWORD(wp) == COMPACT_DEPTH_ID) { show_depth_menu(hwnd); return TRUE; }
         if (LOWORD(wp) == COMPACT_TEMPLATE_ID) {
@@ -1826,6 +1863,7 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (ui_font) { DeleteObject(ui_font); ui_font = NULL; }
         if (outline_font) { DeleteObject(outline_font); outline_font = NULL; }
         panel = NULL; tree = NULL; status_label = NULL;
+        read_only_check = NULL;
         compact_button = NULL; depth_button = NULL; theme_button = NULL; template_button = NULL;
         return TRUE;
     }
@@ -2189,6 +2227,11 @@ __declspec(dllexport) void __cdecl beNotified(NotificationPrefix *event) {
     if(event->header.code==1005) clear_expand_exclusions((LRESULT)event->header.idFrom); /* NPPN_FILECLOSED */
     sa_assist_notify(event);
     sa_shortcuts_notify(event);
+    if (panel && (event->header.code == NPPN_BUFFERACTIVATED || event->header.code == NPPN_READONLYCHANGED ||
+        event->header.code == SCN_FOCUSIN)) {
+        /* Re-query the active buffer after Notepad++ finishes updating its views and menus. */
+        PostMessageW(panel, SYNC_READ_ONLY, 0, 0);
+    }
     if (event->header.code == NPPN_READY) { sa_shortcuts_init(npp, instance, commands, COMMAND_COUNT); add_view_menu(); add_file_menu(); show_outline(); sas_workspace_attach(npp, commands, workspace_action);
         if(!reveal_hook) reveal_hook=SetWindowsHookExW(WH_GETMESSAGE,reveal_key_hook,NULL,GetWindowThreadProcessId(npp.npp,NULL)); return; }
     if (panel && (event->header.code == NPPN_DARKMODECHANGED || event->header.code == NPPN_WORDSTYLESUPDATED ||

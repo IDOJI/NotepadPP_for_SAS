@@ -40,6 +40,7 @@ public static class WorkspaceProbe {
     public static extern IntPtr FindComboItem(IntPtr window, uint message, IntPtr start, string text);
     [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr parent, int id);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr window);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern int GetWindowLong(IntPtr window, int index);
     private delegate bool ChildCallback(IntPtr window, IntPtr parameter);
@@ -214,6 +215,51 @@ function Assert-Workspace([IntPtr]$Window, [int]$Mode) {
     } elseif ($count -lt 10) { throw 'The full workspace is missing the original application menus.' }
 }
 
+function Assert-OutlineReadOnly([IntPtr]$Window, [IntPtr]$View) {
+    $panel = [WorkspaceProbe]::FindOutline($Window)
+    $check = [WorkspaceProbe]::GetDlgItem($panel, 167)
+    if (![WorkspaceProbe]::IsWindowVisible($check) -or ![WorkspaceProbe]::IsWindowEnabled($check)) {
+        throw 'The outline read-only checkbox is missing or disabled for a writable document.'
+    }
+    function Assert-LockState([int]$Expected) {
+        $deadline = [DateTime]::UtcNow.AddSeconds(3)
+        do {
+            $checked = [WorkspaceProbe]::SendMessage($check, 0x00F0, 0, 0).ToInt32() # BM_GETCHECK
+            $locked = [WorkspaceProbe]::SendMessage($View, 2140, 0, 0).ToInt32() # SCI_GETREADONLY
+            if ($checked -eq $Expected -and $locked -eq $Expected) { return }
+            Start-Sleep -Milliseconds 20
+        } while ([DateTime]::UtcNow -lt $deadline)
+        throw "Expected read-only state $Expected, found checkbox=$checked, editor=$locked."
+    }
+    Assert-LockState 0
+    $length = [WorkspaceProbe]::SendMessage($View, 2006, 0, 0).ToInt32()
+    $original = [WorkspaceProbe]::SendMessage($Window, 2084, 0, 0) # NPPM_GETCURRENTBUFFERID
+    [WorkspaceProbe]::SendMessage($check, 0x00F5, 0, 0) | Out-Null # BM_CLICK
+    Assert-LockState 1
+    [WorkspaceProbe]::SendMessage($View, 0x0102, 32, 0) | Out-Null # WM_CHAR, space
+    if ([WorkspaceProbe]::SendMessage($View, 2006, 0, 0).ToInt32() -ne $length -or
+        [WorkspaceProbe]::SendMessage($View, 2159, 0, 0).ToInt32()) { throw 'Typing changed the locked document.' }
+    [WorkspaceProbe]::SendMessage($Window, 2072, 0, 41001) | Out-Null # File > New
+    Assert-LockState 0
+    [WorkspaceProbe]::SendMessage($Window, 2072, 0, 41003) | Out-Null # File > Close
+    if ([WorkspaceProbe]::SendMessage($Window, 2084, 0, 0) -ne $original) { throw 'Did not return to the original document.' }
+    Assert-LockState 1
+    [WorkspaceProbe]::SendMessage($Window, 2072, 0, 42028) | Out-Null # Native read-only command
+    Assert-LockState 0
+    [WorkspaceProbe]::SendMessage($Window, 2072, 0, 42028) | Out-Null
+    Assert-LockState 1
+    [WorkspaceProbe]::SendMessage($check, 0x00F5, 0, 0) | Out-Null
+    Assert-LockState 0
+    $caret = [WorkspaceProbe]::SendMessage($View, 2008, 0, 0)
+    $anchor = [WorkspaceProbe]::SendMessage($View, 2009, 0, 0)
+    [WorkspaceProbe]::SendMessage($View, 2160, $length, $length) | Out-Null
+    [WorkspaceProbe]::SendMessage($View, 0x0102, 32, 0) | Out-Null
+    if ([WorkspaceProbe]::SendMessage($View, 2006, 0, 0).ToInt32() -ne $length + 1) { throw 'Typing after unlocking failed.' }
+    [WorkspaceProbe]::SendMessage($View, 2176, 0, 0) | Out-Null # SCI_UNDO
+    [WorkspaceProbe]::SendMessage($View, 2160, $anchor, $caret) | Out-Null
+    if ([WorkspaceProbe]::SendMessage($View, 2159, 0, 0).ToInt32()) { throw 'Read-only probe left the document modified.' }
+}
+
 function Assert-OutlineGuides([IntPtr]$Window) {
     $panel = [WorkspaceProbe]::FindOutline($Window)
     $tree = [WorkspaceProbe]::GetDlgItem($panel, 100)
@@ -223,6 +269,28 @@ function Assert-OutlineGuides([IntPtr]$Window) {
     $background = [WorkspaceProbe]::SendMessage($tree, 0x111f, 0, 0).ToInt32() # TVM_GETBKCOLOR
     $line = [WorkspaceProbe]::SendMessage($tree, 0x1129, 0, 0).ToInt32() # TVM_GETLINECOLOR
     if ($line -eq -1 -or $line -eq $background) { throw 'The outline guide color does not follow the active palette.' }
+}
+
+function Assert-ProtectedFile($Editor) {
+    $path = Join-Path $fixture.FullName 'Protected.sas'
+    Copy-Item -LiteralPath $first -Destination $path
+    $attributes = [IO.File]::GetAttributes($path)
+    try {
+        [IO.File]::SetAttributes($path, $attributes -bor [IO.FileAttributes]::ReadOnly)
+        Start-Process -FilePath $Launcher -ArgumentList ('"' + $path + '"')
+        $active = Wait-ForDocument $path
+        if ($active.Id -ne $Editor.Id) { throw 'The protected file opened in a different process.' }
+        $panel = [WorkspaceProbe]::FindOutline($active.MainWindowHandle)
+        $check = [WorkspaceProbe]::GetDlgItem($panel, 167)
+        $deadline = [DateTime]::UtcNow.AddSeconds(3)
+        while ([WorkspaceProbe]::IsWindowEnabled($check) -or [WorkspaceProbe]::SendMessage($check, 0x00F0, 0, 0).ToInt32() -ne 1) {
+            if ([DateTime]::UtcNow -ge $deadline) { throw 'The checkbox did not reflect filesystem read-only protection.' }
+            Start-Sleep -Milliseconds 20
+        }
+        [WorkspaceProbe]::SendMessage($active.MainWindowHandle, 2072, 0, 41003) | Out-Null
+    } finally {
+        [IO.File]::SetAttributes($path, $attributes)
+    }
 }
 
 function Assert-OutlineFolding([IntPtr]$Window) {
@@ -448,6 +516,8 @@ try {
     & $styleCheck -EditorWindow $window -Document $first -EditorBackground $initialBackground -DeepBlack:$deepBlack -ReferenceProbe ([ref]$reference)
     Assert-SqlIndentation $window $reference.View
     Assert-SqlEnter $reference.View
+    Assert-OutlineReadOnly $window $reference.View
+    Assert-ProtectedFile $original
     Assert-OutlineGuides $window
     Assert-OutlineFolding $window
     Assert-OutlineThemeButton $window
@@ -543,6 +613,8 @@ $full = Wait-ForDocument $startupMarkdown
 try {
     Assert-Workspace $full.MainWindowHandle 2
     Assert-MarkdownTab $full $startupMarkdown
+    $fullView = [SasStyleProbe]::FindWindowEx($full.MainWindowHandle, [IntPtr]::Zero, 'Scintilla', [IntPtr]::Zero)
+    Assert-OutlineReadOnly $full.MainWindowHandle $fullView
     Start-Process -FilePath $Launcher -ArgumentList ('"' + $forwardedMarkdown + '"')
     Assert-MarkdownTab $full $forwardedMarkdown
     Assert-Workspace $full.MainWindowHandle 2
