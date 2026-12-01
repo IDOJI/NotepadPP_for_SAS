@@ -141,15 +141,25 @@ int main(void) {
     }
     {
         char expected[512], input[256]; int count;
-        for(count=3;count<=5;++count) {
-            memset(input,'-',count); input[count]=0; buffer_text(input); baseline=groups; type("\r");
-            if(count==3) check(!strcmp(text,"---\n"),"three dashes retain normal Enter behavior");
-            else {
-                expected[0]='*'; memset(expected+1,'-',196); strcpy(expected+197,";\n");
-                check(!strcmp(text,expected) && caret==strlen(expected),"four or more dashes expand to a long SAS separator on Enter");
-                check(groups==baseline+1 && !strcmp(undo_text,input),"separator conversion and newline form one undo action");
+        const char *marker;
+        for (marker = "-=#"; *marker; ++marker) {
+            for (count = 3; count <= 4; ++count) {
+                memset(input, *marker, count); input[count] = 0;
+                buffer_text(input); baseline = groups; type("\r");
+                if (count == 3) sprintf(expected, "%s\n", input);
+                else {
+                    expected[0] = '*'; memset(expected + 1, *marker, 196); strcpy(expected + 197, ";\n");
+                    check(groups == baseline + 1 && !strcmp(undo_text, input), "separator and newline undo together");
+                }
+                check(!strcmp(text, expected) && caret == strlen(expected), "Enter expands a uniform separator of four or more marks");
             }
+            memset(input, *marker, 201); input[201] = 0;
+            buffer_text(input); type("\r"); sprintf(expected, "*%s;\n", input);
+            check(!strcmp(text, expected), "longer separators keep every typed mark");
         }
+        buffer_text("====#"); type("\r"); check(!strcmp(text,"====#\n"),"mixed marks stay literal");
+        buffer_text("x =\n####"); type("\r"); check(!strstr(text,"*####"),"hash marks in an unfinished expression stay literal");
+        buffer_text("datalines;\n===="); type("\r"); check(!strstr(text,"*===="),"equals signs in inline data stay literal");
         buffer_text("  \t----  "); type("\r");
         strcpy(expected,"  \t*"); memset(expected+4,'-',196); strcpy(expected+200,";\n  \t");
         check(!strcmp(text,expected) && caret==strlen(expected),"separator retains indentation and starts the next indented line");
@@ -168,8 +178,19 @@ int main(void) {
         check(!strcmp(text,expected),"separator follows document CRLF mode");
     }
     {
-        int level; char hashes[8], expected[64];
-        for (level = 1; level <= 6; ++level) {
+        int level; char hashes[8], expected[512], border[97];
+        strcpy(border, "/* "); memset(border + 3, '=', 90); strcpy(border + 93, " */");
+        buffer_text("#"); baseline = groups; type(" ");
+        sprintf(expected, "%s\n/* #  */\n%s", border, border);
+        check(!strcmp(text, expected) && anchor == caret && caret == strlen(border) + 6, "Space frames a top-level title with the caret in the middle comment");
+        check(groups == baseline + 1 && !strcmp(undo_text, "#"), "the entire title banner undoes in one step");
+        type("Title"); sprintf(expected, "%s\n/* # Title */\n%s", border, border);
+        check(!strcmp(text, expected), "typing fills the framed title");
+        buffer_text("\t #\r\nrun;"); caret = anchor = 3; test_eol_mode = SC_EOL_CRLF;
+        type(" "); test_eol_mode = SC_EOL_LF;
+        sprintf(expected, "\t %s\r\n\t /* #  */\r\n\t %s\r\nrun;", border, border);
+        check(!strcmp(text, expected), "all three lines retain mixed indentation, CRLF and following code");
+        for (level = 2; level <= 6; ++level) {
             memset(hashes, '#', level); hashes[level] = 0;
             buffer_text(hashes); baseline = groups; type(" ");
             sprintf(expected, "/* %s  */", hashes);

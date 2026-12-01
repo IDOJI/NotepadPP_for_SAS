@@ -1,9 +1,11 @@
+/* ========================================================================================== */
 /* # SAS Outline */
+/* ========================================================================================== */
 /* Click Summary statistics in the outline to jump to the PROC MEANS step. */
 /* Press Ctrl+Shift+O to show or hide the panel. */
 
 /* ## Write a heading */
-/* At the start of a line, type # and press Space. Type a title inside the comment. */
+/* Type # on a blank line and press Space. Write the title between the two borders. */
 /* Use ## for a child and ### for its child. Headings can go six levels deep. */
 
 /* ### Comment banners */
@@ -18,7 +20,7 @@
 * Check age groups;
 
 /* ### Dividers */
-/* On a blank line outside a comment, type ---- and press Enter. The result looks like this. */
+/* Type ----, ==== or #### on its own line and press Enter for a divider made of that character. */
 *----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------;
 
 /* ### Heading colors */

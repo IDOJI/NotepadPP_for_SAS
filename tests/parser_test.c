@@ -684,6 +684,36 @@ static void hash_headings(void)
     }
 }
 
+static void framed_hash_headings(void)
+{
+    const char *text = "\t/* ==== */\r\n\t/* # Parent */\r\n\t/* ==== */\r\n"
+                       "/* ==== */\r\n/* ## Child */\r\n/* ==== */\r\nx=1;\r\n/* # Next */";
+    SASOutline model = parse(text);
+    size_t start, end, caret;
+    char *moved = NULL;
+    CHECK(model.count == 3);
+    if (model.count == 3) {
+        const SASOutlineEntry *child = &model.entries[1];
+        CHECK(model.entries[0].hash_heading && !strcmp(model.entries[0].title, "Parent"));
+        CHECK(child->hash_heading && child->level == 2 && child->parent_index == 0 && !strcmp(child->title, "Child"));
+        CHECK(child->line == 4 && child->start_line == 3 && text + child->hash_offset == strstr(text, "##"));
+        CHECK(sas_outline_range(text, strlen(text), &model, 1, 1, &start, &end) &&
+              end - start == 5 && !strncmp(text + start, "Child", 5));
+        CHECK(sas_outline_range(text, strlen(text), &model, 1, 0, &start, &end) &&
+              text + start == strstr(text, "/* ==== */\r\n/* ##") && text + end == strstr(text, "/* # Next"));
+        CHECK(sas_outline_move_parsed(text, strlen(text), &model, 0, 2, SAS_OUTLINE_INTO, &moved, &start, &end, &caret));
+        if (moved) {
+            CHECK(!strcmp(moved, "/* # Next */\r\n\t/* ==== */\r\n\t/* ## Parent */\r\n\t/* ==== */\r\n"
+                                 "/* ==== */\r\n/* ### Child */\r\n/* ==== */\r\nx=1;\r\n"));
+            free(moved);
+        }
+    }
+    sas_outline_free(&model);
+    model = parse("/* ==== */\n/* #  */\n/* ==== */\n*####;\n/* # Real */");
+    CHECK(model.count == 1 && !strcmp(model.entries[0].title, "Real"));
+    sas_outline_free(&model);
+}
+
 static void nest_hash_subtrees(void)
 {
     struct NestCase {
@@ -1066,6 +1096,7 @@ int main(void)
     move_between_parents();
     macro_framed_sections();
     hash_headings();
+    framed_hash_headings();
     nest_hash_subtrees();
     shift_whole_section();
     shift_selected_hierarchy();

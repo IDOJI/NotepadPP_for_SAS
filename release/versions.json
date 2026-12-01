@@ -2,6 +2,14 @@
   "product": "Notepad++ for SAS Portable (Windows x64)",
   "versions": [
     {
+      "version": "2.84",
+      "date": "2026-12-01",
+      "changes": [
+        "Type # then Space for a top-level SAS heading with equals-sign borders. The caret starts on the middle line, ready for the title.",
+        "Press Enter after four or more equals signs, hashes or hyphens on a line to insert a SAS separator made of that character."
+      ]
+    },
+    {
       "version": "2.83",
       "date": "2026-12-01",
       "changes": [

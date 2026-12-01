@@ -774,17 +774,20 @@ void __cdecl sa_assist_format_selection(void) { format_range(0); }
 void __cdecl sa_assist_format_block(void) { format_range(1); }
 void __cdecl sa_assist_format_document(void) { format_range(2); }
 void __cdecl sa_assist_rescan(void) { if (initialized) sa_library_start(&library, library_paths, path_count, opt[OPT_WATCH]); }
-static int dash_separator(HWND v) {
+static int comment_separator(HWND v) {
     size_t p, a, first, last, end, indent, count, n, cursor;
-    int token; const char *newline; char *replacement;
+    int token; const char *newline; char marker, *replacement;
     if (!editable(v)) return 0;
     p = (size_t)SendMessageW(v, SCI_GETCURRENTPOS, 0, 0);
     if (p != (size_t)SendMessageW(v, SCI_GETANCHOR, 0, 0) || !p) return 0;
-    /* Only Enter is examined. Never analyze each typed dash. */
+    /* Only Enter is examined for a separator. */
     if (!analyze() || p > doc.length) return 0;
     a = p; while (a && doc.text[a - 1] != '\r' && doc.text[a - 1] != '\n') --a;
     first = a; while (first < p && (doc.text[first] == ' ' || doc.text[first] == '\t')) ++first;
-    last = first; while (last < p && doc.text[last] == '-') ++last;
+    if (first == p) return 0;
+    marker = doc.text[first];
+    if (marker != '-' && marker != '=' && marker != '#') return 0;
+    last = first; while (last < p && doc.text[last] == marker) ++last;
     if (last - first < 4) return 0;
     end = last; while (end < doc.length && (doc.text[end] == ' ' || doc.text[end] == '\t')) ++end;
     if (p > end || (end < doc.length && doc.text[end] != '\r' && doc.text[end] != '\n') || sa_context(&doc, first)) return 0;
@@ -798,7 +801,7 @@ static int dash_separator(HWND v) {
     newline = eol(v); n = strlen(newline);
     replacement = malloc(1 + count + 1 + n + indent + 1);
     if (!replacement) return 0;
-    replacement[0] = '*'; memset(replacement + 1, '-', count); replacement[count + 1] = ';';
+    replacement[0] = '*'; memset(replacement + 1, marker, count); replacement[count + 1] = ';';
     memcpy(replacement + count + 2, newline, n);
     memcpy(replacement + count + 2 + n, doc.text + a, indent);
     replacement[count + 2 + n + indent] = 0;
@@ -810,8 +813,10 @@ static int dash_separator(HWND v) {
 }
 
 static int wrap_hash_heading(HWND v) {
+    static const char border[] = "/* ========================================================================================== */";
     size_t p = (size_t)SendMessageW(v, SCI_GETCURRENTPOS, 0, 0), s = p, line, end;
-    int count = 0, c; char heading[24];
+    int count = 0, c; char heading[24], *banner = NULL;
+    size_t cursor;
     if (!editable(v) || p != (size_t)SendMessageW(v, SCI_GETANCHOR, 0, 0)) return 0;
     /* Cheap character checks avoid parsing ordinary spaces while typing. */
     while (s && count < 7 && SendMessageW(v, 2007 /* SCI_GETCHARAT */, s - 1, 0) == '#') { --s; ++count; }
@@ -830,9 +835,21 @@ static int wrap_hash_heading(HWND v) {
     if (end < doc.length && doc.text[end] != '\r' && doc.text[end] != '\n') return 0;
     memcpy(heading, "/* ", 3); memset(heading + 3, '#', count);
     strcpy(heading + 3 + count, "  */");
+    cursor = s + count + 4;
+    if (count == 1) {
+        const char *newline = eol(v);
+        int indent = (int)(s - line);
+        size_t border_and_break = sizeof(border) - 1 + strlen(newline) + indent;
+        banner = malloc(2 * border_and_break + strlen(heading) + 1);
+        if (!banner) return 0;
+        sprintf(banner, "%s%s%.*s%s%s%.*s%s", border, newline, indent, doc.text + line,
+                heading, newline, indent, doc.text + line, border);
+        cursor += border_and_break;
+    }
     stop_count = 0;
     SendMessageW(v, SCI_AUTOCCANCEL, 0, 0);
-    replace(v, s, p, heading, s + count + 4, s + count + 4);
+    replace(v, s, p, banner ? banner : heading, cursor, cursor);
+    free(banner);
     return 1;
 }
 
@@ -881,7 +898,7 @@ static LRESULT CALLBACK editor_proc(HWND v, UINT msg, WPARAM wp, LPARAM lp, UINT
         }
         if (msg == WM_KEYDOWN && wp == VK_ESCAPE) { stop_count = 0; completion_view = NULL; }
         if (key_input) flush_completion(v);
-        if (key_input && wp == '\r' && dash_separator(v)) { suppressed_char[vi] = wp; return 0; }
+        if (key_input && wp == '\r' && comment_separator(v)) { suppressed_char[vi] = wp; return 0; }
         if (key_input && wp == '\r' && editable(v) && expand_exact_macro(v)) { suppressed_char[vi] = wp; return 0; }
         if (key_input && editable(v) && accept_completion(v)) { suppressed_char[vi] = wp; return 0; }
         if (key_input && wp == '\t' && stop_count && snippet_view == v && snippet_doc == buffer()) {

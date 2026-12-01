@@ -208,6 +208,39 @@ function Assert-SqlEnter([IntPtr]$View) {
     if ((Sci 2006) -ne $length -or (Sci 2159)) { throw 'SQL Enter probe did not restore the fixture.' }
 }
 
+function Assert-SectionTyping([IntPtr]$View) {
+    function Sci([int]$Message, [int]$W = 0, [int]$L = 0) {
+        [WorkspaceProbe]::SendMessage($View, $Message, $W, $L).ToInt32()
+    }
+    $length = Sci 2006
+    $caret = Sci 2008
+    $anchor = Sci 2009
+    $eol = @("`r`n", "`r", "`n")[(Sci 2030)] # SCI_GETEOLMODE
+    Sci 2078 | Out-Null # Group the typing probe for cleanup.
+    try {
+        Sci 2160 $length $length | Out-Null
+        Sci 2329 | Out-Null
+        $start = Sci 2008
+        foreach ($mark in @('=', '#')) {
+            foreach ($ch in ($mark * 4).ToCharArray()) { Sci 0x0102 ([int]$ch) | Out-Null }
+            Sci 0x0100 13 | Out-Null
+            Sci 0x0102 13 | Out-Null
+        }
+        foreach ($ch in '# Title'.ToCharArray()) { Sci 0x0102 ([int]$ch) | Out-Null }
+        $border = '/* ' + ('=' * 90) + ' */'
+        $expected = @(('*' + ('=' * 196) + ';'), ('*' + ('#' * 196) + ';'), $border, '/* # Title */', $border) -join $eol
+        $actual = -join ($start..((Sci 2006) - 1) | ForEach-Object { [char](Sci 2007 $_) })
+        if ($actual -cne $expected -or (Sci 2008) -ne $start + $expected.IndexOf('Title') + 5) {
+            throw 'Separator Enter or framed heading Space produced incorrect text or caret placement.'
+        }
+    } finally {
+        Sci 2079 | Out-Null
+        if (Sci 2159) { Sci 2176 | Out-Null }
+        Sci 2160 $anchor $caret | Out-Null
+    }
+    if ((Sci 2006) -ne $length -or (Sci 2159)) { throw 'The section typing probe did not restore the fixture.' }
+}
+
 function Assert-Workspace([IntPtr]$Window, [int]$Mode) {
     $deadline = [DateTime]::UtcNow.AddSeconds(10)
     do {
@@ -554,6 +587,7 @@ try {
     & $styleCheck -EditorWindow $window -Document $first -EditorBackground $initialBackground -DeepBlack:$deepBlack -ReferenceProbe ([ref]$reference)
     Assert-SqlIndentation $window $reference.View
     Assert-SqlEnter $reference.View
+    Assert-SectionTyping $reference.View
     Assert-OutlineReadOnly $window $reference.View
     Assert-ProtectedFile $original
     Assert-OutlineGuides $window

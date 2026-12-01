@@ -257,6 +257,34 @@ static int append_entry(SASOutline *out, size_t *capacity,
     return 1;
 }
 
+static size_t hash_level(const char *body, size_t n)
+{
+    size_t level = 0;
+    while (level < n && body[level] == '#') ++level;
+    return level <= 6 && (level == n || horizontal_space(body[level])) ? level : 0;
+}
+
+static int append_heading_title(SASOutline *out, size_t *capacity, const char *text,
+                                const char *title, size_t n, size_t level, int line, int start_line)
+{
+    SASOutlineEntry *entry;
+    const char *markers = title;
+    if (level) {
+        title += level; n -= level; trim_horizontal(&title, &n);
+        if (!n) return 1; /* The user is still typing the title. */
+    }
+    if (!append_entry(out, capacity, level > 1 ? SAS_OUTLINE_SUBSECTION : SAS_OUTLINE_SECTION,
+                      title, n, line, -1)) return 0;
+    entry = &out->entries[out->count - 1];
+    entry->start_line = start_line;
+    if (level) {
+        entry->hash_heading = 1;
+        entry->level = (int)level;
+        entry->hash_offset = (size_t)(markers - text);
+    }
+    return 1;
+}
+
 static int ascii_word_equal(const char *p, size_t n, const char *word)
 {
     size_t i;
@@ -616,13 +644,12 @@ int sas_outline_parse_with_options(const char *text, size_t length,
                         }
                     }
                     if (block_style ? block_separator(bottom, minimum_equals) : separator(bottom, minimum_equals)) {
+                        size_t level = block_style ? hash_level(title, title_length) : 0;
                         if (line_number > INT_MAX - banner_lines ||
-                            !append_entry(out, &capacity, SAS_OUTLINE_SECTION,
-                                          title, title_length,
-                                          line_number + 1, -1))
+                            !append_heading_title(out, &capacity, text, title, title_length,
+                                                  level, line_number + 1, line_number))
                             goto failure;
-                        section_index = (int)out->count - 1;
-                        out->entries[section_index].start_line = line_number;
+                        if (!level) section_index = (int)out->count - 1;
                         offset = bottom.next;
                         line_number += banner_lines;
                         /* A block banner is comment whitespace. Preserve the
@@ -632,22 +659,12 @@ int sas_outline_parse_with_options(const char *text, size_t length,
                 }
             }
             {
-                const char *body; size_t n, hashes = 0;
-                if (block_body(current, &body, &n)) {
-                    while (hashes < n && body[hashes] == '#') ++hashes;
-                    if (hashes >= 1 && hashes <= 6 && hashes < n && horizontal_space(body[hashes])) {
-                        size_t hash_offset = (size_t)(body - text);
-                        body += hashes; n -= hashes; trim_horizontal(&body, &n);
-                        if (n) {
-                            if (!append_entry(out, &capacity, hashes == 1 ? SAS_OUTLINE_SECTION : SAS_OUTLINE_SUBSECTION,
-                                              body, n, line_number, -1)) goto failure;
-                            out->entries[out->count - 1].level = (int)hashes;
-                            out->entries[out->count - 1].hash_heading = 1;
-                            out->entries[out->count - 1].hash_offset = hash_offset;
-                            scan_line(current, &state);
-                            goto next_line;
-                        }
-                    }
+                const char *body; size_t n, level;
+                if (block_body(current, &body, &n) && (level = hash_level(body, n)) != 0) {
+                    if (!append_heading_title(out, &capacity, text, body, n, level,
+                                              line_number, line_number)) goto failure;
+                    scan_line(current, &state);
+                    goto next_line;
                 }
             }
             if (framed_block_title(current, minimum_stars, &title, &title_length)) {

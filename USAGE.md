@@ -8,6 +8,10 @@ Press **Alt+Shift+R** or check **Read only** in the Windows outline to lock the 
 
 SAS Outline shows section comments in a dockable Notepad++ panel. It recognizes separator comments, star banners, and `#` hierarchy markers inside SAS block comments. The marker syntax remains valid SAS comments and is hidden from the displayed outline labels.
 
+On a blank SAS line in Windows, type `#` and press **Space**. The editor adds two borders of 90 equals signs and places the caret inside the middle comment. Type the title there. Use `##` through `######` followed by **Space** for single-line subheadings.
+
+For a separator, type `----`, `====`, or `####` on its own line between statements and press **Enter**. The editor uses at least 196 of the typed character in a SAS statement comment and starts the next line at the same indentation.
+
 The following single SAS statement comment also creates a level-one (`#`) section named `2. DATA IMPORTING`. Both borders must meet the configured minimum equals count, and the semicolon belongs only on the final border:
 
 ```sas
