@@ -36,6 +36,7 @@ Get-ChildItem -LiteralPath $officialRoot -File|ForEach-Object{Copy-Item -Literal
 foreach($folder in @('autoCompletion','functionList','localization','themes','userDefineLangs')){
     Copy-Item -LiteralPath (Join-Path $officialRoot $folder) -Destination $stageRoot -Recurse
 }
+& (Join-Path $taskRoot 'portable/Build-SasEditor.ps1') -SourceZip $SourceZip -BuildDirectory (Join-Path $runRoot 'editor') -Destination (Join-Path $stageRoot 'notepad++.exe')
 # Notepad++ seeds each fresh portable profile from these model files.
 $languagePath = Join-Path $stageRoot 'langs.model.xml'
 $languages = [System.Xml.XmlDocument]::new()
@@ -109,7 +110,8 @@ Set-Content -LiteralPath (Join-Path $stageRoot 'README-Portable.txt') -Value $gu
 $sourceNote=@'
 SAS Outline 2.47 and PortableLauncher.cs are distributed under GNU GPL version 3.
 This folder includes the plugin source, build scripts, and synthetic tests.
-notepad-plus-plus-8.9.8-source.zip is the matching source for the unmodified official Notepad++ binary.
+The editor is built from notepad-plus-plus-8.9.8-source.zip with portable/LexSAS.cxx.
+The build command is in portable/Build-SasEditor.ps1.
 TinyCC and winapi-full retain the notices inside their included archives.
 '@
 Set-Content -LiteralPath (Join-Path $sourceRoot 'BUILD-AND-NOTICES.txt') -Value $sourceNote -Encoding UTF8

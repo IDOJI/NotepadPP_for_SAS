@@ -2,6 +2,13 @@
   "product": "Notepad++ for SAS Portable (Windows x64)",
   "versions": [
     {
+      "version": "2.80",
+      "date": "2026-12-01",
+      "changes": [
+        "The Windows editor highlights both kinds of SAS string literals, including doubled quotes and multiline text. A double quote inside a single-quoted COMPRESS argument now leaves following statements and strings correctly colored."
+      ]
+    },
+    {
       "version": "2.79",
       "date": "2026-11-30",
       "changes": [

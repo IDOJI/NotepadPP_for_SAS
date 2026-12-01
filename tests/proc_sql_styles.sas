@@ -38,3 +38,24 @@ quit;
 
 LIBNAME /* edit probe */
     TABLE clear;
+
+data _null_;
+    cleaned = compress("example", '"', "");
+    note = 'it''s a "quoted" value';
+    message = "say ""hello"" to O'Brien";
+    lines = 'first "line
+second ''line''';
+    empty = '';
+run;
+%let apostrophe = %str(%');
+%* Reporter's note about "quotes";
+proc contents data=work.example noprint; run;
+data work.quote_check; set work.example; if name="GROUP"; run;
+data work.people;
+    input name $40.;
+    datalines4;
+O'Brien
+a record with an unmatched "
+;;;;
+run;
+proc print data=work.people; run;

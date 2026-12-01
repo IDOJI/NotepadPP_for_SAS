@@ -118,7 +118,19 @@ Assert-ContextStyle 'as DM' 2 6 3
 Assert-ContextStyle 'DM.id' 2 6
 Assert-ContextStyle 'left(comment)' 4 3
 Assert-ContextStyle 'right(quoted)' 5 7
-Assert-ContextStyle 'left(literal)' 4 15
+Assert-ContextStyle 'left(literal)' 4 7
+Assert-TokenStyle 7 @('''"''', '''it''''s a "quoted" value''', '"say ""hello"" to O''Brien"', '"GROUP"')
+Assert-ContextStyle "empty = ''" 2 7 8
+Assert-TokenStyle 7 @("second ''line'''")
+Assert-ContextStyle 'proc contents data=work.example' 4 15
+Assert-ContextStyle 'data work.quote_check' 4 15
+Assert-ContextStyle 'if name="GROUP"' 2 15
+Assert-ContextStyle 'proc print data=work.people' 4 15
+# Re-enter a multiline single-quoted string in the middle of its second line.
+$insideLiteral = Get-TokenPosition 'second ''''line'
+[SasStyleProbe]::SendMessage($view, 4003, ($insideLiteral + 9), -1) | Out-Null
+Assert-TokenStyle 7 @("second ''line'''")
+Assert-ContextStyle 'proc contents data=work.example' 4 15
 Assert-ContextStyle 'LIBNAME TABLE' 7 15
 foreach ($name in 'RAW', 'STAT', 'TEMP', 'TABLE') {
     Assert-ContextStyle "LIBNAME $name" $name.Length 6 8
