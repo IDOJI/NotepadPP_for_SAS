@@ -704,6 +704,34 @@ static void test_minimal_subsection_nesting(void)
     }
 }
 
+static void test_subsection_depths(void)
+{
+    const char *hashes = "######";
+    char original[256], expected[256];
+    int from, parent;
+    editing_enabled = 1;
+    source = edit_text;
+    for (from = 2; from <= 6; ++from) {
+        for (parent = 2; parent <= 5; ++parent) {
+            HTREEITEM target;
+            int groups = undo_groups;
+            sprintf(original, "/* # From */\n/* %.*s Move */\nm=1;\n/* # To */\n/* %.*s Parent */\np=2;\n",
+                from, hashes, parent, hashes);
+            sprintf(expected, "/* # From */\n/* # To */\n/* %.*s Parent */\np=2;\n/* %.*s Move */\nm=1;\n",
+                parent, hashes, parent + 1, hashes);
+            strcpy(edit_text, original);
+            event(SCN_MODIFIED, SC_MOD_INSERTTEXT);
+            commands[0].function();
+            commands[1].function();
+            drag_items(child_of(root_at(0)), child_of(root_at(1)), 0, DROP_CENTER);
+            target = child_of(root_at(1));
+            check(!strcmp(edit_text, expected) && !strcmp(undo_text, original) &&
+                undo_groups == groups + 1 && label_is(child_of(target), L"Move"),
+                "every hash subsection depth can move into every supported subsection parent depth");
+        }
+    }
+}
+
 int main(int argc, char **argv)
 {
     static const char fixture[] =
@@ -829,6 +857,7 @@ int main(int argc, char **argv)
     if (minimal) {
         test_minimal_drag();
         test_minimal_subsection_nesting();
+        test_subsection_depths();
         event(NPPN_SHUTDOWN, 0);
         goto unload_plugin;
     }
