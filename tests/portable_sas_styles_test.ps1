@@ -126,6 +126,20 @@ Assert-ContextStyle 'proc contents data=work.example' 4 15
 Assert-ContextStyle 'data work.quote_check' 4 15
 Assert-ContextStyle 'if name="GROUP"' 2 15
 Assert-ContextStyle 'proc print data=work.people' 4 15
+Assert-ContextStyle 'vAlUe VISIT' 5 15
+Assert-ContextStyle 'vAlUe VISIT' 5 6 6
+Assert-ContextStyle 'value value 1' 5 15
+Assert-ContextStyle 'value value 1' 5 6 6
+Assert-ContextStyle 'invalue visit_in' 7 15
+Assert-ContextStyle 'picture visit_pic' 7 15
+Assert-TokenStyle 7 @('"등록"', '"VALUE text"')
+Assert-ContextStyle 'value = 1;' 5 6
+Assert-ContextStyle 'picture = value;' 7 6
+# Incremental styling restores PROC FORMAT context when it starts inside a statement.
+$formatStatement = Get-TokenPosition 'vAlUe VISIT'
+[SasStyleProbe]::SendMessage($view, 4003, ($formatStatement + 2), -1) | Out-Null
+Assert-ContextStyle 'vAlUe VISIT' 5 15
+Assert-ContextStyle 'vAlUe VISIT' 5 6 6
 # Re-enter a multiline single-quoted string in the middle of its second line.
 $insideLiteral = Get-TokenPosition 'second ''''line'
 [SasStyleProbe]::SendMessage($view, 4003, ($insideLiteral + 9), -1) | Out-Null

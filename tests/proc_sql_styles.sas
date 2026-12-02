@@ -59,3 +59,18 @@ a record with an unmatched "
 ;;;;
 run;
 proc print data=work.people; run;
+
+proc /* format options can span lines */
+    format;
+    /* # Common formats */
+    vAlUe VISIT
+        0 = "등록"
+        1 = "V1";
+    value value 1 = "VALUE text";
+    invalue visit_in 'V1' = 1 other = .;
+    picture visit_pic 0-9 = '09';
+run;
+data work.format_check;
+    value = 1;
+    picture = value;
+run;
