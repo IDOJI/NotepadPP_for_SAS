@@ -446,15 +446,21 @@ static void click_item(HTREEITEM item)
     else reset_jump();
 }
 
-static void drag_items(HTREEITEM from, HTREEITEM to, int mode, int into)
+enum { DROP_BOTTOM, DROP_CENTER, DROP_TOP };
+
+static void drag_items(HTREEITEM from, HTREEITEM to, int mode, int position)
 {
     RECT a, b;
     LPARAM target;
+    int y;
     if (!item_rectangle(from, &a) || !item_rectangle(to, &b)) {
         check(0, "drag endpoints are visible"); return;
     }
     SendMessageW(captured_tree, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(a.left + 2, a.top + 2));
-    target = MAKELPARAM(b.left + 2, into ? (b.top + b.bottom) / 2 : b.bottom - 2);
+    y = b.bottom - 2;
+    if (position == DROP_CENTER) y = (b.top + b.bottom) / 2;
+    if (position == DROP_TOP) y = b.top + 2;
+    target = MAKELPARAM(b.left + 2, y);
     SendMessageW(captured_tree, WM_MOUSEMOVE, MK_LBUTTON, target);
     if (mode == 1) SendMessageW(captured_tree, WM_KEYDOWN, VK_ESCAPE, 0);
     if (mode == 3) event(SCN_MODIFIED, SC_MOD_INSERTTEXT);
@@ -572,6 +578,8 @@ static void test_minimal_drag(void)
     const char *reordered = "/* # First */\n/* ### Skipped level */\n"
         "/* ## Sub B */\ny=2;\n/* ## Sub A */\n/* ### Child */\nx=1;\n"
         "/* # Second */\n/* ## Other */\nz=3;\n";
+    const char *across = "/* # First */\n/* ### Skipped level */\n/* ## Sub B */\ny=2;\n"
+        "/* # Second */\n/* ## Other */\nz=3;\n/* ## Sub A */\n/* ### Child */\nx=1;\n";
     HTREEITEM first, second, skipped, a, b;
     editing_enabled = 1;
     source = edit_text;
@@ -589,16 +597,51 @@ static void test_minimal_drag(void)
     drag_items(first, second, 0, 1);
     check(!strcmp(edit_text, original) && replacement_calls == 0 && drag_highlights == 0 && drag_insert_marks == 0,
         "minimal workspace rejects a title-center drop without displaying a drop target");
-    drag_items(a, child_of(second), 0, 0);
     drag_items(a, skipped, 0, 0);
     check(!strcmp(edit_text, original) && replacement_calls == 0 && drag_highlights == 0 && drag_insert_marks == 0,
-        "minimal workspace rejects row-edge drops across parents or heading levels");
+        "minimal workspace rejects moving a subsection onto a deeper heading");
 
     SendDlgItemMessageW(captured_panel, 205, BM_SETCHECK, BST_UNCHECKED, 0);
     drag_items(a, b, 0, 0);
     check(!strcmp(edit_text, reordered) && replacement_calls == 1 && undo_groups == 1 &&
         !strcmp(undo_text, original) && drag_highlights == 0 && drag_insert_marks == 2,
         "minimal workspace reorders a sibling and its subtree together in one undo group");
+    skipped = child_of(root_at(0));
+    b = TreeView_GetNextSibling(captured_tree, skipped);
+    a = TreeView_GetNextSibling(captured_tree, b);
+    drag_items(a, b, 0, DROP_CENTER);
+    check(!strcmp(edit_text, original) && !strcmp(undo_text, reordered) && undo_groups == 2,
+        "dropping on the middle of the previous level-two peer moves the subtree above it");
+
+    a = TreeView_GetNextSibling(captured_tree, child_of(root_at(0)));
+    drag_items(a, child_of(root_at(1)), 0, DROP_CENTER);
+    a = TreeView_GetNextSibling(captured_tree, child_of(root_at(1)));
+    check(!strcmp(edit_text, across) && !strcmp(undo_text, original) && undo_groups == 3 &&
+        label_is(a, L"Sub A") && label_is(child_of(a), L"Child"),
+        "dropping on a later level-two peer moves the section and its child across parents");
+
+    first = root_at(0);
+    SendMessageW(captured_tree, TVM_EXPAND, TVE_COLLAPSE, (LPARAM)first);
+    drag_items(a, first, 0, DROP_CENTER);
+    check(!strcmp(edit_text, reordered) && !strcmp(undo_text, across) && undo_groups == 4 &&
+        (item_state(root_at(0)) & TVIS_EXPANDED),
+        "dropping on a collapsed parent appends the subsection and opens the destination");
+    {
+        const char *empty_parent = "/* # Empty */\r\n/* # Filled */\r\n"
+            "/* ## Move */\r\nx=1;\r\n/* ## Stay */\r\ny=2;";
+        const char *moved = "/* # Empty */\r\n/* ## Move */\r\nx=1;\r\n"
+            "/* # Filled */\r\n/* ## Stay */\r\ny=2;";
+        strcpy(edit_text, empty_parent);
+        event(SCN_MODIFIED, SC_MOD_INSERTTEXT);
+        commands[0].function();
+        commands[1].function();
+        drag_items(child_of(root_at(1)), root_at(0), 0, DROP_CENTER);
+        check(!strcmp(edit_text, moved) && !strcmp(undo_text, empty_parent) &&
+            label_is(child_of(root_at(0)), L"Move"), "a titled subsection can move into an empty parent");
+        drag_items(child_of(root_at(0)), child_of(root_at(1)), 0, DROP_TOP);
+        check(!strcmp(edit_text, empty_parent) && !strcmp(undo_text, moved) && undo_groups == 6,
+            "the upper edge inserts before a peer in another parent and preserves CRLF");
+    }
     SetWindowLongPtrW(captured_tree, GWLP_WNDPROC, (LONG_PTR)drag_probe_previous);
 }
 

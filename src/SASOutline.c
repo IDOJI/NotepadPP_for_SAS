@@ -754,8 +754,18 @@ static LRESULT tree_action(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                         drop_placement = hit.pt.y >= (row.top + row.bottom) / 2 ?
                             SAS_OUTLINE_AFTER : SAS_OUTLINE_BEFORE;
                         if (compact) {
-                            if (!middle && source->parent_index == target->parent_index && source->level == target->level)
+                            int hash_subsection = source->hash_heading && source->level == 2;
+                            if (source->level == target->level && (hash_subsection ||
+                                (!middle && source->parent_index == target->parent_index))) {
                                 drop_item = hit.hItem;
+                                if (middle)
+                                    drop_placement = src.lParam < dst.lParam ? SAS_OUTLINE_AFTER : SAS_OUTLINE_BEFORE;
+                            } else if (hash_subsection && target->level == 1 && middle &&
+                                       (hit.flags & TVHT_ONITEMLABEL)) {
+                                drop_item = hit.hItem;
+                                drop_placement = SAS_OUTLINE_INTO;
+                                into_section = 1;
+                            }
                         } else if (source->hash_heading && (hit.flags & TVHT_ONITEMLABEL) && middle) {
                             if (checked_nest_target != hit.hItem) {
                                 checked_nest_target = hit.hItem;

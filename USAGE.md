@@ -36,7 +36,9 @@ These headings nest below the preceding level-one section. Thin branches in the 
 
 Outline headings default to 15 points. Choose **⋯ > Outline Font Size** to change the size. Windows keeps the saved size when you update. Right-click a heading to rename/delete it, exclude it from Expand All, or copy its complete code block including descendants.
 
-In the minimal workspace, drag a heading to the top or bottom edge of another heading at the same depth under the same parent. The insertion line marks where the full section, including its descendants, will move. Reordering preserves the hierarchy.
+In the minimal workspace, drag a heading to the top or bottom edge of a sibling to place it before or after that sibling. The insertion line shows the drop position. The section’s code and descendants move together.
+
+To move a `/* ## Title */` subsection, you can also drop it on another level-two row under any parent. Dropping on the middle of the row places the subsection before that row when dragging up and after it when dragging down. To make it the last subsection of a `#` section, drop it on the middle of the parent title. The parent title highlights and accepts the drop even when collapsed or empty.
 
 Right-click a `#` heading and choose **# 추가 (한 단계 아래)** or **# 제거 (한 단계 위)** to change its level in place. The commands adjust descendants by default. Clear **Adjust Child Heading Levels** in the **⋯** menu to change only the selected title. A change is refused if it would push any affected title outside levels 1–6 or require changing a legacy heading's level. Each successful change can be undone in one step.
 

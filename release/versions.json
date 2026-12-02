@@ -2,6 +2,13 @@
   "product": "Notepad++ for SAS Portable (Windows x64)",
   "versions": [
     {
+      "version": "2.94",
+      "date": "2026-12-02",
+      "changes": [
+        "Drag a named ## subsection onto another level-two row to reorder it, or onto a # title to move it under that parent with its code and descendants."
+      ]
+    },
+    {
       "version": "2.93",
       "date": "2026-12-02",
       "changes": [
