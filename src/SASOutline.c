@@ -801,15 +801,98 @@ static int can_toggle_read_only(void) {
     return state != (UINT)-1 && !(state & (MF_GRAYED | MF_DISABLED));
 }
 
-static void use_panel_checkbox_colors(HWND checkbox) {
-    /* Classic checkbox drawing honors the outline's WM_CTLCOLORSTATIC text color,
-       including when the editor palette is dark and the Windows theme is light. */
-    HMODULE themes = GetModuleHandleW(L"uxtheme.dll");
-    if (themes) {
-        typedef HRESULT (WINAPI *SetWindowThemeFn)(HWND, LPCWSTR, LPCWSTR);
-        SetWindowThemeFn set_theme = (SetWindowThemeFn)GetProcAddress(themes, "SetWindowTheme");
-        if (set_theme) set_theme(checkbox, L"", L"");
+static void paint_read_only_check(HWND hwnd, HDC dc) {
+    RECT bounds, highlight, box, label;
+    wchar_t caption[32];
+    SIZE caption_size = {0};
+    LRESULT state = SendMessageW(hwnd, BM_GETSTATE, 0, 0);
+    int checked = (state & BST_CHECKED) != 0;
+    int pressed = (state & BST_PUSHED) != 0;
+    int enabled = IsWindowEnabled(hwnd);
+    int dpi = GetDeviceCaps(dc, LOGPIXELSY);
+    int padding = MulDiv(4, dpi, 96);
+    int box_size = MulDiv(16, dpi, 96);
+    int saved = SaveDC(dc);
+    int length = GetWindowTextW(hwnd, caption, sizeof(caption) / sizeof(caption[0]));
+    HFONT font = (HFONT)SendMessageW(hwnd, WM_GETFONT, 0, 0);
+    HBRUSH fill;
+    COLORREF foreground = enabled ? text_color : GetSysColor(COLOR_GRAYTEXT);
+
+    GetClientRect(hwnd, &bounds);
+    FillRect(dc, &bounds, sidebar_brush ? sidebar_brush : GetSysColorBrush(COLOR_BTNFACE));
+    SelectObject(dc, font ? font : GetStockObject(DEFAULT_GUI_FONT));
+    GetTextExtentPoint32W(dc, caption, length, &caption_size);
+    box.left = padding;
+    box.top = (bounds.bottom - box_size) / 2;
+    box.right = box.left + box_size;
+    box.bottom = box.top + box_size;
+    label = bounds;
+    label.left = box.right + padding;
+    highlight = bounds;
+    highlight.top += padding / 2;
+    highlight.bottom -= padding / 2;
+    if (highlight.right > label.left + caption_size.cx + padding * 2)
+        highlight.right = label.left + caption_size.cx + padding * 2;
+    label.right = highlight.right - padding;
+
+    if (checked) {
+        if (high_contrast) {
+            FillRect(dc, &highlight, GetSysColorBrush(COLOR_HIGHLIGHT));
+            foreground = GetSysColor(COLOR_HIGHLIGHTTEXT);
+        } else {
+            fill = CreateSolidBrush(pressed ? RGB(244, 149, 35) : RGB(255, 174, 56));
+            FillRect(dc, &highlight, fill);
+            DeleteObject(fill);
+            foreground = RGB(38, 27, 18);
+        }
     }
+    DrawFrameControl(dc, &box, DFC_BUTTON, DFCS_BUTTONCHECK |
+        (checked ? DFCS_CHECKED : 0) | (pressed ? DFCS_PUSHED : 0) |
+        (enabled ? 0 : DFCS_INACTIVE));
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, foreground);
+    DrawTextW(dc, caption, length, &label, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
+    if ((state & BST_FOCUS) && !(SendMessageW(hwnd, WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS)) {
+        InflateRect(&highlight, -1, -1);
+        DrawFocusRect(dc, &highlight);
+    }
+    RestoreDC(dc, saved);
+}
+
+static LRESULT CALLBACK read_only_check_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
+    UINT_PTR id, DWORD_PTR data) {
+    LRESULT result;
+    (void)data;
+    switch (msg) {
+    case WM_PAINT: {
+        PAINTSTRUCT paint;
+        HDC dc = BeginPaint(hwnd, &paint);
+        paint_read_only_check(hwnd, dc);
+        EndPaint(hwnd, &paint);
+        return 0;
+    }
+    case WM_PRINTCLIENT:
+        paint_read_only_check(hwnd, (HDC)wp);
+        return 0;
+    case WM_ERASEBKGND:
+        return 1;
+    case WM_NCDESTROY:
+        RemoveWindowSubclass(hwnd, read_only_check_proc, id);
+        break;
+    }
+    /* Leave input, accessibility and the check state with the native button. */
+    result = DefSubclassProc(hwnd, msg, wp, lp);
+    switch (msg) {
+    case BM_SETCHECK:
+    case BM_SETSTATE:
+    case WM_ENABLE:
+    case WM_SETFOCUS:
+    case WM_KILLFOCUS:
+    case WM_UPDATEUISTATE:
+        InvalidateRect(hwnd, NULL, FALSE);
+        break;
+    }
+    return result;
 }
 
 static void sync_read_only(void) {
@@ -1604,7 +1687,7 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         read_only_check = CreateWindowExW(0, L"BUTTON", L"Read only",
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX, 0, 0, 0, 0,
             hwnd, (HMENU)READ_ONLY_ID, instance, NULL);
-        use_panel_checkbox_colors(read_only_check);
+        SetWindowSubclass(read_only_check, read_only_check_proc, READ_ONLY_ID, 0);
         SendMessageW(read_only_check, WM_SETFONT, (WPARAM)ui_font, TRUE);
         sync_read_only();
         font_label = CreateWindowExW(0, L"STATIC", L"Font", WS_CHILD | WS_VISIBLE,
