@@ -1735,6 +1735,7 @@ int main(int argc, char **argv)
         COLORREF light[] = {RGB(33,48,71),RGB(48,78,115),RGB(39,97,86),RGB(97,68,135),RGB(133,76,38),RGB(91,107,128)};
         COLORREF dark[] = {RGB(224,232,245),RGB(165,195,238),RGB(142,206,185),RGB(204,177,239),RGB(233,185,145),RGB(161,176,202)};
         HTREEITEM levels[6]; int depth; COLORREF saved;
+        COLORREF light_mark = TreeView_GetInsertMarkColor(captured_tree);
         source="x=1;\n/* # One */\n/* ## Two */\n/* ### Three */\n/* #### Four */\n/* ##### Five */\n/* ###### Six */\n";
         event(SCN_MODIFIED,SC_MOD_INSERTTEXT); commands[0].function(); caret_at_line(0);
         levels[0]=root_at(0);
@@ -1764,6 +1765,8 @@ int main(int argc, char **argv)
         caret_at_line(0);
         dark_editor = 1;
         event(NPPN_WORDSTYLESUPDATED, 0);
+        check(TreeView_GetInsertMarkColor(captured_tree) != light_mark,
+            "changing to a dark theme updates the outline drag insertion mark");
         for(depth=0;depth<6;++depth)
             check(item_colors(levels[depth],dark[depth],RGB(23,30,43)),
                 "hierarchy colors follow the dark tree surface");
@@ -1773,6 +1776,8 @@ int main(int argc, char **argv)
         SendMessageW(captured_tree,TVM_SELECTITEM,TVGN_DROPHILITE,0);
         dark_editor = 0;
         event(NPPN_WORDSTYLESUPDATED, 0);
+        check(TreeView_GetInsertMarkColor(captured_tree) == light_mark,
+            "switching back restores the light outline drag insertion mark");
         SendMessageW(captured_tree,TVM_SETBKCOLOR,0,saved);
     }
     {

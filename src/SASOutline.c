@@ -5,6 +5,7 @@
 #include <windows.h>
 #include <commctrl.h>
 #include <commdlg.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
@@ -123,6 +124,24 @@ static COLORREF mix_color(COLORREF base, COLORREF tone, int percent) {
                (GetBValue(base) * rest + GetBValue(tone) * percent) / 100);
 }
 
+static double linear_channel(BYTE channel) {
+    double value = channel / 255.0;
+    return value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4);
+}
+
+static double relative_luminance(COLORREF color) {
+    return 0.2126 * linear_channel(GetRValue(color)) +
+           0.7152 * linear_channel(GetGValue(color)) +
+           0.0722 * linear_channel(GetBValue(color));
+}
+
+static COLORREF insert_mark_color(COLORREF background, COLORREF accent) {
+    double bg = relative_luminance(background) + 0.05;
+    double ink = relative_luminance(accent) + 0.05;
+    if (ink >= 4.5 * bg || bg >= 4.5 * ink) return accent;
+    return 1.05 / bg >= bg / 0.05 ? RGB(255,255,255) : RGB(0,0,0);
+}
+
 static void apply_panel_colors(HWND hwnd) {
     HWND view = active_view();
     COLORREF surface = (COLORREF)SendMessageW(view, SCI_STYLEGETBACK, STYLE_DEFAULT, 0);
@@ -168,6 +187,8 @@ static void apply_panel_colors(HWND hwnd) {
     SendMessageW(tree, TVM_SETTEXTCOLOR, 0, foreground);
     SendMessageW(tree, TVM_SETLINECOLOR, 0,
         high_contrast ? GetSysColor(COLOR_BTNTEXT) : mix_color(background, foreground, 45));
+    SendMessageW(tree, TVM_SETINSERTMARKCOLOR, 0,
+        high_contrast ? GetSysColor(COLOR_BTNTEXT) : insert_mark_color(background, accent_color));
     RedrawWindow(hwnd, NULL, NULL, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
 }
 

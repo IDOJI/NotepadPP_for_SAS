@@ -116,6 +116,14 @@ public static class WorkspaceProbe {
         }, IntPtr.Zero);
         return panel;
     }
+    private static double LinearChannel(int value) {
+        double channel = (value & 255) / 255.0;
+        return channel <= 0.04045 ? channel / 12.92 : Math.Pow((channel + 0.055) / 1.055, 2.4);
+    }
+    public static double Luminance(int colorRef) {
+        return 0.2126 * LinearChannel(colorRef) + 0.7152 * LinearChannel(colorRef >> 8)
+            + 0.0722 * LinearChannel(colorRef >> 16);
+    }
     public static bool ReadOnlyHasExpectedPixels(IntPtr button, bool locked) {
         Rect bounds;
         if (!GetClientRect(button, out bounds) || bounds.Right < 48 || bounds.Bottom < 16)
@@ -411,6 +419,13 @@ function Assert-OutlineGuides([IntPtr]$Window) {
     $background = [WorkspaceProbe]::SendMessage($tree, 0x111f, 0, 0).ToInt32() # TVM_GETBKCOLOR
     $line = [WorkspaceProbe]::SendMessage($tree, 0x1129, 0, 0).ToInt32() # TVM_GETLINECOLOR
     if ($line -eq -1 -or $line -eq $background) { throw 'The outline guide color does not follow the active palette.' }
+    $mark = [WorkspaceProbe]::SendMessage($tree, 0x1126, 0, 0).ToInt32() # TVM_GETINSERTMARKCOLOR
+    $markLight = [WorkspaceProbe]::Luminance($mark) + 0.05
+    $bgLight = [WorkspaceProbe]::Luminance($background) + 0.05
+    $ratio = [Math]::Max($markLight, $bgLight) / [Math]::Min($markLight, $bgLight)
+    if ($mark -lt 0 -or $background -lt 0 -or $ratio -lt 4.5) {
+        throw "Outline drag insertion mark $mark on background $background has contrast $ratio (expected at least 4.5)."
+    }
 }
 
 function Assert-ProtectedFile($Editor) {
