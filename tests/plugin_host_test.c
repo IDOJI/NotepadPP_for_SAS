@@ -1844,14 +1844,26 @@ int main(int argc, char **argv)
         SendMessageW(captured_tree,TVM_SETBKCOLOR,0,saved);
     }
     {
-        const char *titles[]={"/* # One @ */","/* ## Two @ @ */","/* ### Three @@@ */","/* #### Four @@@@ */","/* ##### Many @@@@@@@ */"};
-        COLORREF colors[]={RGB(200,40,40),RGB(53,224,208),RGB(186,255,70),RGB(255,112,189),RGB(194,154,255)};
-        const wchar_t *labels[]={L"One",L"Two",L"Three",L"Four",L"Many"};
-        int i;
-        for(i=0;i<5;++i) {
-            source=titles[i];event(SCN_MODIFIED,SC_MOD_INSERTTEXT);commands[0].function();caret_at_line(0);
-            check(item_colors(root_at(0),i==0 ? RGB(255,255,255) : RGB(24,24,40),colors[i]) && highlighted(root_at(0)),"at-sign count controls pop background at every hierarchy while current red dot remains");
-            check(label_is(root_at(0),labels[i]),"all color markers are hidden including separated and trailing markers");
+        const struct { const char *source; const wchar_t *label; COLORREF color; } cases[] = {
+            {"/* # One @ */", L"One", RGB(200,40,40)},
+            {"/* ## Two @ @ */", L"Two", RGB(53,224,208)},
+            {"/* ### Three @@@ */", L"Three", RGB(186,255,70)},
+            {"/* #### Four @@@@ */", L"Four", RGB(255,112,189)},
+            {"/* ##### @@@@@ Section */", L"Section", RGB(255,174,56)},
+            {"/* ##### @@@@@@ Section */", L"Section", RGB(194,154,255)},
+            {"/* ###### Many @@@@@@@ */", L"Many", RGB(194,154,255)}
+        };
+        size_t i;
+        for (i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+            COLORREF ink = i == 0 ? RGB(255,255,255) : RGB(24,24,40);
+            source = cases[i].source;
+            event(SCN_MODIFIED, SC_MOD_INSERTTEXT);
+            commands[0].function();
+            caret_at_line(0);
+            check(item_colors(root_at(0), ink, cases[i].color) && highlighted(root_at(0)),
+                "marker count sets the title background and preserves the current-section dot");
+            check(label_is(root_at(0), cases[i].label),
+                "outline labels hide all markers, including separated and trailing ones");
         }
     }
     {

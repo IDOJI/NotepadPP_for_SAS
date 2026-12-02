@@ -233,14 +233,17 @@ static void paint_panel_button(const DRAWITEMSTRUCT *item) {
     SelectObject(dc, old_font);
 }
 
-static int title_at_count(const char *title) {
-    int count=0;
-    for(;*title && count<5;++title) if(*title=='@') ++count;
+static const COLORREF title_highlight_colors[] = {
+    RGB(200,40,40), RGB(53,224,208), RGB(186,255,70),
+    RGB(255,112,189), RGB(255,174,56), RGB(194,154,255)
+};
+
+static size_t title_at_count(const char *title) {
+    size_t count = 0;
+    const size_t limit = sizeof(title_highlight_colors) / sizeof(title_highlight_colors[0]);
+    for (; *title && count < limit; ++title)
+        if (*title == '@') ++count;
     return count;
-}
-static COLORREF at_highlight_color(int count) {
-    static const COLORREF colors[]={RGB(200,40,40),RGB(53,224,208),RGB(186,255,70),RGB(255,112,189),RGB(194,154,255)};
-    return colors[count>5 ? 4 : count-1];
 }
 
 static COLORREF hierarchy_text_color(int level, COLORREF background) {
@@ -1875,10 +1878,10 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                             if (background == CLR_NONE || background == CLR_DEFAULT) background = GetSysColor(COLOR_WINDOW);
                             draw->clrText = hierarchy_text_color(level, background);
                             draw->clrTextBk = background;
-                            int at_count=title_at_count(outline.entries[painted.lParam].title);
+                            size_t at_count = title_at_count(outline.entries[painted.lParam].title);
                             if (at_count) {
                                 draw->clrText = at_count==1 ? RGB(255,255,255) : RGB(24,24,40);
-                                draw->clrTextBk = at_highlight_color(at_count);
+                                draw->clrTextBk = title_highlight_colors[at_count - 1];
                             }
                             draw->nmcd.uItemState &= ~CDIS_HOT;
                             result = CDRF_NEWFONT;

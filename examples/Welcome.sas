@@ -29,7 +29,8 @@
 /* ## @@ Teal */
 /* ### @@@ Lime */
 /* #### @@@@ Pink */
-/* ##### @@@@@ Purple */
+/* ##### @@@@@ Orange */
+/* ###### @@@@@@ Purple */
 
 /* # Work with the outline */
 /* ## Find a section */

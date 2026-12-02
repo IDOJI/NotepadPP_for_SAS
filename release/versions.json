@@ -2,6 +2,13 @@
   "product": "Notepad++ for SAS Portable (Windows x64)",
   "versions": [
     {
+      "version": "2.95",
+      "date": "2026-12-02",
+      "changes": [
+        "Highlight outline titles with five @ signs in orange. Six or more @ signs use purple."
+      ]
+    },
+    {
       "version": "2.94",
       "date": "2026-12-02",
       "changes": [
