@@ -596,10 +596,10 @@ static void test_minimal_drag(void)
 
     drag_items(first, second, 0, 1);
     check(!strcmp(edit_text, original) && replacement_calls == 0 && drag_highlights == 0 && drag_insert_marks == 0,
-        "minimal workspace rejects a title-center drop without displaying a drop target");
+        "top-level sections use row edges for reordering in the minimal workspace");
     drag_items(a, skipped, 0, 0);
     check(!strcmp(edit_text, original) && replacement_calls == 0 && drag_highlights == 0 && drag_insert_marks == 0,
-        "minimal workspace rejects moving a subsection onto a deeper heading");
+        "a row edge at a different depth is not a sibling insertion point");
 
     SendDlgItemMessageW(captured_panel, 205, BM_SETCHECK, BST_UNCHECKED, 0);
     drag_items(a, b, 0, 0);
@@ -609,12 +609,12 @@ static void test_minimal_drag(void)
     skipped = child_of(root_at(0));
     b = TreeView_GetNextSibling(captured_tree, skipped);
     a = TreeView_GetNextSibling(captured_tree, b);
-    drag_items(a, b, 0, DROP_CENTER);
+    drag_items(a, b, 0, DROP_TOP);
     check(!strcmp(edit_text, original) && !strcmp(undo_text, reordered) && undo_groups == 2,
-        "dropping on the middle of the previous level-two peer moves the subtree above it");
+        "dropping on the upper edge of the previous level-two peer moves the subtree above it");
 
     a = TreeView_GetNextSibling(captured_tree, child_of(root_at(0)));
-    drag_items(a, child_of(root_at(1)), 0, DROP_CENTER);
+    drag_items(a, child_of(root_at(1)), 0, DROP_BOTTOM);
     a = TreeView_GetNextSibling(captured_tree, child_of(root_at(1)));
     check(!strcmp(edit_text, across) && !strcmp(undo_text, original) && undo_groups == 3 &&
         label_is(a, L"Sub A") && label_is(child_of(a), L"Child"),
@@ -643,6 +643,65 @@ static void test_minimal_drag(void)
             "the upper edge inserts before a peer in another parent and preserves CRLF");
     }
     SetWindowLongPtrW(captured_tree, GWLP_WNDPROC, (LONG_PTR)drag_probe_previous);
+}
+
+static void test_minimal_subsection_nesting(void)
+{
+    const char *original = "/* # Left */\r\n/* ## Move @@@@@ */\r\nm=1;\r\n/* ### Detail */\r\nd=2;\r\n"
+        "/* # Right */\r\n/* ## Target */\r\n/* ### Existing */\r\ne=3;\r\n";
+    const char *nested = "/* # Left */\r\n/* # Right */\r\n/* ## Target */\r\n/* ### Existing */\r\ne=3;\r\n"
+        "/* ### Move @@@@@ */\r\nm=1;\r\n/* #### Detail */\r\nd=2;\r\n";
+    const char *deeper = "/* # Left */\r\n/* # Right */\r\n/* ## Target */\r\n/* ### Existing */\r\ne=3;\r\n"
+        "/* #### Move @@@@@ */\r\nm=1;\r\n/* ##### Detail */\r\nd=2;\r\n";
+    int groups = undo_groups;
+    HTREEITEM move, target, existing;
+    editing_enabled = 1;
+    source = edit_text;
+    strcpy(edit_text, original);
+    event(SCN_MODIFIED, SC_MOD_INSERTTEXT);
+    commands[0].function();
+    commands[1].function();
+    move = child_of(root_at(0));
+    target = child_of(root_at(1));
+    drag_items(move, child_of(move), 0, DROP_CENTER);
+    check(!strcmp(edit_text, original) && undo_groups == groups, "cannot nest a subsection inside its own descendant");
+    TreeView_Expand(captured_tree, target, TVE_COLLAPSE);
+    drag_items(move, target, 0, DROP_CENTER);
+    target = child_of(root_at(1));
+    existing = child_of(target);
+    move = TreeView_GetNextSibling(captured_tree, existing);
+    check(!strcmp(edit_text, nested) && !strcmp(undo_text, original) && undo_groups == groups + 1 &&
+        (item_state(target) & TVIS_EXPANDED) && label_is(move, L"Move") && label_is(child_of(move), L"Detail"),
+        "center drop nests ## under another ## after its existing child, shifting the whole subtree");
+    drag_items(move, existing, 0, DROP_CENTER);
+    existing = child_of(child_of(root_at(1)));
+    move = child_of(existing);
+    check(!strcmp(edit_text, deeper) && !strcmp(undo_text, nested) && undo_groups == groups + 2 &&
+        label_is(move, L"Move") && label_is(child_of(move), L"Detail"),
+        "center drop nests ### under another ### even when only the hash levels need to change");
+    drag_items(move, root_at(0), 0, DROP_CENTER);
+    check(!strcmp(edit_text, original) && !strcmp(undo_text, deeper) && undo_groups == groups + 3,
+        "a deep subtree can also move to a shallower parent with its relative levels intact");
+
+    {
+        const char *branches = "/* # Left */\n/* ## One */\n/* ### A */\na=1;\n"
+            "/* # Right */\n/* ## Two */\n/* ### B */\n/* ###### Leaf */\nb=2;\n";
+        const char *after_peer = "/* # Left */\n/* ## One */\n"
+            "/* # Right */\n/* ## Two */\n/* ### B */\n/* ###### Leaf */\nb=2;\n/* ### A */\na=1;\n";
+        strcpy(edit_text, branches);
+        event(SCN_MODIFIED, SC_MOD_INSERTTEXT);
+        commands[0].function();
+        commands[1].function();
+        move = child_of(child_of(root_at(0)));
+        target = child_of(child_of(root_at(1)));
+        drag_items(move, child_of(target), 0, DROP_CENTER);
+        drag_items(target, move, 0, DROP_CENTER);
+        check(!strcmp(edit_text, branches) && undo_groups == groups + 3,
+            "a center drop that would exceed six levels leaves the entire branch intact");
+        drag_items(move, target, 0, DROP_BOTTOM);
+        check(!strcmp(edit_text, after_peer) && !strcmp(undo_text, branches) && undo_groups == groups + 4,
+            "the bottom edge moves a level-three peer after another parent's whole branch");
+    }
 }
 
 int main(int argc, char **argv)
@@ -769,6 +828,7 @@ int main(int argc, char **argv)
     if (!IsWindow(captured_tree)) return 2;
     if (minimal) {
         test_minimal_drag();
+        test_minimal_subsection_nesting();
         event(NPPN_SHUTDOWN, 0);
         goto unload_plugin;
     }

@@ -36,9 +36,9 @@ These headings nest below the preceding level-one section. Thin branches in the 
 
 Outline headings default to 15 points. Choose **⋯ > Outline Font Size** to change the size. Windows keeps the saved size when you update. Right-click a heading to rename/delete it, exclude it from Expand All, or copy its complete code block including descendants.
 
-In the minimal workspace, drag a heading to the top or bottom edge of a sibling to place it before or after that sibling. The insertion line shows the drop position. The section’s code and descendants move together.
+In the minimal workspace, drag a hash subsection (`##` through `######`) onto the middle of its new parent's row. When the parent title highlights, release to append the subsection after its existing children. A collapsed parent opens after the drop. For example, dropping `## Analysis` onto `## Results` changes it to `### Analysis` and its `### Tables` child to `#### Tables`. The code moves with the headings. The whole branch must fit within six levels. Press **Ctrl+Z** to undo the move.
 
-To move a `/* ## Title */` subsection, you can also drop it on another level-two row under any parent. Dropping on the middle of the row places the subsection before that row when dragging up and after it when dragging down. To make it the last subsection of a `#` section, drop it on the middle of the parent title. The parent title highlights and accepts the drop even when collapsed or empty.
+To keep a heading at the same level, drop it at the top or bottom edge of a sibling row. The insertion line indicates before or after. Hash subsections can also use the edges of same-level rows under another parent.
 
 Right-click a `#` heading and choose **# 추가 (한 단계 아래)** or **# 제거 (한 단계 위)** to change its level in place. The commands adjust descendants by default. Clear **Adjust Child Heading Levels** in the **⋯** menu to change only the selected title. A change is refused if it would push any affected title outside levels 1–6 or require changing a legacy heading's level. Each successful change can be undone in one step.
 
