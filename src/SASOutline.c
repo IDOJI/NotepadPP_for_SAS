@@ -52,6 +52,7 @@ static HHOOK reveal_hook;
 static HWND search_box, collapse_button, expand_button, expand_current_button;
 static HWND expand_limit_combo, compact_button, depth_button, theme_button, template_button;
 static HWND read_only_check;
+static int read_only_checked;
 static int compact, current_mode, has_notice;
 static int expand_limit_level;
 static WNDPROC original_search_proc;
@@ -802,29 +803,25 @@ static int can_toggle_read_only(void) {
     return state != (UINT)-1 && !(state & (MF_GRAYED | MF_DISABLED));
 }
 
-static void paint_read_only_check(HWND hwnd, HDC dc) {
-    RECT bounds, highlight, box, label;
-    wchar_t caption[32];
+static void paint_read_only_check(const DRAWITEMSTRUCT *item) {
+    static const wchar_t caption[] = L"Read only";
+    HWND hwnd = item->hwndItem;
+    HDC dc = item->hDC;
+    RECT bounds = item->rcItem, highlight, box, label;
     SIZE caption_size = {0};
-    LRESULT state = SendMessageW(hwnd, BM_GETSTATE, 0, 0);
-    int checked = (state & BST_CHECKED) != 0;
-    int pressed = (state & BST_PUSHED) != 0;
-    int enabled = IsWindowEnabled(hwnd);
+    int pressed = (item->itemState & ODS_SELECTED) != 0;
+    int enabled = (item->itemState & ODS_DISABLED) == 0;
     int dpi = GetDeviceCaps(dc, LOGPIXELSY);
     int padding = MulDiv(4, dpi, 96);
-    int box_size = MulDiv(16, dpi, 96);
+    int box_size = MulDiv(18, dpi, 96);
     int saved = SaveDC(dc);
-    int length = GetWindowTextW(hwnd, caption, sizeof(caption) / sizeof(caption[0]));
-    HFONT font = (HFONT)SendMessageW(hwnd, WM_GETFONT, 0, 0);
-    HBRUSH fill;
     COLORREF foreground = enabled ? text_color : GetSysColor(COLOR_GRAYTEXT);
 
-    GetClientRect(hwnd, &bounds);
     FillRect(dc, &bounds, sidebar_brush ? sidebar_brush : GetSysColorBrush(COLOR_BTNFACE));
-    SelectObject(dc, font ? font : GetStockObject(DEFAULT_GUI_FONT));
-    GetTextExtentPoint32W(dc, caption, length, &caption_size);
-    box.left = padding;
-    box.top = (bounds.bottom - box_size) / 2;
+    SelectObject(dc, ui_font ? ui_font : GetStockObject(DEFAULT_GUI_FONT));
+    GetTextExtentPoint32W(dc, caption, lstrlenW(caption), &caption_size);
+    box.left = bounds.left + padding;
+    box.top = bounds.top + (bounds.bottom - bounds.top - box_size) / 2;
     box.right = box.left + box_size;
     box.bottom = box.top + box_size;
     label = bounds;
@@ -836,70 +833,54 @@ static void paint_read_only_check(HWND hwnd, HDC dc) {
         highlight.right = label.left + caption_size.cx + padding * 2;
     label.right = highlight.right - padding;
 
-    if (checked) {
+    if (read_only_checked) {
         if (high_contrast) {
             FillRect(dc, &highlight, GetSysColorBrush(COLOR_HIGHLIGHT));
             foreground = GetSysColor(COLOR_HIGHLIGHTTEXT);
         } else {
-            fill = CreateSolidBrush(pressed ? RGB(244, 149, 35) : RGB(255, 174, 56));
+            HBRUSH fill = CreateSolidBrush(pressed ? RGB(244, 149, 35) : RGB(255, 174, 56));
             FillRect(dc, &highlight, fill);
             DeleteObject(fill);
             foreground = RGB(38, 27, 18);
         }
     }
-    DrawFrameControl(dc, &box, DFC_BUTTON, DFCS_BUTTONCHECK |
-        (checked ? DFCS_CHECKED : 0) | (pressed ? DFCS_PUSHED : 0) |
-        (enabled ? 0 : DFCS_INACTIVE));
+    if (read_only_checked && !high_contrast) {
+        POINT tick[] = {
+            {box.left + box_size / 5, box.top + box_size / 2},
+            {box.left + box_size * 2 / 5, box.top + box_size * 7 / 10},
+            {box.left + box_size * 4 / 5, box.top + box_size / 4}
+        };
+        HPEN pen = CreatePen(PS_SOLID, MulDiv(2, dpi, 96), foreground);
+        HGDIOBJ old_pen = SelectObject(dc, pen);
+        FillRect(dc, &box, (HBRUSH)GetStockObject(WHITE_BRUSH));
+        FrameRect(dc, &box, GetSysColorBrush(COLOR_WINDOWFRAME));
+        Polyline(dc, tick, sizeof(tick) / sizeof(tick[0]));
+        SelectObject(dc, old_pen);
+        DeleteObject(pen);
+    } else {
+        DrawFrameControl(dc, &box, DFC_BUTTON, DFCS_BUTTONCHECK |
+            (read_only_checked ? DFCS_CHECKED : 0) | (pressed ? DFCS_PUSHED : 0) |
+            (enabled ? 0 : DFCS_INACTIVE));
+    }
     SetBkMode(dc, TRANSPARENT);
     SetTextColor(dc, foreground);
-    DrawTextW(dc, caption, length, &label, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
-    if ((state & BST_FOCUS) && !(SendMessageW(hwnd, WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS)) {
+    DrawTextW(dc, caption, -1, &label, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
+    if ((item->itemState & ODS_FOCUS) && !(SendMessageW(hwnd, WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS)) {
         InflateRect(&highlight, -1, -1);
         DrawFocusRect(dc, &highlight);
     }
     RestoreDC(dc, saved);
 }
 
-static LRESULT CALLBACK read_only_check_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp,
-    UINT_PTR id, DWORD_PTR data) {
-    LRESULT result;
-    (void)data;
-    switch (msg) {
-    case WM_PAINT: {
-        PAINTSTRUCT paint;
-        HDC dc = BeginPaint(hwnd, &paint);
-        paint_read_only_check(hwnd, dc);
-        EndPaint(hwnd, &paint);
-        return 0;
-    }
-    case WM_PRINTCLIENT:
-        paint_read_only_check(hwnd, (HDC)wp);
-        return 0;
-    case WM_ERASEBKGND:
-        return 1;
-    case WM_NCDESTROY:
-        RemoveWindowSubclass(hwnd, read_only_check_proc, id);
-        break;
-    }
-    /* Leave input, accessibility and the check state with the native button. */
-    result = DefSubclassProc(hwnd, msg, wp, lp);
-    switch (msg) {
-    case BM_SETCHECK:
-    case BM_SETSTATE:
-    case WM_ENABLE:
-    case WM_SETFOCUS:
-    case WM_KILLFOCUS:
-    case WM_UPDATEUISTATE:
-        InvalidateRect(hwnd, NULL, FALSE);
-        break;
-    }
-    return result;
-}
-
 static void sync_read_only(void) {
     HWND view = active_view();
-    SendMessageW(read_only_check, BM_SETCHECK,
-        SendMessageW(view, SCI_GETREADONLY, 0, 0) ? BST_CHECKED : BST_UNCHECKED, 0);
+    int checked = SendMessageW(view, SCI_GETREADONLY, 0, 0) != 0;
+    if (read_only_checked != checked) {
+        read_only_checked = checked;
+        /* Include the state in the accessible name of the owner-drawn button. */
+        SetWindowTextW(read_only_check, checked ? L"Read only (on)" : L"Read only (off)");
+        InvalidateRect(read_only_check, NULL, FALSE);
+    }
     EnableWindow(read_only_check, view && can_toggle_read_only());
 }
 
@@ -1685,10 +1666,11 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         ui_font = make_font(hwnd, 10);
         status_label = CreateWindowExW(0, L"STATIC", L"SAS Outline", WS_CHILD | WS_VISIBLE,
             8, 6, 230, 38, hwnd, NULL, instance, NULL);
-        read_only_check = CreateWindowExW(0, L"BUTTON", L"Read only",
-            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX, 0, 0, 0, 0,
+        /* Owner-draw routes focus, press and repaint through the same renderer. */
+        read_only_checked = 0;
+        read_only_check = CreateWindowExW(0, L"BUTTON", L"Read only (off)",
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 0, 0,
             hwnd, (HMENU)READ_ONLY_ID, instance, NULL);
-        SetWindowSubclass(read_only_check, read_only_check_proc, READ_ONLY_ID, 0);
         SendMessageW(read_only_check, WM_SETFONT, (WPARAM)ui_font, TRUE);
         sync_read_only();
         font_label = CreateWindowExW(0, L"STATIC", L"Font", WS_CHILD | WS_VISIBLE,
@@ -1768,10 +1750,13 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         SetBkColor((HDC)wp, field ? surface_color : sidebar_color);
         return (INT_PTR)(field ? surface_brush : sidebar_brush);
     }
-    case WM_DRAWITEM:
-        if (((DRAWITEMSTRUCT *)lp)->CtlType != ODT_BUTTON) return FALSE;
-        paint_panel_button((const DRAWITEMSTRUCT *)lp);
+    case WM_DRAWITEM: {
+        const DRAWITEMSTRUCT *item = (const DRAWITEMSTRUCT *)lp;
+        if (item->CtlType != ODT_BUTTON) return FALSE;
+        if (item->CtlID == READ_ONLY_ID) paint_read_only_check(item);
+        else paint_panel_button(item);
         return TRUE;
+    }
     case WM_SYSCOLORCHANGE:
     case WM_SETTINGCHANGE:
         apply_panel_colors(hwnd);

@@ -330,6 +330,8 @@ static int read_only_paints_highlight(HWND checkbox, int checked)
     HBITMAP bitmap;
     HGDIOBJ previous;
     int result;
+    wchar_t name[32] = {0};
+    DRAWITEMSTRUCT item = {0};
 
     contrast.cbSize = sizeof(contrast);
     GetClientRect(checkbox, &bounds);
@@ -338,14 +340,23 @@ static int read_only_paints_highlight(HWND checkbox, int checked)
     memory = CreateCompatibleDC(dc);
     bitmap = CreateCompatibleBitmap(dc, bounds.right, bounds.bottom);
     previous = SelectObject(memory, bitmap);
-    SendMessageW(checkbox, WM_PRINTCLIENT, (WPARAM)memory, PRF_CLIENT);
+    item.CtlType = ODT_BUTTON;
+    item.CtlID = GetDlgCtrlID(checkbox);
+    item.itemAction = ODA_DRAWENTIRE;
+    item.itemState = IsWindowEnabled(checkbox) ? 0 : ODS_DISABLED;
+    item.hwndItem = checkbox;
+    item.hDC = memory;
+    item.rcItem = bounds;
+    SendMessageW(GetParent(checkbox), WM_DRAWITEM, item.CtlID, (LPARAM)&item);
     background = GetPixel(memory, bounds.right - 1, bounds.bottom / 2);
     expected = background;
     if (checked) {
         expected = SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0) &&
             (contrast.dwFlags & HCF_HIGHCONTRASTON) ? GetSysColor(COLOR_HIGHLIGHT) : RGB(255, 174, 56);
     }
-    result = background != CLR_INVALID && GetPixel(memory, 0, bounds.bottom / 2) == expected;
+    GetWindowTextW(checkbox, name, sizeof(name) / sizeof(name[0]));
+    result = background != CLR_INVALID && GetPixel(memory, 0, bounds.bottom / 2) == expected &&
+        !wcscmp(name, checked ? L"Read only (on)" : L"Read only (off)");
     SelectObject(memory, previous);
     DeleteObject(bitmap);
     DeleteDC(memory);
@@ -767,8 +778,7 @@ int main(int argc, char **argv)
         SetDlgItemTextW(shortcuts_window, 408, L"");
         AppendMenuW(main_menu, MF_STRING, IDM_EDIT_TOGGLEREADONLY, L"Read only");
         SendMessageW(host, WM_COMMAND, 50023, 0);
-        check(read_only && SendDlgItemMessageW(captured_panel, 167, BM_GETCHECK, 0, 0) == BST_CHECKED,
-            "read-only command locks the active editor and checks the outline box");
+        check(read_only, "read-only command locks the active editor");
         check(read_only_paints_highlight(read_only_box, 1),
             "checked read-only box highlights the control against the sidebar");
         dark_editor = 1;
@@ -782,8 +792,7 @@ int main(int argc, char **argv)
             "a locked document stays highlighted even when its checkbox is disabled");
         EnableMenuItem(main_menu, IDM_EDIT_TOGGLEREADONLY, MF_BYCOMMAND | MF_ENABLED);
         SendMessageW(host, WM_COMMAND, 50023, 0);
-        check(!read_only && SendDlgItemMessageW(captured_panel, 167, BM_GETCHECK, 0, 0) == BST_UNCHECKED,
-            "read-only command restores editing and clears the outline box");
+        check(!read_only, "read-only command restores editing");
         check(read_only_paints_highlight(read_only_box, 0),
             "unlocking the document clears the read-only highlight");
         dark_editor = 0;

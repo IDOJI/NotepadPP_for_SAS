@@ -24,6 +24,13 @@ using System;
 using System.Runtime.InteropServices;
 using System.Text;
 public static class WorkspaceProbe {
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Rect { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] private static extern bool GetClientRect(IntPtr window, out Rect bounds);
+    [DllImport("user32.dll")] private static extern IntPtr GetDC(IntPtr window);
+    [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr window, IntPtr dc);
+    [DllImport("gdi32.dll")] private static extern int GetPixel(IntPtr dc, int x, int y);
+    [DllImport("gdi32.dll")] private static extern int GetDeviceCaps(IntPtr dc, int index);
     [DllImport("user32.dll")] public static extern IntPtr GetMenu(IntPtr window);
     [DllImport("user32.dll")] public static extern IntPtr GetSubMenu(IntPtr menu, int position);
     [DllImport("user32.dll")] public static extern uint GetMenuItemID(IntPtr menu, int position);
@@ -105,6 +112,31 @@ public static class WorkspaceProbe {
             return false;
         }, IntPtr.Zero);
         return panel;
+    }
+    public static bool ReadOnlyHasExpectedPixels(IntPtr button, bool locked) {
+        Rect bounds;
+        if (!GetClientRect(button, out bounds) || bounds.Right < 48 || bounds.Bottom < 16)
+            return false;
+        IntPtr dc = GetDC(button);
+        if (dc == IntPtr.Zero) return false;
+        try {
+            const int orange = 0x38AEFF, tick = 0x121B26;
+            int mid = bounds.Bottom / 2;
+            int left = GetPixel(dc, 0, mid);
+            int right = GetPixel(dc, bounds.Right - 1, mid);
+            if (!locked) return left >= 0 && left == right && left != orange;
+            if (left != orange || right < 0 || right == orange) return false;
+            int dpi = GetDeviceCaps(dc, 90); // LOGPIXELSY
+            int inset = (4 * dpi + 48) / 96, width = (18 * dpi + 48) / 96;
+            int top = (bounds.Bottom - width) / 2;
+            int ink = 0;
+            for (int y = top + 1; y < top + width - 1; ++y)
+                for (int x = inset + 1; x < inset + width - 1; ++x)
+                    if (GetPixel(dc, x, y) == tick) ++ink;
+            return ink >= 8;
+        } finally {
+            ReleaseDC(button, dc);
+        }
     }
 }
 '@
@@ -263,6 +295,15 @@ function Assert-Workspace([IntPtr]$Window, [int]$Mode) {
     } elseif ($count -lt 10) { throw 'The full workspace is missing the original application menus.' }
 }
 
+function Assert-ReadOnlyHighlight([IntPtr]$button, [bool]$locked) {
+    $deadline = [DateTime]::UtcNow.AddSeconds(3)
+    do {
+        if ([WorkspaceProbe]::ReadOnlyHasExpectedPixels($button, $locked)) { return }
+        Start-Sleep -Milliseconds 20
+    } while ([DateTime]::UtcNow -lt $deadline)
+    throw "Read only did not paint its expected background and check mark (locked=$locked)."
+}
+
 function Assert-OutlineReadOnly([IntPtr]$Window, [IntPtr]$View) {
     $panel = [WorkspaceProbe]::FindOutline($Window)
     $check = [WorkspaceProbe]::GetDlgItem($panel, 167)
@@ -270,14 +311,19 @@ function Assert-OutlineReadOnly([IntPtr]$Window, [IntPtr]$View) {
         throw 'The outline read-only checkbox is missing or disabled for a writable document.'
     }
     function Assert-LockState([int]$Expected) {
+        $caption = [Text.StringBuilder]::new(32)
+        $expectedCaption = if ($Expected) { 'Read only (on)' } else { 'Read only (off)' }
         $deadline = [DateTime]::UtcNow.AddSeconds(3)
         do {
-            $checked = [WorkspaceProbe]::SendMessage($check, 0x00F0, 0, 0).ToInt32() # BM_GETCHECK
+            [WorkspaceProbe]::ReadText($check, 0x000D, $caption.Capacity, $caption) | Out-Null # WM_GETTEXT
             $locked = [WorkspaceProbe]::SendMessage($View, 2140, 0, 0).ToInt32() # SCI_GETREADONLY
-            if ($checked -eq $Expected -and $locked -eq $Expected) { return }
+            if ($caption.ToString() -eq $expectedCaption -and $locked -eq $Expected) {
+                Assert-ReadOnlyHighlight $check ([bool]$Expected)
+                return
+            }
             Start-Sleep -Milliseconds 20
         } while ([DateTime]::UtcNow -lt $deadline)
-        throw "Expected read-only state $Expected, found checkbox=$checked, editor=$locked."
+        throw "Expected read-only state $Expected, found '$caption', editor=$locked."
     }
     Assert-LockState 0
     $plugins = [WorkspaceProbe]::SendMessage($Window, 2049, 0, 0) # NPPM_GETMENUHANDLE, NPPPLUGINMENU
@@ -354,10 +400,11 @@ function Assert-ProtectedFile($Editor) {
         $panel = [WorkspaceProbe]::FindOutline($active.MainWindowHandle)
         $check = [WorkspaceProbe]::GetDlgItem($panel, 167)
         $deadline = [DateTime]::UtcNow.AddSeconds(3)
-        while ([WorkspaceProbe]::IsWindowEnabled($check) -or [WorkspaceProbe]::SendMessage($check, 0x00F0, 0, 0).ToInt32() -ne 1) {
+        while ([WorkspaceProbe]::IsWindowEnabled($check)) {
             if ([DateTime]::UtcNow -ge $deadline) { throw 'The checkbox did not reflect filesystem read-only protection.' }
             Start-Sleep -Milliseconds 20
         }
+        Assert-ReadOnlyHighlight $check $true
         [WorkspaceProbe]::SendMessage($active.MainWindowHandle, 2072, 0, 41003) | Out-Null
     } finally {
         [IO.File]::SetAttributes($path, $attributes)
