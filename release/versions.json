@@ -2,7 +2,7 @@
   "product": "Notepad++ for SAS Portable (Windows x64)",
   "versions": [
     {
-      "version": "2.92",
+      "version": "2.93",
       "date": "2026-12-02",
       "changes": [
         "Show a contrasting insertion line when dragging outline sections, including a light blue line in Deep Black."

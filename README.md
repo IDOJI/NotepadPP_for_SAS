@@ -1,6 +1,6 @@
 # Notepad++ for SAS
 
-**[Download NotepadSASPortable.exe for Windows x64 (v2.92)](https://github.com/IDOJI/NotepadPP_for_SAS/releases/latest/download/NotepadSASPortable.exe)**
+**[Download NotepadSASPortable.exe for Windows x64 (v2.93)](https://github.com/IDOJI/NotepadPP_for_SAS/releases/latest/download/NotepadSASPortable.exe)**
 
 Run the EXE and open a `.sas` file, or choose **SAS > Open Example** to try the editor. The portable includes Notepad++, SAS syntax highlighting, and a searchable outline. Select a section to jump to its code or drag it to reorder it.
 

@@ -126,7 +126,11 @@ static COLORREF mix_color(COLORREF base, COLORREF tone, int percent) {
 
 static double linear_channel(BYTE channel) {
     double value = channel / 255.0;
-    return value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4);
+    double base;
+    if (value <= 0.04045) return value / 12.92;
+    /* Win64 TinyCC 0.9.27 needs the computed first argument in a local. */
+    base = (value + 0.055) / 1.055;
+    return pow(base, 2.4);
 }
 
 static double relative_luminance(COLORREF color) {
