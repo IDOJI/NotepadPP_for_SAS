@@ -149,6 +149,12 @@ static void tab_alignment(void) {
 static void enter_templates(void) {
     const struct { const char *source, *edit; int enabled; } cases[] = {
         {"PROC SQL;|", "\r\n    \r\nQUIT;", 1},
+        {"%CHECK_SUBJID(BASE=TEMP.ADSL_CT, DATA=RAW.PM, VISIT=1)\r\nPROC SQL;|", "\r\n    \r\nQUIT;", 1},
+        {"%first(data=work.a(where=(visit=1)))\r\n%second()\r\nPROC SQL;|", "\r\n    \r\nQUIT;", 1},
+        {"%let expression=\r\n%value()\r\nPROC SQL;|", "\r\n", 1},
+        {"proc sql;|\r\n;\r\n/* spacer */\r\n;\r\n", "\r\n    \r\nQUIT;", 1},
+        {"proc sql;|\r\n;\r\nquit;", "\r\n    ", 1},
+        {"proc sql;|\r\n;\r\nselect * from sample;", "\r\n    ", 1},
         {"  pRoC sQl\r\n      noprint;|", "\r\n    \r\n  QUIT;", 1},
         {"proc sql;|\r\n/* existing */\r\nqUiT;", "\r\n    ", 1},
         {"proc sql;|\r\nselect * from sample;", "\r\n    ", 1},

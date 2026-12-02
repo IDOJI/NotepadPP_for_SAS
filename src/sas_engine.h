@@ -10,7 +10,7 @@ enum { SA_SYM_MACRO, SA_SYM_VAR, SA_SYM_DATA, SA_SYM_PROC, SA_SYM_WORD };
 typedef struct {
     size_t start, end;
     int line, kind;
-    unsigned char closed, statement_entry, macro_parameter;
+    unsigned char closed, statement_entry, macro_parameter, ends_macro_statement;
     int reference_style;
 } SaToken;
 typedef struct { int kind, open, close, parent; char name[128]; } SaBlock;

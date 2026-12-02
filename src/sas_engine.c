@@ -36,6 +36,7 @@ static int token(SaDoc *d, size_t a, size_t b, int line, int kind, int closed) {
     t = &d->tokens[d->nt++];
     t->start = a; t->end = b; t->line = line; t->kind = kind; t->closed = closed;
     t->reference_style = SA_STYLE_DEFAULT; t->statement_entry = 0; t->macro_parameter = 0;
+    t->ends_macro_statement = 0;
     return 1;
 }
 static void diagnostic(SaDoc *d, int t, int severity, const char *message) {
@@ -100,6 +101,7 @@ static void classify_references(SaDoc *d, int proc_sql) {
     struct { unsigned char from_list, macro_parameters; } levels[1025] = {{0}};
     const int level_count = (int)(sizeof(levels) / sizeof(levels[0]));
     int statement_start = 1, prev = -1, depth = 0, sql = 0, data_list = 0;
+    int standalone_macro = 0;
     int i;
     for (i = 0; i < d->nt; ++i) {
         const SaToken *token = &d->tokens[i];
@@ -152,8 +154,20 @@ static void classify_references(SaDoc *d, int proc_sql) {
             if (++depth < level_count) {
                 levels[depth].from_list = 0;
                 levels[depth].macro_parameters = macro_parameter_list(d, prev);
+                if (depth == 1)
+                    standalone_macro = levels[depth].macro_parameters && prev >= 0 &&
+                        d->tokens[prev].kind == SA_MACWORD && d->tokens[prev].statement_entry;
             }
         } else if (sa_token_is(d, i, ")")) {
+            /* A standalone macro invocation can end without a semicolon.
+               Keep calls within SAS expressions inside their own statement. */
+            if (depth == 1 && standalone_macro) {
+                int next = next_code(d, i);
+                if (next < d->nt && d->tokens[next].line > token->line) {
+                    d->tokens[i].ends_macro_statement = 1;
+                    statement_start = 1;
+                }
+            }
             if (depth) --depth;
         } else if (sql && depth < level_count && token->kind == SA_WORD) {
             if (sa_token_is(d, i, "FROM")) levels[depth].from_list = 1;
@@ -419,7 +433,8 @@ int sa_parse(const char *text, size_t length, SaDoc *d) {
                 }
             } else if (closing != SA_STEP) diagnostic(d, t, 1, "Closing token has no matching opening token");
         }
-        current_statement = sa_token_is(d, t, ";"); prev = t;
+        current_statement = sa_token_is(d, t, ";") || tok->ends_macro_statement;
+        prev = t;
     }
     for (t = 0; t < top; ++t) diagnostic(d, d->blocks[stack[t]].open, 1, "Unclosed block; check its matching END, MEND, RUN, QUIT or parenthesis");
     return 1;
@@ -590,6 +605,7 @@ static const char *step_closer(const SaDoc *d, const SaBlock *block, int header_
     };
     size_t i, right = caret;
     int next = next_code(d, header_end);
+    while (sa_token_is(d, next, ";")) next = next_code(d, next);
     /* In an existing program the parser also records an implicit end at the
        next DATA/PROC. Insert only into an empty step, before a new statement
        boundary or at EOF. Never put a closer ahead of an existing body. */

@@ -2,6 +2,13 @@
   "product": "Notepad++ for SAS Portable (Windows x64)",
   "versions": [
     {
+      "version": "2.90",
+      "date": "2026-12-02",
+      "changes": [
+        "Insert QUIT; on Enter after PROC SQL; when a standalone macro call above has no semicolon or the new step is followed by empty statements."
+      ]
+    },
+    {
       "version": "2.89",
       "date": "2026-12-02",
       "changes": [

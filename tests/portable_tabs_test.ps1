@@ -210,7 +210,7 @@ function Assert-SqlIndentation([IntPtr]$Window, [IntPtr]$View) {
     if ((Sci 2006) -ne $length -or (Sci 2159)) { throw 'SQL alignment probe did not restore the original fixture.' }
 }
 
-function Assert-SqlEnter([IntPtr]$View) {
+function Assert-SqlEnter([IntPtr]$View, [switch]$AfterMacro) {
     function Sci([int]$Message, [int]$W = 0, [int]$L = 0) {
         [WorkspaceProbe]::SendMessage($View, $Message, $W, $L).ToInt32()
     }
@@ -220,7 +220,11 @@ function Assert-SqlEnter([IntPtr]$View) {
     Sci 2078 | Out-Null # SCI_BEGINUNDOACTION
     try {
         Sci 2160 $length $length | Out-Null
-        Sci 2329 | Out-Null # SCI_NEWLINE
+        if ($length) { Sci 2329 | Out-Null } # SCI_NEWLINE
+        if ($AfterMacro) {
+            foreach ($ch in '%CHECK_SUBJID()'.ToCharArray()) { Sci 0x0102 ([int]$ch) | Out-Null }
+            Sci 2329 | Out-Null
+        }
         foreach ($ch in 'PROC SQL;'.ToCharArray()) { Sci 0x0102 ([int]$ch) | Out-Null }
         $head = Sci 2166 (Sci 2008) # SCI_LINEFROMPOSITION
         Sci 0x0100 13 | Out-Null # WM_KEYDOWN, VK_RETURN
@@ -673,7 +677,10 @@ try {
         if ($points -ne 15) { throw "A fresh portable outline opened at $points points." }
     }
     Assert-SqlIndentation $window $reference.View
-    Assert-SqlEnter $reference.View
+    [WorkspaceProbe]::SendMessage($window, 2072, 0, 41001) | Out-Null # File > New
+    try { Assert-SqlEnter $reference.View }
+    finally { [WorkspaceProbe]::SendMessage($window, 2072, 0, 41003) | Out-Null } # File > Close
+    Assert-SqlEnter $reference.View -AfterMacro
     Assert-SectionTyping $reference.View
     Assert-OutlineReadOnly $window $reference.View $first
     Assert-ProtectedFile $original
