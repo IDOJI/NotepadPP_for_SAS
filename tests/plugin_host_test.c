@@ -321,6 +321,38 @@ static int highlighted(HTREEITEM item)
     SelectObject(memory,old);DeleteObject(bitmap);DeleteDC(memory);ReleaseDC(column,dc);return result;
 }
 
+static int read_only_paints_highlight(HWND checkbox, int checked)
+{
+    HIGHCONTRASTW contrast = {0};
+    COLORREF background, expected;
+    RECT bounds;
+    HDC dc, memory;
+    HBITMAP bitmap;
+    HGDIOBJ previous;
+    int result;
+
+    contrast.cbSize = sizeof(contrast);
+    GetClientRect(checkbox, &bounds);
+    if (bounds.right < 2 || bounds.bottom < 1) return 0;
+    dc = GetDC(checkbox);
+    memory = CreateCompatibleDC(dc);
+    bitmap = CreateCompatibleBitmap(dc, bounds.right, bounds.bottom);
+    previous = SelectObject(memory, bitmap);
+    SendMessageW(checkbox, WM_PRINTCLIENT, (WPARAM)memory, PRF_CLIENT);
+    background = GetPixel(memory, bounds.right - 1, bounds.bottom / 2);
+    expected = background;
+    if (checked) {
+        expected = SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0) &&
+            (contrast.dwFlags & HCF_HIGHCONTRASTON) ? GetSysColor(COLOR_HIGHLIGHT) : RGB(255, 174, 56);
+    }
+    result = background != CLR_INVALID && GetPixel(memory, 0, bounds.bottom / 2) == expected;
+    SelectObject(memory, previous);
+    DeleteObject(bitmap);
+    DeleteDC(memory);
+    ReleaseDC(checkbox, dc);
+    return result;
+}
+
 static int legacy_blue_highlight(HTREEITEM item)
 {
     NMTVCUSTOMDRAW draw;
@@ -718,6 +750,7 @@ int main(int argc, char **argv)
     check(GetDlgItem(captured_panel, 104) != NULL, "panel exposes a dock recovery button");
     {
         NotificationPrefix remapped = {0}; LVITEMW selected = {0}; HWND before;
+        HWND read_only_box = GetDlgItem(captured_panel, 167);
         check(GetDlgItem(captured_panel, 204) != NULL && commands[16].function && !wcscmp(commands[16].name, L"SASOutline Shortcuts"),
             "Shortcuts button and appended menu command preserve existing command indices");
         SendMessageW(captured_panel, WM_COMMAND, MAKEWPARAM(204, BN_CLICKED), (LPARAM)GetDlgItem(captured_panel, 204));
@@ -736,13 +769,25 @@ int main(int argc, char **argv)
         SendMessageW(host, WM_COMMAND, 50023, 0);
         check(read_only && SendDlgItemMessageW(captured_panel, 167, BM_GETCHECK, 0, 0) == BST_CHECKED,
             "read-only command locks the active editor and checks the outline box");
+        check(read_only_paints_highlight(read_only_box, 1),
+            "checked read-only box highlights the control against the sidebar");
+        dark_editor = 1;
+        event(NPPN_WORDSTYLESUPDATED, 0);
+        check(read_only_paints_highlight(read_only_box, 1),
+            "the read-only highlight is visible on a dark sidebar");
         EnableMenuItem(main_menu, IDM_EDIT_TOGGLEREADONLY, MF_BYCOMMAND | MF_GRAYED);
         SendMessageW(host, WM_COMMAND, 50023, 0);
         check(read_only, "shortcut respects a disabled native read-only command");
+        check(!IsWindowEnabled(read_only_box) && read_only_paints_highlight(read_only_box, 1),
+            "a locked document stays highlighted even when its checkbox is disabled");
         EnableMenuItem(main_menu, IDM_EDIT_TOGGLEREADONLY, MF_BYCOMMAND | MF_ENABLED);
         SendMessageW(host, WM_COMMAND, 50023, 0);
         check(!read_only && SendDlgItemMessageW(captured_panel, 167, BM_GETCHECK, 0, 0) == BST_UNCHECKED,
             "read-only command restores editing and clears the outline box");
+        check(read_only_paints_highlight(read_only_box, 0),
+            "unlocking the document clears the read-only highlight");
+        dark_editor = 0;
+        event(NPPN_WORDSTYLESUPDATED, 0);
         RemoveMenu(main_menu, IDM_EDIT_TOGGLEREADONLY, MF_BYCOMMAND);
         selected.stateMask = LVIS_SELECTED; selected.state = LVIS_SELECTED;
         SendMessageW(GetDlgItem(shortcuts_window, 401), LVM_SETITEMSTATE, 5, (LPARAM)&selected);
