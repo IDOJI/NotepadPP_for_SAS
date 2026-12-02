@@ -36,6 +36,8 @@
 
 using namespace Lexilla;
 
+enum class FormatContext { Other, AfterProc, InFormat };
+
 // Apostrophes and quotation marks in inline records are data, not SAS literals.
 static int InlineDataDelimiter(StyleContext &sc, Accessor &styler) {
     for (const char *keyword : {"datalines", "cards", "parmcards"}) {
@@ -83,8 +85,10 @@ static void ColouriseSASDoc(Sci_PositionU startPos, Sci_Position length, int ini
     int quote = previous & 0xff;
     int dataDelimiter = (previous >> 8) & 7;
     bool statementStart = !(previous & 0x800);
+    auto formatContext = static_cast<FormatContext>((previous >> 12) & 3);
     StyleContext sc(startPos, length, initStyle, styler);
     bool lineHasNonCommentChar = false;
+    bool identifierAtStatementStart = false;
     for (; sc.More(); sc.Forward()) {
         if (sc.atLineStart) {
             lineHasNonCommentChar = false;
@@ -129,7 +133,18 @@ static void ColouriseSASDoc(Sci_PositionU startPos, Sci_Position length, int ini
                 if (!setWord.Contains(sc.ch) || (sc.ch == '.')) {
                     char s[1000];
                     sc.GetCurrentLowered(s, sizeof(s));
-                    if (statements.InList(s)) {
+                    const std::string_view word(s);
+                    const bool formatStatement = identifierAtStatementStart &&
+                        formatContext == FormatContext::InFormat &&
+                        (word == "value" || word == "invalue" || word == "picture");
+                    if (formatContext == FormatContext::AfterProc) {
+                        formatContext = word == "format" ? FormatContext::InFormat : FormatContext::Other;
+                    } else if (identifierAtStatementStart) {
+                        if (word == "proc") formatContext = FormatContext::AfterProc;
+                        else if (word == "data" || word == "run" || word == "quit")
+                            formatContext = FormatContext::Other;
+                    }
+                    if (formatStatement || statements.InList(s)) {
                       sc.ChangeState(SCE_SAS_STATEMENT);
                     }
                     else if(blockKeywords.InList(s)) {
@@ -170,6 +185,7 @@ static void ColouriseSASDoc(Sci_PositionU startPos, Sci_Position length, int ini
                 sc.SetState(SCE_SAS_NUMBER);
             }
             else if (setWordStart.Contains(sc.ch)) {
+                identifierAtStatementStart = statementStart;
                 if (statementStart) dataDelimiter = InlineDataDelimiter(sc, styler);
                 lineHasNonCommentChar = true;
                 sc.SetState(SCE_SAS_IDENTIFIER);
@@ -205,11 +221,14 @@ static void ColouriseSASDoc(Sci_PositionU startPos, Sci_Position length, int ini
             }
             if (sc.state != SCE_SAS_DEFAULT && sc.state != SCE_SAS_COMMENT &&
                 sc.state != SCE_SAS_COMMENTLINE && sc.state != SCE_SAS_COMMENTBLOCK) {
+                if (formatContext == FormatContext::AfterProc && sc.state != SCE_SAS_IDENTIFIER)
+                    formatContext = FormatContext::Other;
                 statementStart = sc.state == SCE_SAS_OPERATOR && sc.ch == ';';
             }
         }
         if (sc.atLineEnd) {
-            styler.SetLineState(sc.currentLine, quote | (dataDelimiter << 8) | (statementStart ? 0 : 0x800));
+            styler.SetLineState(sc.currentLine, quote | (dataDelimiter << 8) |
+                (statementStart ? 0 : 0x800) | (static_cast<int>(formatContext) << 12));
         }
     }
 
