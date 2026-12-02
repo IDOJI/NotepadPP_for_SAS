@@ -62,7 +62,7 @@ proc print data=work.people; run;
 
 proc /* format options can span lines */
     format;
-    /* # Common formats */
+    /* Common formats */
     vAlUe VISIT
         0 = "등록"
         1 = "V1";
