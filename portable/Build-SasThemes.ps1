@@ -14,6 +14,15 @@ function Set-WidgetStyle($Document, [string]$Name, [string]$Foreground, [string]
 $lightPath = Join-Path $StageDirectory 'stylers.model.xml'
 $themeDirectory = Join-Path $StageDirectory 'themes'
 $darkPath = Join-Path $themeDirectory 'DarkModeDefault.xml'
+$blackPath = Join-Path $themeDirectory 'Deep Black.xml'
+$black = [System.Xml.XmlDocument]::new()
+$black.PreserveWhitespace = $true
+$black.Load($blackPath)
+$sas = $black.SelectSingleNode('/NotepadPlus/LexerStyles/LexerType[@name="sas"]')
+$sas.SelectSingleNode('WordsStyle[@styleID="13"]').SetAttribute('fgColor', 'CDB2FF')
+$sas.SelectSingleNode('WordsStyle[@styleID="7"]').SetAttribute('fgColor', 'FFE2A8')
+$black.Save($blackPath)
+
 foreach ($theme in (Get-Content -LiteralPath $PaletteFile -Raw -Encoding UTF8 | ConvertFrom-Json)) {
     $document = [System.Xml.XmlDocument]::new()
     $document.PreserveWhitespace = $true

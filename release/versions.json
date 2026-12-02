@@ -2,6 +2,15 @@
   "product": "Notepad++ for SAS Portable (Windows x64)",
   "versions": [
     {
+      "version": "2.85",
+      "date": "2026-12-02",
+      "changes": [
+        "Highlight VALUE, INVALUE and PICTURE statements in PROC FORMAT and distinguish format names from keywords.",
+        "Distinguish function calls, quoted strings and variables in Deep Black. Highlight OTHERWISE branches and the CANCEL option in ABORT CANCEL.",
+        "Highlight the checked Read only control in the SAS outline when the active document is locked."
+      ]
+    },
+    {
       "version": "2.84",
       "date": "2026-12-01",
       "changes": [

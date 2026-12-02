@@ -145,7 +145,13 @@ internal static class PortableProfile
                     throw new IOException("A saved theme is not an ordinary file name: " + name);
                 string relative = Path.Combine("themes", name);
                 string source = Path.Combine(snapshot, relative);
-                if (File.Exists(source)) CopyChecked(source, Path.Combine(stage, relative), true);
+                if (!File.Exists(source)) continue;
+                string target = Path.Combine(stage, relative);
+                // Keep the new palette when upgrading from the unmodified Notepad++ 8.9.8 theme.
+                if (name.Equals("Deep Black.xml", StringComparison.OrdinalIgnoreCase) && File.Exists(target) &&
+                    FileHash(source) == "3F88640801A161A9E3DA54B689E9568EB7B4E289862AD4583E000A050B126B0A")
+                    continue;
+                CopyChecked(source, target, true);
             }
             if (currentMode == null) configs.AppendChild(migrated);
             else configs.ReplaceChild(migrated, currentMode);

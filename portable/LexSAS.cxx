@@ -38,6 +38,23 @@ using namespace Lexilla;
 
 enum class FormatContext { Other, AfterProc, InFormat };
 
+// SAS permits variable names such as DIM and STRIP. A function call needs '('.
+static bool FunctionCallFollows(Accessor &styler, Sci_Position pos) {
+    const Sci_Position end = styler.Length();
+    while (pos < end) {
+        if (IsASpace(styler.SafeGetCharAt(pos))) {
+            ++pos;
+        } else if (styler.Match(pos, "/*")) {
+            pos += 2;
+            while (pos < end && !styler.Match(pos, "*/")) ++pos;
+            pos += 2;
+        } else {
+            return styler.SafeGetCharAt(pos) == '(';
+        }
+    }
+    return false;
+}
+
 // Apostrophes and quotation marks in inline records are data, not SAS literals.
 static int InlineDataDelimiter(StyleContext &sc, Accessor &styler) {
     for (const char *keyword : {"datalines", "cards", "parmcards"}) {
@@ -147,7 +164,7 @@ static void ColouriseSASDoc(Sci_PositionU startPos, Sci_Position length, int ini
                     if (formatStatement || statements.InList(s)) {
                       sc.ChangeState(SCE_SAS_STATEMENT);
                     }
-                    else if(blockKeywords.InList(s)) {
+                    else if (blockKeywords.InList(s) && FunctionCallFollows(styler, sc.currentPos)) {
                       sc.ChangeState(SCE_SAS_BLOCK_KEYWORD);
                     }
                     sc.SetState(SCE_SAS_DEFAULT);

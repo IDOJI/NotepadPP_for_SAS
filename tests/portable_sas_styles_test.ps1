@@ -135,6 +135,22 @@ Assert-ContextStyle 'picture visit_pic' 7 15
 Assert-TokenStyle 7 @('"등록"', '"VALUE text"')
 Assert-ContextStyle 'value = 1;' 5 6
 Assert-ContextStyle 'picture = value;' 7 6
+Assert-ContextStyle 'DIM(raw_val)' 3 13
+Assert-ContextStyle 'UPCASE(STRIP' 6 13
+Assert-ContextStyle 'STRIP(raw_val' 5 13
+Assert-ContextStyle 'OTHERWISE DO' 9 15
+Assert-ContextStyle 'ABORT CANCEL' 6 15 6
+Assert-ContextStyle 'otherwise = 0;' 9 6
+Assert-ContextStyle 'cancel = 1;' 6 6
+Assert-ContextStyle 'dim = strip;' 3 6
+Assert-ContextStyle 'dim = strip;' 5 6 6
+Assert-TokenStyle 7 @('"YES"', '"NO"', '"ERROR: Invalid Yes/No value."')
+if ($DeepBlack) {
+    $colors = @(6, 7, 13, 15 | ForEach-Object {
+        [SasStyleProbe]::SendMessage($view, 2481, $_, 0).ToInt32() # SCI_STYLEGETFORE
+    } | Sort-Object -Unique)
+    if ($colors.Count -ne 4) { throw 'Deep Black needs distinct identifier, string, function and statement colors.' }
+}
 # Incremental styling restores PROC FORMAT context when it starts inside a statement.
 $formatStatement = Get-TokenPosition 'vAlUe VISIT'
 [SasStyleProbe]::SendMessage($view, 4003, ($formatStatement + 2), -1) | Out-Null

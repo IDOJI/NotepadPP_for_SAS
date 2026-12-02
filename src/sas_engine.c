@@ -146,6 +146,19 @@ int sa_contextual_style(const SaDoc *d, int t) {
     length = d->tokens[t].end - start;
     if (qualified_name(d, t) || qualified_name(d, t - 2)) return SA_STYLE_IDENTIFIER;
     previous = previous_code(d, t);
+    if (length == 9 && sa_token_is(d, t, "OTHERWISE") &&
+        d->tokens[t].statement_entry == STATEMENT_SAS) {
+        next = next_code(d, t);
+        if (next < d->nt && (d->tokens[next].kind == SA_WORD ||
+            d->tokens[next].kind == SA_MACWORD || sa_token_is(d, next, ";")))
+            return SA_STYLE_STATEMENT;
+    }
+    if (length == 6 && sa_token_is(d, t, "CANCEL") && sa_token_is(d, previous, "ABORT")) {
+        int before = previous_code(d, previous);
+        if (d->tokens[previous].statement_entry == STATEMENT_SAS || sa_token_is(d, before, "THEN") ||
+            sa_token_is(d, before, "ELSE") || sa_token_is(d, before, "OTHERWISE") || sa_token_is(d, before, ")"))
+            return SA_STYLE_STATEMENT;
+    }
     if (sa_token_is(d, previous, "LIBNAME") && name_word(d, t) && !sa_token_is(d, t, "_ALL_")) {
         int before = previous_code(d, previous);
         if (before < 0 || sa_token_is(d, before, ";") || d->tokens[before].kind == SA_DATA ||
