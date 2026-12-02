@@ -6,6 +6,8 @@ The portable opens in the minimal workspace. The right side contains section sea
 
 Press **Alt+Shift+R** or click **Read only** in the Windows outline to lock the current document. A large check mark and an orange highlight show that the current tab is locked. Windows High Contrast uses the system highlight color. You can still navigate sections, search, and copy code. Use the same shortcut or click **Read only** again to resume editing. Files marked read-only by Windows show the same highlight with the control disabled.
 
+In the Windows portable, press **Ctrl+S** to save pending edits while **Read only** is on. The editor stays locked after saving. Windows file permissions still apply.
+
 SAS Outline shows section comments in a dockable Notepad++ panel. It recognizes separator comments, star banners, and `#` hierarchy markers inside SAS block comments. The marker syntax remains valid SAS comments and is hidden from the displayed outline labels.
 
 On a blank SAS line in Windows, type `#` and press **Space**. The editor adds two borders of 90 equals signs and places the caret inside the middle comment. Type the title there. Clicking that section in the outline shows its upper border at the top of the editor and moves the caret to the title. Use `##` through `######` followed by **Space** for single-line subheadings.

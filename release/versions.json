@@ -2,6 +2,13 @@
   "product": "Notepad++ for SAS Portable (Windows x64)",
   "versions": [
     {
+      "version": "2.89",
+      "date": "2026-12-02",
+      "changes": [
+        "Save pending edits with Ctrl+S while Read only is on in the Windows portable. Saving keeps the editing lock active."
+      ]
+    },
+    {
       "version": "2.88",
       "date": "2026-12-02",
       "changes": [

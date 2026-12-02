@@ -110,8 +110,8 @@ Set-Content -LiteralPath (Join-Path $stageRoot 'README-Portable.txt') -Value $gu
 $sourceNote=@'
 SAS Outline 2.47 and PortableLauncher.cs are distributed under GNU GPL version 3.
 This folder includes the plugin source, build scripts, and synthetic tests.
-The editor is built from notepad-plus-plus-8.9.8-source.zip with portable/LexSAS.cxx.
-The build command is in portable/Build-SasEditor.ps1.
+The editor is built from notepad-plus-plus-8.9.8-source.zip with the SAS lexer in portable/LexSAS.cxx.
+The editor build in portable/Build-SasEditor.ps1 allows saving writable files while in-app Read only is on.
 TinyCC and winapi-full retain the notices inside their included archives.
 '@
 Set-Content -LiteralPath (Join-Path $sourceRoot 'BUILD-AND-NOTICES.txt') -Value $sourceNote -Encoding UTF8

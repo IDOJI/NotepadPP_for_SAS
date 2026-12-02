@@ -305,7 +305,7 @@ function Assert-ReadOnlyHighlight([IntPtr]$button, [bool]$locked) {
     throw "Read only did not paint its expected background and check mark (locked=$locked)."
 }
 
-function Assert-OutlineReadOnly([IntPtr]$Window, [IntPtr]$View) {
+function Assert-OutlineReadOnly([IntPtr]$Window, [IntPtr]$View, [string]$Path) {
     $panel = [WorkspaceProbe]::FindOutline($Window)
     $check = [WorkspaceProbe]::GetDlgItem($panel, 167)
     if (![WorkspaceProbe]::IsWindowVisible($check) -or ![WorkspaceProbe]::IsWindowEnabled($check)) {
@@ -325,6 +325,20 @@ function Assert-OutlineReadOnly([IntPtr]$Window, [IntPtr]$View) {
             Start-Sleep -Milliseconds 20
         } while ([DateTime]::UtcNow -lt $deadline)
         throw "Expected read-only state $Expected, found '$caption', editor=$locked."
+    }
+    function Assert-Save([string]$ExpectedText) {
+        # Dispatch the same command as Ctrl+S. A rejected save can open a modal dialog.
+        if (![WorkspaceProbe]::PostMessage($Window, 0x0111, (0x10000 -bor 41006), 0)) {
+            throw 'Could not request Save.'
+        }
+        $deadline = [DateTime]::UtcNow.AddSeconds(5)
+        do {
+            $matches = $false
+            try { $matches = [IO.File]::ReadAllText($Path) -ceq $ExpectedText } catch [IO.IOException] { }
+            if ($matches -and ![WorkspaceProbe]::SendMessage($View, 2159, 0, 0).ToInt32()) { return } # SCI_GETMODIFY
+            Start-Sleep -Milliseconds 25
+        } while ([DateTime]::UtcNow -lt $deadline)
+        throw "Save did not write the expected contents and clear the modified flag for $Path."
     }
     Assert-LockState 0
     $plugins = [WorkspaceProbe]::SendMessage($Window, 2049, 0, 0) # NPPM_GETMENUHANDLE, NPPPLUGINMENU
@@ -370,10 +384,18 @@ function Assert-OutlineReadOnly([IntPtr]$Window, [IntPtr]$View) {
     Assert-LockState 0
     $caret = [WorkspaceProbe]::SendMessage($View, 2008, 0, 0)
     $anchor = [WorkspaceProbe]::SendMessage($View, 2009, 0, 0)
+    $savedText = [IO.File]::ReadAllText($Path)
     [WorkspaceProbe]::SendMessage($View, 2160, $length, $length) | Out-Null
     [WorkspaceProbe]::SendMessage($View, 0x0102, 32, 0) | Out-Null
     if ([WorkspaceProbe]::SendMessage($View, 2006, 0, 0).ToInt32() -ne $length + 1) { throw 'Typing after unlocking failed.' }
+    [WorkspaceProbe]::SendMessage($check, 0x00F5, 0, 0) | Out-Null
+    Assert-LockState 1
+    Assert-Save ($savedText + ' ')
+    Assert-LockState 1
+    [WorkspaceProbe]::SendMessage($check, 0x00F5, 0, 0) | Out-Null
+    Assert-LockState 0
     [WorkspaceProbe]::SendMessage($View, 2176, 0, 0) | Out-Null # SCI_UNDO
+    Assert-Save $savedText
     [WorkspaceProbe]::SendMessage($View, 2160, $anchor, $caret) | Out-Null
     if ([WorkspaceProbe]::SendMessage($View, 2159, 0, 0).ToInt32()) { throw 'Read-only probe left the document modified.' }
 }
@@ -653,7 +675,7 @@ try {
     Assert-SqlIndentation $window $reference.View
     Assert-SqlEnter $reference.View
     Assert-SectionTyping $reference.View
-    Assert-OutlineReadOnly $window $reference.View
+    Assert-OutlineReadOnly $window $reference.View $first
     Assert-ProtectedFile $original
     Assert-OutlineGuides $window
     Assert-OutlineFolding $window $reference.View
@@ -751,7 +773,7 @@ try {
     Assert-Workspace $full.MainWindowHandle 2
     Assert-MarkdownTab $full $startupMarkdown
     $fullView = [SasStyleProbe]::FindWindowEx($full.MainWindowHandle, [IntPtr]::Zero, 'Scintilla', [IntPtr]::Zero)
-    Assert-OutlineReadOnly $full.MainWindowHandle $fullView
+    Assert-OutlineReadOnly $full.MainWindowHandle $fullView $startupMarkdown
     Start-Process -FilePath $Launcher -ArgumentList ('"' + $forwardedMarkdown + '"')
     Assert-MarkdownTab $full $forwardedMarkdown
     Assert-Workspace $full.MainWindowHandle 2
