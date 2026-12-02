@@ -43,6 +43,7 @@ static int source_write_attempts, registrations, checks, failures;
 static int dark_editor;
 static UINT codepage = CP_UTF8;
 static LRESULT buffer_id = 1, last_jump = -1, last_ensure = -1;
+static LRESULT previous_ensure = -1;
 static HWND last_jump_view;
 static FuncItem *commands;
 static NotifyFn notify_plugin;
@@ -231,7 +232,8 @@ static LRESULT CALLBACK mock_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             ((char *)lp)[length] = 0;
             return (LRESULT)length;
         }
-        case SCI_ENSUREVISIBLE: last_ensure = (LRESULT)wp; return 0;
+        case SCI_ENSUREVISIBLE:
+            previous_ensure = last_ensure; last_ensure = (LRESULT)wp; return 0;
         case SCI_SCROLLCARET: return 0;
         case SCI_GOTOLINE:
             caret_positions[hwnd == views[1]] = position_at_line((int)wp);
@@ -239,7 +241,8 @@ static LRESULT CALLBACK mock_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         case SCI_SETENDATLASTLINE:
             end_at_last_line[hwnd == views[1]] = wp != 0; return 0;
         case SCI_SCROLLVERTICAL:
-            if (last_ensure != (LRESULT)wp || last_jump != (LRESULT)wp || last_jump_view != hwnd ||
+            if (last_ensure != last_jump || last_jump_view != hwnd ||
+                (last_jump != (LRESULT)wp && previous_ensure != (LRESULT)wp) ||
                 end_at_last_line[hwnd == views[1]]) ++incorrect_scroll_order;
             ++vertical_scroll_calls;
             top_document_line = (LRESULT)wp; top_subline = (LRESULT)lp; last_scroll_view = hwnd;
@@ -413,6 +416,7 @@ static void reset_jump(void)
 {
     last_jump = -1;
     last_ensure = -1;
+    previous_ensure = -1;
     last_jump_view = NULL;
     top_document_line = -1;
     top_subline = -1;
@@ -1264,6 +1268,36 @@ int main(int argc, char **argv)
         check(copy_range_calls == copies + 1 && !strncmp(copied_code, two_line_equals_fixture, strlen(two_line_equals_fixture)) &&
             !strcmp(copied_code + strlen(two_line_equals_fixture), "\r\nx=1;\r\n"),
             "copying a two-line section includes its border and code and stops before its sibling");
+        source = fixture;
+        event(SCN_MODIFIED, SC_MOD_INSERTTEXT); commands[0].function();
+    }
+    {
+        static const char hash_banner[] =
+            "/* # Start */\r\n"
+            "/* ========================================================================================== */\r\n"
+            "/* # @@@@@ Loading My MACRO */\r\n"
+            "/* ========================================================================================== */\r\n"
+            "/* ==== */\r\n"
+            "/* ## Parameters */\r\n"
+            "/* ==== */\r\n"
+            "/* ==== */\r\n"
+            "* A separate SAS comment;\r\n"
+            "/* # Next */";
+        HTREEITEM banner;
+        source = hash_banner;
+        event(SCN_MODIFIED, SC_MOD_INSERTTEXT); commands[0].function();
+        commands[1].function();
+        banner = root_at(1);
+        click_item(banner);
+        check(last_jump == 2 && previous_ensure == 1 && last_ensure == 2 &&
+            top_document_line == 1 && top_subline == 0,
+            "clicking a bordered # heading places the top border first and the caret on the title");
+        click_item(child_of(banner));
+        check(last_jump == 5 && top_document_line == 5,
+            "clicking a bordered ## heading still aligns its title");
+        click_item(root_at(2));
+        check(last_jump == 9 && top_document_line == 9,
+            "clicking a standalone # heading aligns its title");
         source = fixture;
         event(SCN_MODIFIED, SC_MOD_INSERTTEXT); commands[0].function();
     }

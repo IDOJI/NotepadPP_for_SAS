@@ -1331,7 +1331,7 @@ static void jump_selected(void) {
     TVITEMW selected;
     size_t index;
     HWND target_view;
-    int title_line;
+    int title_line, top_line;
     if (rebuilding || !tree) return;
     /* Never use stale positions after a document edit or tab switch. */
     if (dirty) { refresh_outline(1); }
@@ -1345,17 +1345,21 @@ static void jump_selected(void) {
     index = (size_t)selected.lParam;
     if (index >= outline.count) return;
     target_view = parsed_view;
-    title_line = outline.entries[index].line;
+    const SASOutlineEntry *entry = &outline.entries[index];
+    title_line = entry->line;
+    top_line = entry->hash_heading && entry->level == 1 ? entry->start_line : title_line;
+    if (top_line != title_line)
+        SendMessageW(target_view, SCI_ENSUREVISIBLE, (WPARAM)top_line, 0);
     SendMessageW(target_view, SCI_ENSUREVISIBLE, (WPARAM)title_line, 0);
     SendMessageW(target_view, SCI_GOTOLINE, (WPARAM)title_line, 0);
     SetFocus(target_view);
-    /* Permit the last title to reach the top even in a short file. This
+    /* Permit the heading to reach the top even in a short file. This
        changes the view's scroll range, not the document or saved settings. */
     SendMessageW(target_view, SCI_SETENDATLASTLINE, FALSE, 0);
     /* Run after caret/focus scrolling. Use the document line and subline 0
        so folding, annotations and pending word wrapping are handled by
        Scintilla, including reapplying the top position after wrapping. */
-    SendMessageW(target_view, SCI_SCROLLVERTICAL, (WPARAM)title_line, 0);
+    SendMessageW(target_view, SCI_SCROLLVERTICAL, (WPARAM)top_line, 0);
     update_current_item();
 }
 

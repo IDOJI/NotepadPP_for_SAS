@@ -2,6 +2,13 @@
   "product": "Notepad++ for SAS Portable (Windows x64)",
   "versions": [
     {
+      "version": "2.88",
+      "date": "2026-12-02",
+      "changes": [
+        "Clicking a bordered top-level # heading in the Windows outline brings its upper equals-sign border to the top of the editor and places the caret on the title."
+      ]
+    },
+    {
       "version": "2.87",
       "date": "2026-12-02",
       "changes": [

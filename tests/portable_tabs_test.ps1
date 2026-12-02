@@ -15,7 +15,8 @@ $longExtension = Join-Path $fixture.FullName 'Meeting notes.markdown'
 [IO.File]::WriteAllText($markdown, "# 한글 제목`r`n`r`n**First note**`r`n", [Text.UTF8Encoding]::new($false))
 [IO.File]::WriteAllText($longExtension, "# Meeting notes`r`n- Second note`r`n", [Text.UTF8Encoding]::new($false))
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'proc_sql_styles.sas') -Destination $first
-Add-Content -LiteralPath $first -Value "`n/* # Fold test */`n/* ## Child */`n/* ### Grandchild */" -Encoding UTF8
+$border = '/* ' + ('=' * 90) + ' */'
+Add-Content -LiteralPath $first -Value "`n$border`n/* # Fold test */`n$border`n/* ## Child */`n/* ### Grandchild */" -Encoding UTF8
 $secondProgram = "proc sql;`n" + ("select A.id from work.example as A;`n" * 4000) + 'quit;'
 [IO.File]::WriteAllText($second, $secondProgram, [Text.UTF8Encoding]::new($false))
 
@@ -411,7 +412,7 @@ function Assert-ProtectedFile($Editor) {
     }
 }
 
-function Assert-OutlineFolding([IntPtr]$Window) {
+function Assert-OutlineFolding([IntPtr]$Window, [IntPtr]$View) {
     $panel = [WorkspaceProbe]::FindOutline($Window)
     $tree = [WorkspaceProbe]::GetDlgItem($panel, 100)
     $expand = [WorkspaceProbe]::GetDlgItem($panel, 110)
@@ -466,6 +467,18 @@ function Assert-OutlineFolding([IntPtr]$Window) {
     $grandchild = [WorkspaceProbe]::SendMessage($tree, 0x110A, 4, $child)
     if ($grandchild -eq [IntPtr]::Zero -or [WorkspaceProbe]::SendMessage($tree, 0x110A, 6, $child) -ne $grandchild) {
         throw 'Depth: All did not expand the second level.'
+    }
+
+    $source = [IO.File]::ReadAllText($first)
+    $title = [Text.Encoding]::UTF8.GetByteCount($source.Substring(0, $source.IndexOf('/* # Fold test */', [StringComparison]::Ordinal)))
+    $titleLine = [WorkspaceProbe]::SendMessage($View, 2166, $title, 0).ToInt32() # SCI_LINEFROMPOSITION
+    [WorkspaceProbe]::SendMessage($tree, 0x110B, 9, $root) | Out-Null # TVM_SELECTITEM, TVGN_CARET
+    [WorkspaceProbe]::SendMessage($panel, 0x0111, 1, 0) | Out-Null # WM_COMMAND, IDOK
+    $firstDisplayLine = [WorkspaceProbe]::SendMessage($View, 2152, 0, 0) # SCI_GETFIRSTVISIBLELINE
+    $firstDocLine = [WorkspaceProbe]::SendMessage($View, 2221, $firstDisplayLine, 0).ToInt32() # SCI_DOCLINEFROMVISIBLE
+    $caret = [WorkspaceProbe]::SendMessage($View, 2008, 0, 0).ToInt32() # SCI_GETCURRENTPOS
+    if ($firstDocLine -ne $titleLine - 1 -or $caret -ne $title) {
+        throw "Expected navigation to show the upper border on line $($titleLine - 1) with the caret on the title. Got top line $firstDocLine and caret byte $caret."
     }
     Write-Host 'Verified the visible fold controls, Collapse all, and Expand all with depth two and all levels.'
 }
@@ -643,7 +656,7 @@ try {
     Assert-OutlineReadOnly $window $reference.View
     Assert-ProtectedFile $original
     Assert-OutlineGuides $window
-    Assert-OutlineFolding $window
+    Assert-OutlineFolding $window $reference.View
     Assert-OutlineThemeButton $window
     try { Assert-TemplateTabs $window } catch { Write-Host "::error::$($_.Exception.Message)"; throw }
     $conflicting = Start-Process -FilePath $Launcher -ArgumentList '--full' -PassThru
