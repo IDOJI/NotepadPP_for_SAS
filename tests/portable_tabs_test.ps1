@@ -10,6 +10,8 @@ $styleCheck = Join-Path $PSScriptRoot 'portable_sas_styles_test.ps1'
 $fixture = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid()))
 $first = Join-Path $fixture.FullName 'first document.sas'
 $second = Join-Path $fixture.FullName '두 번째 문서.sas'
+$sqlAfterMacro = Join-Path $fixture.FullName 'SQL after macro.sas'
+[IO.File]::WriteAllText($sqlAfterMacro, '%CHECK_SUBJID(BASE=TEMP.ADSL_CT, DATA=RAW.PM, VISIT=1)', [Text.UTF8Encoding]::new($false))
 $markdown = Join-Path $fixture.FullName '한글 편집 노트.md'
 $longExtension = Join-Path $fixture.FullName 'Meeting notes.markdown'
 [IO.File]::WriteAllText($markdown, "# 한글 제목`r`n`r`n**First note**`r`n", [Text.UTF8Encoding]::new($false))
@@ -210,7 +212,7 @@ function Assert-SqlIndentation([IntPtr]$Window, [IntPtr]$View) {
     if ((Sci 2006) -ne $length -or (Sci 2159)) { throw 'SQL alignment probe did not restore the original fixture.' }
 }
 
-function Assert-SqlEnter([IntPtr]$View, [switch]$AfterMacro) {
+function Assert-SqlEnter([IntPtr]$View) {
     function Sci([int]$Message, [int]$W = 0, [int]$L = 0) {
         [WorkspaceProbe]::SendMessage($View, $Message, $W, $L).ToInt32()
     }
@@ -221,10 +223,6 @@ function Assert-SqlEnter([IntPtr]$View, [switch]$AfterMacro) {
     try {
         Sci 2160 $length $length | Out-Null
         if ($length) { Sci 2329 | Out-Null } # SCI_NEWLINE
-        if ($AfterMacro) {
-            foreach ($ch in '%CHECK_SUBJID()'.ToCharArray()) { Sci 0x0102 ([int]$ch) | Out-Null }
-            Sci 2329 | Out-Null
-        }
         foreach ($ch in 'PROC SQL;'.ToCharArray()) { Sci 0x0102 ([int]$ch) | Out-Null }
         $head = Sci 2166 (Sci 2008) # SCI_LINEFROMPOSITION
         Sci 0x0100 13 | Out-Null # WM_KEYDOWN, VK_RETURN
@@ -679,8 +677,13 @@ try {
     Assert-SqlIndentation $window $reference.View
     [WorkspaceProbe]::SendMessage($window, 2072, 0, 41001) | Out-Null # File > New
     try { Assert-SqlEnter $reference.View }
+    catch { Write-Host "::error::$($_.Exception.Message) (new SAS tab)"; throw }
     finally { [WorkspaceProbe]::SendMessage($window, 2072, 0, 41003) | Out-Null } # File > Close
-    Assert-SqlEnter $reference.View -AfterMacro
+    Start-Process -FilePath $Launcher -ArgumentList ('"' + $sqlAfterMacro + '"')
+    if ((Wait-ForDocument $sqlAfterMacro).Id -ne $original.Id) { throw 'SQL test opened a second editor.' }
+    try { Assert-SqlEnter $reference.View }
+    catch { Write-Host "::error::$($_.Exception.Message) (after a macro call)"; throw }
+    finally { [WorkspaceProbe]::SendMessage($window, 2072, 0, 41003) | Out-Null }
     Assert-SectionTyping $reference.View
     Assert-OutlineReadOnly $window $reference.View $first
     Assert-ProtectedFile $original
