@@ -402,7 +402,7 @@ final class EditorController: NSWindowController, NSTextViewDelegate, NSSearchFi
         let markerColors = [theme.text, "B92D46", theme.string, theme.number, theme.macro, theme.function]
         label.textColor = node.marker > 0 ? Theme.color(node.marker == 1 && theme.dark ? "FF9DA9" : markerColors[node.marker]) : theme.color(\.text)
         label.lineBreakMode = .byTruncatingTail
-        label.font = .systemFont(ofSize: 12, weight: node.level == 1 ? .semibold : .regular)
+        label.font = .systemFont(ofSize: mode == .outline ? 15 : 12, weight: node.level == 1 ? .semibold : .regular)
         line.font = .monospacedDigitSystemFont(ofSize: 10, weight: .medium)
         line.textColor = theme.color(\.muted)
         line.setContentCompressionResistancePriority(.required, for: .horizontal)

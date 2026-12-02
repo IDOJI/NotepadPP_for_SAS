@@ -848,8 +848,8 @@ int main(int argc, char **argv)
     }
     MoveWindow(captured_panel, 0, 0, 500, 700, FALSE);
     check(config_directory_requests > 0, "settings path comes from the mock host config-directory API");
-    check(combo_value(FONT_SIZE_ID) == 11 && combo_value(SECTION_MIN_ID) == 4 &&
-        combo_value(SUBSECTION_MIN_ID) == 4, "main font and advanced recognition defaults remain 11/4/4");
+    check(combo_value(FONT_SIZE_ID) == 15 && combo_value(SECTION_MIN_ID) == 4 &&
+        combo_value(SUBSECTION_MIN_ID) == 4, "the outline font defaults to 15 points and both recognition minima to 4");
     check(SendDlgItemMessageW(captured_panel, FONT_SIZE_ID, CB_GETCOUNT, 0, 0) == 21 &&
         SendDlgItemMessageW(advanced_window, SECTION_MIN_ID, CB_GETCOUNT, 0, 0) == 28 &&
         SendDlgItemMessageW(advanced_window, SUBSECTION_MIN_ID, CB_GETCOUNT, 0, 0) == 29,

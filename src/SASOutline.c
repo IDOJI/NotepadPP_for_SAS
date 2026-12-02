@@ -21,6 +21,7 @@
 #define TAB_IDLE_MS 180
 #define TREE_ID 100
 #define FONT_SIZE_ID 101
+#define DEFAULT_OUTLINE_FONT_SIZE 15
 #define DOCK_BUTTON_ID 104
 #define RENAME_SECTION_ID 106
 #define DELETE_SECTION_ID 107
@@ -88,7 +89,7 @@ static HFONT ui_font, outline_font;
 static HWND marker_column;
 static int marker_width=18;
 static WNDPROC original_tree_proc;
-static int font_size = 11;
+static int font_size = DEFAULT_OUTLINE_FONT_SIZE;
 static SASOutlineOptions parse_options = {4, 4};
 static wchar_t settings_path[32768];
 static int settings_loaded;
@@ -445,7 +446,7 @@ static void load_settings(void) {
     lstrcpyW(settings_path, directory);
     if (settings_path[length - 1] != L'\\') lstrcatW(settings_path, L"\\");
     lstrcatW(settings_path, L"SASOutline.ini");
-    font_size = clamp_int((int)GetPrivateProfileIntW(L"Outline", L"FontSize", 11, settings_path), 8, 28);
+    font_size = clamp_int((int)GetPrivateProfileIntW(L"Outline", L"FontSize", DEFAULT_OUTLINE_FONT_SIZE, settings_path), 8, 28);
     parse_options.section_min_equals = clamp_int((int)GetPrivateProfileIntW(L"Outline", L"SectionMinEquals", 4, settings_path), 3, 30);
     parse_options.subsection_min_stars = clamp_int((int)GetPrivateProfileIntW(L"Outline", L"SubsectionMinStars", 4, settings_path), 2, 30);
     expand_limit_level = clamp_int((int)GetPrivateProfileIntW(L"Outline", L"ExpandLimitLevel", 0, settings_path), 0, 6);

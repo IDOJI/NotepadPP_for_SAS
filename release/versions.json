@@ -2,6 +2,14 @@
   "product": "Notepad++ for SAS Portable (Windows x64)",
   "versions": [
     {
+      "version": "2.86",
+      "date": "2026-12-02",
+      "changes": [
+        "Set the default outline heading font to 15 points. Windows upgrades keep the saved outline font size.",
+        "Use the identifier style for named macro arguments such as BASE=, DATA= and VISIT=, including multiline and nested calls."
+      ]
+    },
+    {
       "version": "2.85",
       "date": "2026-12-02",
       "changes": [

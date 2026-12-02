@@ -7,6 +7,29 @@ static const SaIndent spaces4 = {4, 4, 0}, spaces2 = {2, 4, 0};
 static void check(int ok, const char *name) { ++checks; if (!ok) { ++failures; printf("FAIL engine: %s\n", name); } }
 static SaDoc parse(const char *s) { SaDoc d; check(sa_parse(s, strlen(s), &d), "parse succeeds"); return d; }
 static int kinds(SaDoc *d, int kind) { int i, n = 0; for (i = 0; i < d->nb; ++i) if (d->blocks[i].kind == kind) ++n; return n; }
+static void macro_argument_styles(void) {
+    SaDoc d = parse("%CHECK_SUBJID(BASE=TEMP.ADSL_CT, DATA=RAW.PM, VISIT=1);\n"
+        "%macro check(WHERE=, label='a,b'); %mend;\n"
+        "%check(first, nested=%inner(keep=2), expr=(drop=3), masked=%str(a,b),\n"
+        " /* data=ignored */ DaTa /* name */ = work.followup);\n"
+        "%if (select=1) %then %put %eval(run=4); proc print data=work.print; run;\n"
+        "proc sql; select %lookup(data=raw.sql_data) from work.source; quit;\n"
+        "%unfinished(positional, out=");
+    const struct { const char *text; int style; } cases[] = {
+        {"BASE=TEMP", SA_STYLE_IDENTIFIER}, {"DATA=RAW", SA_STYLE_IDENTIFIER}, {"VISIT=1", SA_STYLE_IDENTIFIER},
+        {"TEMP.ADSL_CT", SA_STYLE_DATASET}, {"RAW.PM", SA_STYLE_DATASET}, {"WHERE=,", SA_STYLE_IDENTIFIER},
+        {"keep=2", SA_STYLE_IDENTIFIER}, {"drop=3", SA_STYLE_DEFAULT}, {"data=ignored", SA_STYLE_DEFAULT},
+        {"DaTa /*", SA_STYLE_IDENTIFIER}, {"work.followup", SA_STYLE_DATASET}, {"select=1", SA_STYLE_DEFAULT},
+        {"run=4", SA_STYLE_DEFAULT}, {"data=work.print", SA_STYLE_DEFAULT}, {"data=raw.sql", SA_STYLE_IDENTIFIER},
+        {"raw.sql_data", SA_STYLE_DATASET}, {"out=", SA_STYLE_IDENTIFIER}
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        const char *match = strstr(d.text, cases[i].text);
+        check(match && sa_contextual_style(&d, sa_token_at(&d, (size_t)(match - d.text))) == cases[i].style,
+            cases[i].text);
+    }
+    sa_free(&d);
+}
 static void macro_templates(void) {
     SaDoc d; SaEdit e; int i;
     const char *names[] = {"NAME", "DAT_TOTAL", "OX", "DAT", "DAT_AE", "DAT_OUTPUT", "GRP", "GRP_CONDITION", "VAR", "VAR_FORMAT", "VST", "VST_FORMAT", "VST_CONDITION", "PCT_CONDITION"};
@@ -156,6 +179,7 @@ int main(void) {
     SaDoc d; SaEdit e; char *f; int i;
     const char *nested = "%macro CAT(a, b=mean(1,2), label='a,b', blank=);\r\n%let out=abc;\r\ndata result;\r\nif x then do;\r\nx=(1+2);\r\nend;\r\nrun;\r\nproc sql;\r\nselect * from result;\r\nquit;\r\n%do i=1 %to 3;\r\n%put &out;\r\n%end;\r\n%mend cat;";
     reference_slices();
+    macro_argument_styles();
     enter_templates();
     tab_alignment();
     macro_templates();

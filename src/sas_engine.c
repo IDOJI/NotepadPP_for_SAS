@@ -35,7 +35,7 @@ static int token(SaDoc *d, size_t a, size_t b, int line, int kind, int closed) {
     if (!grow((void **)&d->tokens, &d->ct, d->nt, sizeof(SaToken))) return 0;
     t = &d->tokens[d->nt++];
     t->start = a; t->end = b; t->line = line; t->kind = kind; t->closed = closed;
-    t->reference_style = SA_STYLE_DEFAULT; t->statement_entry = 0;
+    t->reference_style = SA_STYLE_DEFAULT; t->statement_entry = 0; t->macro_parameter = 0;
     return 1;
 }
 static void diagnostic(SaDoc *d, int t, int severity, const char *message) {
@@ -69,11 +69,36 @@ static int qualified_name(const SaDoc *d, int first) {
 
 enum { STATEMENT_SAS = 1, STATEMENT_SQL };
 
+static int macro_parameter_list(const SaDoc *d, int caller) {
+    /* A parenthesized expression after a macro language statement or a
+       positional built-in function can contain an equality comparison. */
+    static const char *const reserved[] = {
+        "%ABORT", "%BY", "%COPY", "%DISPLAY", "%DO", "%ELSE", "%END", "%GLOBAL",
+        "%GOTO", "%IF", "%INCLUDE", "%INPUT", "%LET", "%LOCAL", "%MACRO", "%MEND",
+        "%PUT", "%RETURN", "%SYMDEL", "%SYSCALL", "%SYSEXEC", "%SYSLPUT", "%SYSMACDELETE",
+        "%SYSMSTORECLEAR", "%SYSRPUT", "%THEN", "%TO", "%UNTIL", "%WHILE", "%WINDOW",
+        "%BQUOTE", "%KCMPRES", "%KINDEX", "%KLEFT", "%KLENGTH", "%KSCAN", "%KSUBSTR",
+        "%KUPCASE", "%NRBQUOTE", "%NRQUOTE", "%NRSTR", "%QKLEFT", "%QKSCAN", "%QKSUBSTR",
+        "%QKUPCASE", "%QUOTE", "%STR", "%SUPERQ", "%SYMEXIST", "%SYMGLOBL", "%SYMLOCAL",
+        "%SYSGET", "%SYSMACEXEC", "%SYSMACEXIST", "%SYSMEXECDEPTH", "%SYSMEXECNAME",
+        "%SYSPROD", "%UNQUOTE"
+    };
+    if (name_word(d, caller)) return sa_token_is(d, previous_code(d, caller), "%MACRO");
+    if (caller < 0 || d->tokens[caller].kind != SA_MACWORD) return 0;
+    char name[128];
+    sa_token_text(d, caller, name, sizeof(name));
+    if (sa_function_template(name)) return 0;
+    for (size_t i = 0; i < sizeof(reserved) / sizeof(reserved[0]); ++i)
+        if (sa_equal(name, reserved[i])) return 0;
+    return 1;
+}
+
 /* Classify two-part names by where they occur, so the same prefix can be a
    library in FROM and a table alias in SELECT. Parenthesized queries have
    their own FROM list; commas in function arguments do not introduce tables. */
 static void classify_references(SaDoc *d, int proc_sql) {
-    unsigned char from_list[1025] = {0};
+    struct { unsigned char from_list, macro_parameters; } levels[1025] = {{0}};
+    const int level_count = (int)(sizeof(levels) / sizeof(levels[0]));
     int statement_start = 1, prev = -1, depth = 0, sql = 0, data_list = 0;
     int i;
     for (i = 0; i < d->nt; ++i) {
@@ -83,7 +108,7 @@ static void classify_references(SaDoc *d, int proc_sql) {
             statement_start = 1;
             prev = -1;
             depth = 0;
-            from_list[0] = 0;
+            levels[0].from_list = 0;
             continue;
         }
         if (statement_start) {
@@ -97,22 +122,26 @@ static void classify_references(SaDoc *d, int proc_sql) {
             data_list = !sql && (sa_token_is(d, i, "DATA") || sa_token_is(d, i, "SET") ||
                 sa_token_is(d, i, "MERGE") || sa_token_is(d, i, "UPDATE") || sa_token_is(d, i, "MODIFY"));
         }
+        if (depth < level_count && levels[depth].macro_parameters && name_word(d, i) &&
+            (sa_token_is(d, prev, "(") || sa_token_is(d, prev, ",")) && sa_token_is(d, next_code(d, i), "="))
+            d->tokens[i].macro_parameter = 1;
         if (token->kind == SA_WORD && qualified_name(d, i) && !(token->start && d->text[token->start - 1] == '.')) {
             int role = SA_STYLE_DEFAULT;
-            if (sql) {
+            int option = sa_token_is(d, prev, "=") ? previous_code(d, prev) : -1;
+            int dataset_option = option >= 0 && (sa_token_is(d, option, "DATA") ||
+                sa_token_is(d, option, "OUT") || sa_token_is(d, option, "BASE"));
+            if (dataset_option && (!sql || d->tokens[option].macro_parameter)) {
+                role = SA_STYLE_DATASET;
+            } else if (sql) {
                 int before = previous_code(d, prev);
                 int table_target = (sa_token_is(d, prev, "TABLE") || sa_token_is(d, prev, "VIEW")) &&
                     (sa_token_is(d, before, "CREATE") || sa_token_is(d, before, "ALTER") || sa_token_is(d, before, "DROP"));
                 int source = sa_token_is(d, prev, "FROM") || sa_token_is(d, prev, "JOIN") ||
-                    (sa_token_is(d, prev, ",") && depth < (int)sizeof(from_list) && from_list[depth]);
+                    (sa_token_is(d, prev, ",") && depth < level_count && levels[depth].from_list);
                 role = source || table_target || sa_token_is(d, prev, "UPDATE") ||
                     (sa_token_is(d, prev, "INTO") && sa_token_is(d, before, "INSERT")) ? SA_STYLE_DATASET : SA_STYLE_COLUMN;
             } else if (data_list && !depth) {
                 role = SA_STYLE_DATASET;
-            } else if (sa_token_is(d, prev, "=")) {
-                int option = previous_code(d, prev);
-                if (sa_token_is(d, option, "DATA") || sa_token_is(d, option, "OUT") || sa_token_is(d, option, "BASE"))
-                    role = SA_STYLE_DATASET;
             }
             int last = i + 2;
             while (qualified_name(d, last)) last += 2;
@@ -120,15 +149,18 @@ static void classify_references(SaDoc *d, int proc_sql) {
             for (int part = i; part <= last; ++part) d->tokens[part].reference_style = role;
             i = last;
         } else if (sa_token_is(d, i, "(")) {
-            if (++depth < (int)sizeof(from_list)) from_list[depth] = 0;
+            if (++depth < level_count) {
+                levels[depth].from_list = 0;
+                levels[depth].macro_parameters = macro_parameter_list(d, prev);
+            }
         } else if (sa_token_is(d, i, ")")) {
             if (depth) --depth;
-        } else if (sql && depth < (int)sizeof(from_list) && token->kind == SA_WORD) {
-            if (sa_token_is(d, i, "FROM")) from_list[depth] = 1;
-            else if (from_list[depth] && (sa_token_is(d, i, "WHERE") || sa_token_is(d, i, "GROUP") ||
+        } else if (sql && depth < level_count && token->kind == SA_WORD) {
+            if (sa_token_is(d, i, "FROM")) levels[depth].from_list = 1;
+            else if (levels[depth].from_list && (sa_token_is(d, i, "WHERE") || sa_token_is(d, i, "GROUP") ||
                 sa_token_is(d, i, "HAVING") || sa_token_is(d, i, "ORDER") || sa_token_is(d, i, "SELECT") ||
                 sa_token_is(d, i, "UNION") || sa_token_is(d, i, "EXCEPT") || sa_token_is(d, i, "INTERSECT")))
-                from_list[depth] = 0;
+                levels[depth].from_list = 0;
         } else if (!depth && sa_token_is(d, i, "/")) {
             data_list = 0;
         }
@@ -141,6 +173,7 @@ int sa_contextual_style(const SaDoc *d, int t) {
     size_t start, length;
     if (t < 0 || t >= d->nt) return SA_STYLE_DEFAULT;
     if (d->tokens[t].reference_style) return d->tokens[t].reference_style;
+    if (d->tokens[t].macro_parameter) return SA_STYLE_IDENTIFIER;
     if (d->tokens[t].kind != SA_WORD) return SA_STYLE_DEFAULT;
     start = d->tokens[t].start;
     length = d->tokens[t].end - start;

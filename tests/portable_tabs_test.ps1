@@ -585,6 +585,11 @@ try {
     }
     $reference = $null
     & $styleCheck -EditorWindow $window -Document $first -EditorBackground $initialBackground -DeepBlack:$deepBlack -ReferenceProbe ([ref]$reference)
+    if (!(Test-Path -LiteralPath (Join-Path $CacheDirectory '.migrated-from'))) {
+        $font = [WorkspaceProbe]::GetDlgItem([WorkspaceProbe]::FindOutline($window), 101)
+        $points = 8 + [WorkspaceProbe]::SendMessage($font, 0x0147, 0, 0).ToInt32() # CB_GETCURSEL
+        if ($points -ne 15) { throw "A fresh portable outline opened at $points points." }
+    }
     Assert-SqlIndentation $window $reference.View
     Assert-SqlEnter $reference.View
     Assert-SectionTyping $reference.View

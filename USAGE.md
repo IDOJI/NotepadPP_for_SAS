@@ -32,7 +32,7 @@ Both two-line formats below create level-two (`##`) sections. The equals border 
 
 These headings nest below the preceding level-one section. Thin branches in the outline connect each parent to its nested sections. Selecting, copying, or moving a section includes its border and descendants and stops before the next same-or-higher-level heading.
 
-Use the panel controls to search headings, change outline font size, collapse or expand sections, and set a maximum expanded hierarchy level. Right-click a heading to rename/delete it, exclude it from Expand All, or copy its complete code block including descendants.
+Outline headings default to 15 points. Choose **⋯ > Outline Font Size** to change the size. Windows keeps the saved size when you update. Right-click a heading to rename/delete it, exclude it from Expand All, or copy its complete code block including descendants.
 
 In the minimal workspace, drag a heading to the top or bottom edge of another heading at the same depth under the same parent. The insertion line marks where the full section, including its descendants, will move. Reordering preserves the hierarchy.
 
@@ -74,6 +74,8 @@ In leading whitespace, **Tab** moves to the next indent stop and **Shift+Tab** m
 The plugin also offers optional editing aids. Select text and press **Ctrl+Shift+C** to comment it; press the same shortcut again with that selection to uncomment it. Open **Settings** in the panel for macro completion, snippets, comment toggling, indentation, structural completion, and related controls. Press **Ctrl+Alt+Shift+S** or click **Shortcuts** to open the shortcut assignment window. Type part of a function name or key combination in **Search** to filter the list. Clear the search to see every command. To change the read-only shortcut, search for **read only**, double-click the shortcut beside **Toggle read only**, then press and release your preferred keys. These are default shortcuts; use the current assignments if you have changed them.
 
 ### Macro completion and templates
+
+In a call such as `%CHECK_SUBJID(BASE=TEMP.ADSL_CT, DATA=RAW.PM, VISIT=1)`, all three argument names use the theme’s identifier style. The dataset names and numeric value keep their own colors.
 
 In a SAS file, type `%ma` and select **%MACRO** using the arrow keys and **Tab / Enter**, or click the candidate. On an otherwise empty line this inserts:
 

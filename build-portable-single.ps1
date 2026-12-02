@@ -65,7 +65,7 @@ Copy-Item -LiteralPath $plugin -Destination $pluginRoot
 Copy-Item -LiteralPath $icon -Destination (Join-Path $stageRoot 'SASOutline.ico')
 Copy-Item -LiteralPath (Join-Path $examplesRoot 'Welcome.sas') -Destination (Join-Path $stageRoot 'Welcome.sas')
 Copy-Item -LiteralPath (Join-Path $examplesRoot 'Templates') -Destination $stageRoot -Recurse
-$ini="[Outline]`r`nFontSize=12`r`nSectionMinEquals=4`r`nSubsectionMinStars=4`r`nExpandLimitLevel=0`r`n"
+$ini="[Outline]`r`nSectionMinEquals=4`r`nSubsectionMinStars=4`r`nExpandLimitLevel=0`r`n"
 [IO.File]::WriteAllText((Join-Path $configRoot 'SASOutline.ini'),$ini,[Text.UTF8Encoding]::new($false))
 $config=@'
 <?xml version="1.0" encoding="UTF-8"?>

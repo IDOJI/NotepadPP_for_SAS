@@ -93,3 +93,7 @@ data TEMP.flags;
     cancel = 1;
     dim = strip;
 run;
+
+%CHECK_SUBJID(BASE=TEMP.ADSL_CT, DATA=RAW.PM, VISIT=1);
+%check_nested(label="a,b", value=%inner(where=2),
+              DaTa /* input */ = work.followup);

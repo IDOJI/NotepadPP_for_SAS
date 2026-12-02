@@ -144,6 +144,13 @@ Assert-ContextStyle 'otherwise = 0;' 9 6
 Assert-ContextStyle 'cancel = 1;' 6 6
 Assert-ContextStyle 'dim = strip;' 3 6
 Assert-ContextStyle 'dim = strip;' 5 6 6
+Assert-TokenStyle 11 @('%CHECK_SUBJID')
+Assert-ContextStyle 'BASE=TEMP' 4 6
+Assert-ContextStyle 'DATA=RAW.PM' 4 6
+Assert-ContextStyle 'VISIT=1' 5 6
+Assert-ContextStyle 'VISIT=1' 1 4 6
+Assert-ContextStyle 'where=2' 5 6
+Assert-ContextStyle 'DaTa /* input */' 4 6
 Assert-TokenStyle 7 @('"YES"', '"NO"', '"ERROR: Invalid Yes/No value."')
 if ($DeepBlack) {
     $colors = @(6, 7, 13, 15 | ForEach-Object {
@@ -198,7 +205,7 @@ function Assert-ReferenceColor([string]$context, [int]$expectedValue) {
         if ($actual -ne $expectedValue) { throw "Unexpected reference color in '$context' at byte $pos." }
     }
 }
-foreach ($ref in 'TEMP.ADSL_EN', 'TEMP.ADSL_DM', 'RAW.EN', 'work.TABLE') { Assert-ReferenceColor $ref $dataset }
+foreach ($ref in 'TEMP.ADSL_EN', 'TEMP.ADSL_DM', 'RAW.EN', 'work.TABLE', 'TEMP.ADSL_CT', 'RAW.PM') { Assert-ReferenceColor $ref $dataset }
 foreach ($ref in 'BASE.*', 'EN.ICDTC', 'BASE.SUBJID', 'EN.SUBJID', 'EN.VISIT') { Assert-ReferenceColor $ref $column }
 foreach ($literal in 'LIBNAME TABLE', 'create table', 'as BASE', '"EN.ICDTC"', '/* BASE.SUBJID */', '1.25') {
     Assert-ReferenceColor $literal 0
@@ -223,4 +230,15 @@ try {
     [SasStyleProbe]::SendMessage($view, 2176, 0, 0) | Out-Null # SCI_UNDO
 }
 Wait-ForStyle $editedTable 6
+
+# Removing the macro prefix makes the same text an ordinary argument list.
+$call = Get-TokenPosition '%CHECK_SUBJID'
+$argument = Get-TokenPosition 'DATA=RAW.PM'
+[SasStyleProbe]::SendMessage($view, 2645, $call, 1) | Out-Null
+try {
+    Wait-ForStyle ($argument - 1) 15
+} finally {
+    [SasStyleProbe]::SendMessage($view, 2176, 0, 0) | Out-Null
+}
+Wait-ForStyle $argument 6
 Write-Host 'Verified dataset and column colors, native SAS styles, recoloring, editing and undo.'
