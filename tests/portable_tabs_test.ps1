@@ -277,6 +277,7 @@ function Assert-SectionTyping([IntPtr]$View, [switch]$FirstLine) {
     $eol = @("`r`n", "`r", "`n")[(Sci 2030)] # SCI_GETEOLMODE
     Sci 2078 | Out-Null # Group the typing probe for cleanup.
     try {
+        Sci 2101 | Out-Null # Close any completion list before relocating the caret.
         $position = if ($FirstLine) { 0 } else { $length }
         Sci 2160 $position $position | Out-Null
         if ((Sci 2008) -ne $position -or (Sci 2009) -ne $position) {
@@ -307,6 +308,7 @@ function Assert-SectionTyping([IntPtr]$View, [switch]$FirstLine) {
             throw "Section typing in $length bytes ($positions, inserted=$inserted): '$preview', caret=$((Sci 2008) - $start), expected=$($expected.IndexOf('Title') + 5)."
         }
     } finally {
+        Sci 2101 | Out-Null
         Sci 2079 | Out-Null
         if (Sci 2159) { Sci 2176 | Out-Null }
         Sci 2160 $anchor $caret | Out-Null
