@@ -30,6 +30,7 @@ jobs:
       - name: Test section typing in the packaged Windows editor
         shell: pwsh
         run: |
+          trap { Write-Host "::error::$($_.Exception.Message) at $($_.InvocationInfo.ScriptName):$($_.InvocationInfo.ScriptLineNumber)"; throw }
           $launcher = Join-Path $env:RUNNER_TEMP 'NotepadSASPortable.exe'
           Copy-Item release/NotepadSASPortable.exe $launcher
           $version = (Get-Item $launcher).VersionInfo.ProductVersion
