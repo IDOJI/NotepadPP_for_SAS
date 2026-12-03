@@ -13,6 +13,10 @@ jobs:
   release:
     if: github.event_name == 'push'
     runs-on: windows-latest
+    environment: windows-code-signing
+    permissions:
+      contents: write
+      id-token: write
     steps:
       - uses: actions/checkout@v6
 
@@ -34,7 +38,7 @@ jobs:
             throw 'Notepad++ source archive checksum mismatch.'
           }
 
-      - name: Package and verify the portable launcher
+      - name: Package the portable launchers
         shell: pwsh
         run: |
           if ($env:GITHUB_REF_NAME -notmatch '^portable-build-v(?<version>[0-9]+\.[0-9]+)$') {
@@ -56,13 +60,49 @@ jobs:
           ./build-portable-single.ps1 -OutputDirectory 'release/packaged' -UpstreamZip (Join-Path $env:RUNNER_TEMP 'npp.8.9.8.portable.x64.zip') -SourceZip (Join-Path $env:RUNNER_TEMP 'notepad-plus-plus-8.9.8-source.zip')
           $versioned = "release/packaged/NotepadSASPortable-$version-x64.exe"
           if (!(Test-Path $versioned -PathType Leaf)) { throw 'The build version does not match the tag.' }
+          "PORTABLE_VERSION=$version" >> $env:GITHUB_ENV
+
+      - name: Sign in to Azure for code signing
+        uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2.3.1
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Sign and timestamp both portable launchers
+        uses: azure/artifact-signing-action@b443cf8ea4124818d2ea9f043cba29fc3ec47b16 # v1.2.0
+        with:
+          endpoint: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
+          files: |-
+            ${{ github.workspace }}/release/packaged/NotepadSASPortable.exe
+            ${{ github.workspace }}/release/packaged/NotepadSASPortable-${{ env.PORTABLE_VERSION }}-x64.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          exclude-environment-credential: true
+
+      - name: Verify the signed portable launchers
+        shell: pwsh
+        run: |
+          $version = $env:PORTABLE_VERSION
+          $versioned = Resolve-Path "release/packaged/NotepadSASPortable-$version-x64.exe"
           $launcher = Resolve-Path 'release/packaged/NotepadSASPortable.exe'
+          foreach ($file in $launcher, $versioned) {
+            $signature = Get-AuthenticodeSignature -LiteralPath $file.Path
+            if ($signature.Status -ne 'Valid' -or $signature.SignatureType -ne 'Authenticode' -or
+                !$signature.TimeStamperCertificate) {
+              throw "Expected a valid embedded Authenticode signature and timestamp on $($file.Path). Status: $($signature.StatusMessage)"
+            }
+            Write-Host "$($file.Path): $($signature.SignerCertificate.Subject)"
+          }
           $process = Start-Process -FilePath $launcher.Path -ArgumentList '--extract-only' -Wait -PassThru
           if ($process.ExitCode -ne 0 -or !(Test-Path 'release/packaged/Welcome.sas' -PathType Leaf)) {
             throw 'The portable launcher did not extract its embedded application.'
           }
           if ((Get-Item $launcher.Path).VersionInfo.ProductVersion -cne $version -or
-              (Get-Item $versioned).VersionInfo.ProductVersion -cne $version) {
+              (Get-Item $versioned.Path).VersionInfo.ProductVersion -cne $version) {
             throw 'The Windows product version does not match the release tag.'
           }
           if ((Get-FileHash 'release/packaged/Welcome.sas').Hash -ne (Get-FileHash 'examples/Welcome.sas').Hash) {
@@ -76,7 +116,6 @@ jobs:
           }
           ./tests/portable_launcher_test.ps1 -Launcher $launcher.Path
           ./tests/portable_tabs_test.ps1 -Launcher $launcher.Path -CacheDirectory $cache
-          "PORTABLE_VERSION=$version" >> $env:GITHUB_ENV
 
       - name: Publish download files
         shell: pwsh
