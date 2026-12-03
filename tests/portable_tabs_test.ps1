@@ -66,7 +66,7 @@ public static class WorkspaceProbe {
     }
     [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr parent, int id);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string className, string title);
+    public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string className, IntPtr title);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr window);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
@@ -705,7 +705,7 @@ $window = $original.MainWindowHandle
 try {
     Assert-Workspace $window 1
     if ($SectionTypingOnly) {
-        $view = [WorkspaceProbe]::FindWindowEx($window, [IntPtr]::Zero, 'Scintilla', $null)
+        $view = [WorkspaceProbe]::FindWindowEx($window, [IntPtr]::Zero, 'Scintilla', [IntPtr]::Zero)
         if (!$view.ToInt64()) { throw 'Missing editor view.' }
         Assert-SectionTyping $view -FirstLine
         Assert-SectionTyping $view
