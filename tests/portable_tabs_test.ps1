@@ -1,7 +1,8 @@
 # Run on the clean Windows release runner with the packaged editor.
 param(
     [Parameter(Mandatory)][string]$Launcher,
-    [Parameter(Mandatory)][string]$CacheDirectory
+    [Parameter(Mandatory)][string]$CacheDirectory,
+    [switch]$SectionTypingOnly
 )
 $ErrorActionPreference = 'Stop'
 $editorPath = Join-Path $CacheDirectory 'notepad++.exe'
@@ -64,6 +65,8 @@ public static class WorkspaceProbe {
         return 0;
     }
     [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr parent, int id);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string className, string title);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr window);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
@@ -291,7 +294,8 @@ function Assert-SectionTyping([IntPtr]$View, [switch]$FirstLine) {
         $inserted = (Sci 2006) - $length - $eol.Length
         $actual = -join ($start..($start + $inserted - 1) | ForEach-Object { [char](Sci 2007 $_) })
         if ($actual -cne $expected -or (Sci 2008) -ne $start + $expected.IndexOf('Title') + 5) {
-            throw 'Separator Enter or framed heading Space produced incorrect text or caret placement.'
+            $preview = $actual.Replace("`r", '<CR>').Replace("`n", '<LF>') -replace '([-#=])\1{4,}', '$1...'
+            throw "Section typing in $length bytes (start=$start): '$preview', caret=$((Sci 2008) - $start), expected=$($expected.IndexOf('Title') + 5)."
         }
     } finally {
         Sci 2079 | Out-Null
@@ -299,6 +303,18 @@ function Assert-SectionTyping([IntPtr]$View, [switch]$FirstLine) {
         Sci 2160 $anchor $caret | Out-Null
     }
     if ((Sci 2006) -ne $length -or (Sci 2159)) { throw 'The section typing probe did not restore the fixture.' }
+}
+
+function Assert-LargeSectionTyping([IntPtr]$Window, [IntPtr]$View) {
+    $large = Join-Path $fixture.FullName 'Large saved program.sas'
+    $body = ('*' * 128 + "`r`n") * 33000
+    [IO.File]::WriteAllText($large, "/*`r`n$body*/`r`nrun;", [Text.UTF8Encoding]::new($false))
+    Start-Process -FilePath $Launcher -ArgumentList ('"' + $large + '"')
+    if ((Wait-ForDocument $large).Id -ne $original.Id) { throw 'Section test opened a second editor.' }
+    try {
+        Assert-SectionTyping $View -FirstLine
+        Assert-SectionTyping $View
+    } finally { [WorkspaceProbe]::SendMessage($window, 2072, 0, 41003) | Out-Null }
 }
 
 function Assert-Workspace([IntPtr]$Window, [int]$Mode) {
@@ -688,6 +704,14 @@ $original = Wait-ForDocument $first
 $window = $original.MainWindowHandle
 try {
     Assert-Workspace $window 1
+    if ($SectionTypingOnly) {
+        $view = [WorkspaceProbe]::FindWindowEx($window, [IntPtr]::Zero, 'Scintilla', $null)
+        if (!$view.ToInt64()) { throw 'Missing editor view.' }
+        Assert-SectionTyping $view -FirstLine
+        Assert-SectionTyping $view
+        Assert-LargeSectionTyping $window $view
+        return
+    }
     $deepBlack = $true
     $initialBackground = '000000' # Default on a fresh install
     if (Test-Path -LiteralPath (Join-Path $CacheDirectory '.migrated-from')) {
@@ -717,15 +741,7 @@ try {
     catch { Write-Host "::error::$($_.Exception.Message) (after a macro call)"; throw }
     finally { [WorkspaceProbe]::SendMessage($window, 2072, 0, 41003) | Out-Null }
     Assert-SectionTyping $reference.View
-    $large = Join-Path $fixture.FullName 'Large saved program.sas'
-    $body = ('*' * 128 + "`r`n") * 33000
-    [IO.File]::WriteAllText($large, "/*`r`n$body*/`r`nrun;", [Text.UTF8Encoding]::new($false))
-    Start-Process -FilePath $Launcher -ArgumentList ('"' + $large + '"')
-    if ((Wait-ForDocument $large).Id -ne $original.Id) { throw 'Section test opened a second editor.' }
-    try {
-        Assert-SectionTyping $reference.View -FirstLine
-        Assert-SectionTyping $reference.View
-    } finally { [WorkspaceProbe]::SendMessage($window, 2072, 0, 41003) | Out-Null }
+    Assert-LargeSectionTyping $window $reference.View
     Assert-OutlineReadOnly $window $reference.View $first
     Assert-ProtectedFile $original
     Assert-OutlineGuides $window

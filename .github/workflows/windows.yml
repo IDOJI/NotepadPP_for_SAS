@@ -26,3 +26,15 @@ jobs:
       - name: Build plugin and run checks
         shell: pwsh
         run: .\build.ps1
+
+      - name: Test section typing in the packaged Windows editor
+        shell: pwsh
+        run: |
+          $launcher = Join-Path $env:RUNNER_TEMP 'NotepadSASPortable.exe'
+          Copy-Item release/NotepadSASPortable.exe $launcher
+          $version = (Get-Item $launcher).VersionInfo.ProductVersion
+          $cache = Join-Path $env:LOCALAPPDATA "SAS_Notepad_Outline/NotepadSASPortable-8.9.8-$version-data"
+          $process = Start-Process $launcher -ArgumentList '--extract-only' -PassThru -Wait
+          if ($process.ExitCode -ne 0) { throw 'Could not extract the test editor.' }
+          Copy-Item release/SASOutline.dll (Join-Path $cache 'plugins/SASOutline/SASOutline.dll') -Force
+          ./tests/portable_tabs_test.ps1 -Launcher $launcher -CacheDirectory $cache -SectionTypingOnly
