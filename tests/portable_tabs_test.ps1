@@ -282,9 +282,11 @@ function Assert-SectionTyping([IntPtr]$View, [switch]$FirstLine) {
         Sci 2329 | Out-Null
         if ($FirstLine) { Sci 2160 0 0 | Out-Null }
         $start = Sci 2008
+        $positions = @("start=$start")
         foreach ($mark in @('-', '=', '#')) {
             foreach ($ch in ($mark * 4).ToCharArray()) { Sci 0x0102 ([int]$ch) | Out-Null }
             Press-Key 13 0x1c # Enter through the Notepad++ message loop
+            $positions += "$mark caret=$(Sci 2008) length=$(Sci 2006)"
         }
         Sci 0x0102 35 | Out-Null # '#'
         Press-Key 32 0x39 # Space
@@ -292,10 +294,10 @@ function Assert-SectionTyping([IntPtr]$View, [switch]$FirstLine) {
         $border = '/* ' + ('=' * 90) + ' */'
         $expected = @(('*' + ('-' * 196) + ';'), ('*' + ('=' * 196) + ';'), ('*' + ('#' * 196) + ';'), $border, '/* # Title */', $border) -join $eol
         $inserted = (Sci 2006) - $length - $eol.Length
-        $actual = -join ($start..($start + $inserted - 1) | ForEach-Object { [char](Sci 2007 $_) })
-        if ($actual -cne $expected -or (Sci 2008) -ne $start + $expected.IndexOf('Title') + 5) {
+        $actual = -join ($start..($start + [Math]::Min($inserted, $expected.Length + 32) - 1) | ForEach-Object { [char]((Sci 2007 $_) -band 255) })
+        if ($inserted -ne $expected.Length -or $actual -cne $expected -or (Sci 2008) -ne $start + $expected.IndexOf('Title') + 5) {
             $preview = $actual.Replace("`r", '<CR>').Replace("`n", '<LF>') -replace '([-#=])\1{4,}', '$1...'
-            throw "Section typing in $length bytes (start=$start): '$preview', caret=$((Sci 2008) - $start), expected=$($expected.IndexOf('Title') + 5)."
+            throw "Section typing in $length bytes ($positions, inserted=$inserted): '$preview', caret=$((Sci 2008) - $start), expected=$($expected.IndexOf('Title') + 5)."
         }
     } finally {
         Sci 2079 | Out-Null
