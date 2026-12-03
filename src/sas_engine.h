@@ -37,6 +37,7 @@ int sa_equal(const char *a, const char *b);
 int sa_token_is(const SaDoc *d, int t, const char *value);
 int sa_contextual_style(const SaDoc *d, int token_index);
 void sa_token_text(const SaDoc *d, int t, char *out, size_t capacity);
+int sa_section_position(const char *text, size_t length, int require_statement);
 int sa_context(const SaDoc *d, size_t position);
 int sa_token_at(const SaDoc *d, size_t position);
 int sa_block_at(const SaDoc *d, size_t position);

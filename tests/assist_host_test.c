@@ -42,6 +42,7 @@ static LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     }
     if (w == view || w == second) switch (msg) {
     case SCI_GETLENGTH: return strlen(text);
+    case SCI_GETRANGEPOINTER: return (LRESULT)(text + wp);
     case 2007: return wp < strlen(text) ? (unsigned char)text[wp] : 0;
     case SCI_GETTEXT: ++text_reads; if (wp && lp) { size_t n = strlen(text); if (n >= wp) n = wp - 1; memcpy((void *)lp, text, n); ((char *)lp)[n] = 0; } return strlen(text);
     case SCI_GETCURRENTPOS: return caret;

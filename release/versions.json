@@ -2,6 +2,13 @@
   "product": "Notepad++ for SAS Portable (Windows x64)",
   "versions": [
     {
+      "version": "2.97",
+      "date": "2026-12-03",
+      "changes": [
+        "Expand hash headings and comment separators in saved SAS programs even when they exceed the full analysis size or token limit."
+      ]
+    },
+    {
       "version": "2.96",
       "date": "2026-12-02",
       "changes": [
