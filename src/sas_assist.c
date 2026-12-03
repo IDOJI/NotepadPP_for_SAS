@@ -8,6 +8,7 @@
 #include <string.h>
 #include <wchar.h>
 #include <ctype.h>
+#include <limits.h>
 #include "sas_assist.h"
 #include "sas_scintilla.h"
 #include "sas_engine.h"
@@ -837,6 +838,7 @@ static int wrap_hash_heading(HWND v) {
     strcpy(heading + 3 + count, "  */");
     cursor = s + count + 4;
     if (count == 1) {
+        if (s - line > INT_MAX) return 0;
         int indent = (int)(s - line);
         size_t border_and_break = sizeof(border) - 1 + strlen(newline) + indent;
         banner = malloc(2 * border_and_break + strlen(heading) + 1);
@@ -890,14 +892,18 @@ static LRESULT CALLBACK editor_proc(HWND v, UINT msg, WPARAM wp, LPARAM lp, UINT
         }
     }
     if (!busy && v == active() && initialized) {
-        if (msg == WM_CHAR && wp == ' ' && wrap_hash_heading(v)) return 0;
+        if ((msg == WM_CHAR || msg == WM_UNICHAR) && wp == ' ' && wrap_hash_heading(v)) return 0;
         if (msg == WM_LBUTTONDOWN && (wp & MK_CONTROL) && sas()) {
             LRESULT p = SendMessageW(v, SCI_POSITIONFROMPOINTCLOSE, (short)LOWORD(lp), (short)HIWORD(lp));
             if (p >= 0) { SendMessageW(v, SCI_SETSEL, p, p); sa_assist_definition(); return 0; }
         }
         if (msg == WM_KEYDOWN && wp == VK_ESCAPE) { stop_count = 0; completion_view = NULL; }
         if (key_input) flush_completion(v);
-        if (key_input && wp == '\r' && comment_separator(v)) { suppressed_char[vi] = wp; return 0; }
+        if ((msg == SCI_NEWLINE || (msg == WM_CHAR && wp == '\r' &&
+            !(GetKeyState(VK_CONTROL) & 0x8000) && !(GetKeyState(VK_MENU) & 0x8000))) && comment_separator(v)) {
+            if (key_input) suppressed_char[vi] = wp;
+            return 0;
+        }
         if (key_input && wp == '\r' && editable(v) && expand_exact_macro(v)) { suppressed_char[vi] = wp; return 0; }
         if (key_input && editable(v) && accept_completion(v)) { suppressed_char[vi] = wp; return 0; }
         if (key_input && wp == '\t' && stop_count && snippet_view == v && snippet_doc == buffer()) {
