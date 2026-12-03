@@ -28,11 +28,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Could not fetch the published rollback EXE.' }
           ./tests/build_windows_candidate.ps1 -OutputDirectory "$env:RUNNER_TEMP/candidate" -BaselineLauncher (Join-Path $baseline.FullName 'NotepadSASPortable-2.71-x64.exe')
 
-      - name: Upload the verified Windows candidate
+      - name: Upload unsigned Windows test build
         if: inputs.candidate
         uses: actions/upload-artifact@v4
         with:
-          name: windows-portable-candidate
+          name: windows-portable-candidate-unsigned
           path: ${{ runner.temp }}/candidate/package/NotepadSASPortable.exe
           if-no-files-found: error
 

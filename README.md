@@ -24,6 +24,6 @@ SAS Editor runs on Intel and Apple silicon Macs with macOS 13 or later. [Downloa
 3. In the GitHub environment, set the configuration variables `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `ARTIFACT_SIGNING_ENDPOINT` (the HTTPS endpoint for the account's Azure region), `ARTIFACT_SIGNING_ACCOUNT`, and `ARTIFACT_SIGNING_PROFILE`. The workflow authenticates through OIDC.
 4. Update `release/versions.json` and the download version above, then tag the release commit `portable-build-v<major>.<minor>`. The workflow signs both EXEs, checks their Authenticode signatures and timestamps, and runs the launcher checks before publishing. Existing downloads require a new signed release to show the verified publisher.
 
-Windows can still show a separate Microsoft Defender SmartScreen reputation prompt for a signed download.
+Share the signed GitHub Releases download with users. The Windows preview workflow produces an unsigned test build. SmartScreen can still warn about a newly signed EXE while Microsoft establishes its reputation. [Microsoft's SmartScreen guidance](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation)
 
 [Azure Artifact Signing quickstart](https://learn.microsoft.com/azure/artifact-signing/quickstart) · [GitHub OIDC setup](https://github.com/Azure/artifact-signing-action/blob/v1/docs/OIDC.md)
