@@ -8,6 +8,7 @@
 #include <string.h>
 #include <wchar.h>
 #include <ctype.h>
+#include <limits.h>
 #include "sas_assist.h"
 #include "sas_scintilla.h"
 #include "sas_engine.h"
@@ -776,34 +777,34 @@ void __cdecl sa_assist_format_document(void) { format_range(2); }
 void __cdecl sa_assist_rescan(void) { if (initialized) sa_library_start(&library, library_paths, path_count, opt[OPT_WATCH]); }
 static int comment_separator(HWND v) {
     size_t p, a, first, last, end, indent, count, n, cursor;
-    int token; const char *newline; char marker, *replacement;
+    size_t length; const char *text, *newline; char marker, *replacement;
     if (!editable(v)) return 0;
     p = (size_t)SendMessageW(v, SCI_GETCURRENTPOS, 0, 0);
     if (p != (size_t)SendMessageW(v, SCI_GETANCHOR, 0, 0) || !p) return 0;
-    /* Only Enter is examined for a separator. */
-    if (!analyze() || p > doc.length) return 0;
-    a = p; while (a && doc.text[a - 1] != '\r' && doc.text[a - 1] != '\n') --a;
-    first = a; while (first < p && (doc.text[first] == ' ' || doc.text[first] == '\t')) ++first;
+    /* Do not move Scintilla's gap for ordinary Enter presses. */
+    marker = (char)SendMessageW(v, SCI_GETCHARAT, p - 1, 0);
+    if (marker != '-' && marker != '=' && marker != '#' && marker != ' ' && marker != '\t') return 0;
+    newline = eol(v);
+    length = (size_t)SendMessageW(v, SCI_GETLENGTH, 0, 0);
+    text = (const char *)SendMessageW(v, SCI_GETRANGEPOINTER, 0, length);
+    if (!text || p > length) return 0;
+    a = p; while (a && text[a - 1] != '\r' && text[a - 1] != '\n') --a;
+    first = a; while (first < p && (text[first] == ' ' || text[first] == '\t')) ++first;
     if (first == p) return 0;
-    marker = doc.text[first];
+    marker = text[first];
     if (marker != '-' && marker != '=' && marker != '#') return 0;
-    last = first; while (last < p && doc.text[last] == marker) ++last;
+    last = first; while (last < p && text[last] == marker) ++last;
     if (last - first < 4) return 0;
-    end = last; while (end < doc.length && (doc.text[end] == ' ' || doc.text[end] == '\t')) ++end;
-    if (p > end || (end < doc.length && doc.text[end] != '\r' && doc.text[end] != '\n') || sa_context(&doc, first)) return 0;
-    for (token = doc.nt - 1; token >= 0; --token) {
-        if (doc.tokens[token].end > first || doc.tokens[token].kind == SA_COMMENT) continue;
-        if (!sa_token_is(&doc, token, ";")) return 0;
-        break;
-    }
+    end = last; while (end < length && (text[end] == ' ' || text[end] == '\t')) ++end;
+    if (p > end || (end < length && text[end] != '\r' && text[end] != '\n') || !sa_section_position(text, first, 1)) return 0;
     indent = first - a; count = last - first;
     if (count < 196) count = 196;
-    newline = eol(v); n = strlen(newline);
+    n = strlen(newline);
     replacement = malloc(1 + count + 1 + n + indent + 1);
     if (!replacement) return 0;
     replacement[0] = '*'; memset(replacement + 1, marker, count); replacement[count + 1] = ';';
     memcpy(replacement + count + 2, newline, n);
-    memcpy(replacement + count + 2 + n, doc.text + a, indent);
+    memcpy(replacement + count + 2 + n, text + a, indent);
     replacement[count + 2 + n + indent] = 0;
     cursor = first + count + 2 + n + indent;
     stop_count = 0; completion_view = NULL;
@@ -815,35 +816,35 @@ static int comment_separator(HWND v) {
 static int wrap_hash_heading(HWND v) {
     static const char border[] = "/* ========================================================================================== */";
     size_t p = (size_t)SendMessageW(v, SCI_GETCURRENTPOS, 0, 0), s = p, line, end;
-    int count = 0, c; char heading[24], *banner = NULL;
+    int count = 0; char heading[24], *banner = NULL;
+    const char *text, *newline; size_t length;
     size_t cursor;
     if (!editable(v) || p != (size_t)SendMessageW(v, SCI_GETANCHOR, 0, 0)) return 0;
     /* Cheap character checks avoid parsing ordinary spaces while typing. */
-    while (s && count < 7 && SendMessageW(v, 2007 /* SCI_GETCHARAT */, s - 1, 0) == '#') { --s; ++count; }
+    while (s && count < 7 && SendMessageW(v, SCI_GETCHARAT, s - 1, 0) == '#') { --s; ++count; }
     if (!count || count > 6) return 0;
+    newline = eol(v);
+    length = (size_t)SendMessageW(v, SCI_GETLENGTH, 0, 0);
+    text = (const char *)SendMessageW(v, SCI_GETRANGEPOINTER, 0, length);
+    if (!text || p > length) return 0;
     line = s;
-    while (line && s - line < 4096) {
-        c = (int)SendMessageW(v, 2007, line - 1, 0);
-        if (c == '\r' || c == '\n') break;
-        if (c != ' ' && c != '\t') return 0;
-        --line;
-    }
-    if (line && s - line >= 4096) return 0;
-    if (!analyze() || p > doc.length || sa_context(&doc, s)) return 0;
+    while (line && (text[line - 1] == ' ' || text[line - 1] == '\t')) --line;
+    if (line && text[line - 1] != '\r' && text[line - 1] != '\n') return 0;
+    if (!sa_section_position(text, line, 0)) return 0;
     end = p;
-    while (end < doc.length && (doc.text[end] == ' ' || doc.text[end] == '\t')) ++end;
-    if (end < doc.length && doc.text[end] != '\r' && doc.text[end] != '\n') return 0;
+    while (end < length && (text[end] == ' ' || text[end] == '\t')) ++end;
+    if (end < length && text[end] != '\r' && text[end] != '\n') return 0;
     memcpy(heading, "/* ", 3); memset(heading + 3, '#', count);
     strcpy(heading + 3 + count, "  */");
     cursor = s + count + 4;
     if (count == 1) {
-        const char *newline = eol(v);
+        if (s - line > INT_MAX) return 0;
         int indent = (int)(s - line);
         size_t border_and_break = sizeof(border) - 1 + strlen(newline) + indent;
         banner = malloc(2 * border_and_break + strlen(heading) + 1);
         if (!banner) return 0;
-        sprintf(banner, "%s%s%.*s%s%s%.*s%s", border, newline, indent, doc.text + line,
-                heading, newline, indent, doc.text + line, border);
+        sprintf(banner, "%s%s%.*s%s%s%.*s%s", border, newline, indent, text + line,
+                heading, newline, indent, text + line, border);
         cursor += border_and_break;
     }
     stop_count = 0;
@@ -891,14 +892,18 @@ static LRESULT CALLBACK editor_proc(HWND v, UINT msg, WPARAM wp, LPARAM lp, UINT
         }
     }
     if (!busy && v == active() && initialized) {
-        if (msg == WM_CHAR && wp == ' ' && wrap_hash_heading(v)) return 0;
+        if ((msg == WM_CHAR || msg == WM_UNICHAR) && wp == ' ' && wrap_hash_heading(v)) return 0;
         if (msg == WM_LBUTTONDOWN && (wp & MK_CONTROL) && sas()) {
             LRESULT p = SendMessageW(v, SCI_POSITIONFROMPOINTCLOSE, (short)LOWORD(lp), (short)HIWORD(lp));
             if (p >= 0) { SendMessageW(v, SCI_SETSEL, p, p); sa_assist_definition(); return 0; }
         }
         if (msg == WM_KEYDOWN && wp == VK_ESCAPE) { stop_count = 0; completion_view = NULL; }
         if (key_input) flush_completion(v);
-        if (key_input && wp == '\r' && comment_separator(v)) { suppressed_char[vi] = wp; return 0; }
+        if ((msg == SCI_NEWLINE || (msg == WM_CHAR && wp == '\r' &&
+            !(GetKeyState(VK_CONTROL) & 0x8000) && !(GetKeyState(VK_MENU) & 0x8000))) && comment_separator(v)) {
+            if (key_input) suppressed_char[vi] = wp;
+            return 0;
+        }
         if (key_input && wp == '\r' && editable(v) && expand_exact_macro(v)) { suppressed_char[vi] = wp; return 0; }
         if (key_input && editable(v) && accept_completion(v)) { suppressed_char[vi] = wp; return 0; }
         if (key_input && wp == '\t' && stop_count && snippet_view == v && snippet_doc == buffer()) {

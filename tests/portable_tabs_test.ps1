@@ -1,7 +1,8 @@
 # Run on the clean Windows release runner with the packaged editor.
 param(
     [Parameter(Mandatory)][string]$Launcher,
-    [Parameter(Mandatory)][string]$CacheDirectory
+    [Parameter(Mandatory)][string]$CacheDirectory,
+    [switch]$SectionTypingOnly
 )
 $ErrorActionPreference = 'Stop'
 $editorPath = Join-Path $CacheDirectory 'notepad++.exe'
@@ -64,6 +65,8 @@ public static class WorkspaceProbe {
         return 0;
     }
     [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr parent, int id);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string className, IntPtr title);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr window);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
@@ -251,9 +254,22 @@ function Assert-SqlEnter([IntPtr]$View) {
     if ((Sci 2006) -ne $length -or (Sci 2159)) { throw 'SQL Enter probe did not restore the fixture.' }
 }
 
-function Assert-SectionTyping([IntPtr]$View) {
+function Assert-SectionTyping([IntPtr]$View, [switch]$FirstLine) {
     function Sci([int]$Message, [int]$W = 0, [int]$L = 0) {
         [WorkspaceProbe]::SendMessage($View, $Message, $W, $L).ToInt32()
+    }
+    function Press-Key([int]$Key, [int]$ScanCode) {
+        $before = Sci 2006
+        $flags = 1 -bor ($ScanCode -shl 16)
+        if (![WorkspaceProbe]::PostMessage($View, 0x0100, $Key, $flags) -or
+            ![WorkspaceProbe]::PostMessage($View, 0x0101, $Key, ($flags -bor [int]0xc0000000))) {
+            throw "Could not queue key $Key."
+        }
+        $deadline = [DateTime]::UtcNow.AddSeconds(5)
+        while ((Sci 2006) -eq $before) {
+            if ([DateTime]::UtcNow -gt $deadline) { throw "Key $Key did not edit the saved SAS file." }
+            Start-Sleep -Milliseconds 20
+        }
     }
     $length = Sci 2006
     $caret = Sci 2008
@@ -261,27 +277,55 @@ function Assert-SectionTyping([IntPtr]$View) {
     $eol = @("`r`n", "`r", "`n")[(Sci 2030)] # SCI_GETEOLMODE
     Sci 2078 | Out-Null # Group the typing probe for cleanup.
     try {
-        Sci 2160 $length $length | Out-Null
-        Sci 2329 | Out-Null
-        $start = Sci 2008
-        foreach ($mark in @('=', '#')) {
-            foreach ($ch in ($mark * 4).ToCharArray()) { Sci 0x0102 ([int]$ch) | Out-Null }
-            Sci 0x0100 13 | Out-Null
-            Sci 0x0102 13 | Out-Null
+        Sci 2101 | Out-Null # Close any completion list before relocating the caret.
+        $position = if ($FirstLine) { 0 } else { $length }
+        Sci 2160 $position $position | Out-Null
+        if ((Sci 2008) -ne $position -or (Sci 2009) -ne $position) {
+            throw "Could not place caret at $position of $length (first=$FirstLine): caret=$(Sci 2008), anchor=$(Sci 2009), length=$(Sci 2006)."
         }
-        foreach ($ch in '# Title'.ToCharArray()) { Sci 0x0102 ([int]$ch) | Out-Null }
+        Sci 2329 | Out-Null
+        if ((Sci 2006) -ne ($length + $eol.Length)) {
+            throw "Preparing a blank line at $position of $length (first=$FirstLine) produced $(Sci 2006) bytes and caret $(Sci 2008)."
+        }
+        if ($FirstLine) { Sci 2160 0 0 | Out-Null }
+        $start = Sci 2008
+        $positions = @("start=$start")
+        foreach ($mark in @('-', '=', '#')) {
+            foreach ($ch in ($mark * 4).ToCharArray()) { Sci 0x0102 ([int]$ch) | Out-Null }
+            Press-Key 13 0x1c # Enter through the Notepad++ message loop
+            $positions += "$mark caret=$(Sci 2008) length=$(Sci 2006)"
+        }
+        Sci 0x0102 35 | Out-Null # '#'
+        Press-Key 32 0x39 # Space
+        foreach ($ch in 'Title'.ToCharArray()) { Sci 0x0102 ([int]$ch) | Out-Null }
         $border = '/* ' + ('=' * 90) + ' */'
-        $expected = @(('*' + ('=' * 196) + ';'), ('*' + ('#' * 196) + ';'), $border, '/* # Title */', $border) -join $eol
-        $actual = -join ($start..((Sci 2006) - 1) | ForEach-Object { [char](Sci 2007 $_) })
-        if ($actual -cne $expected -or (Sci 2008) -ne $start + $expected.IndexOf('Title') + 5) {
-            throw 'Separator Enter or framed heading Space produced incorrect text or caret placement.'
+        $expected = @(('*' + ('-' * 196) + ';'), ('*' + ('=' * 196) + ';'), ('*' + ('#' * 196) + ';'), $border, '/* # Title */', $border) -join $eol
+        $inserted = (Sci 2006) - $length - $eol.Length
+        $actual = for ($i = 0; $i -lt [Math]::Min($inserted, $expected.Length + 32); $i++) { [char]((Sci 2007 ($start + $i)) -band 255) }
+        $actual = -join $actual
+        if ($inserted -ne $expected.Length -or $actual -cne $expected -or (Sci 2008) -ne $start + $expected.IndexOf('Title') + 5) {
+            $preview = $actual.Replace("`r", '<CR>').Replace("`n", '<LF>') -replace '([-#=])\1{4,}', '$1...'
+            throw "Section typing in $length bytes ($positions, inserted=$inserted): '$preview', caret=$((Sci 2008) - $start), expected=$($expected.IndexOf('Title') + 5)."
         }
     } finally {
+        Sci 2101 | Out-Null
         Sci 2079 | Out-Null
         if (Sci 2159) { Sci 2176 | Out-Null }
         Sci 2160 $anchor $caret | Out-Null
     }
     if ((Sci 2006) -ne $length -or (Sci 2159)) { throw 'The section typing probe did not restore the fixture.' }
+}
+
+function Assert-LargeSectionTyping([IntPtr]$Window, [IntPtr]$View) {
+    $large = Join-Path $fixture.FullName 'Large saved program.sas'
+    $body = ('*' * 128 + "`r`n") * 33000
+    [IO.File]::WriteAllText($large, "/*`r`n$body*/`r`nrun;", [Text.UTF8Encoding]::new($false))
+    Start-Process -FilePath $Launcher -ArgumentList ('"' + $large + '"')
+    if ((Wait-ForDocument $large).Id -ne $original.Id) { throw 'Section test opened a second editor.' }
+    try {
+        Assert-SectionTyping $View -FirstLine
+        Assert-SectionTyping $View
+    } finally { [WorkspaceProbe]::SendMessage($window, 2072, 0, 41003) | Out-Null }
 }
 
 function Assert-Workspace([IntPtr]$Window, [int]$Mode) {
@@ -671,6 +715,14 @@ $original = Wait-ForDocument $first
 $window = $original.MainWindowHandle
 try {
     Assert-Workspace $window 1
+    if ($SectionTypingOnly) {
+        $view = [WorkspaceProbe]::FindWindowEx($window, [IntPtr]::Zero, 'Scintilla', [IntPtr]::Zero)
+        if (!$view.ToInt64()) { throw 'Missing editor view.' }
+        Assert-SectionTyping $view -FirstLine
+        Assert-SectionTyping $view
+        Assert-LargeSectionTyping $window $view
+        return
+    }
     $deepBlack = $true
     $initialBackground = '000000' # Default on a fresh install
     if (Test-Path -LiteralPath (Join-Path $CacheDirectory '.migrated-from')) {
@@ -700,6 +752,7 @@ try {
     catch { Write-Host "::error::$($_.Exception.Message) (after a macro call)"; throw }
     finally { [WorkspaceProbe]::SendMessage($window, 2072, 0, 41003) | Out-Null }
     Assert-SectionTyping $reference.View
+    Assert-LargeSectionTyping $window $reference.View
     Assert-OutlineReadOnly $window $reference.View $first
     Assert-ProtectedFile $original
     Assert-OutlineGuides $window
