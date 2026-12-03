@@ -279,7 +279,13 @@ function Assert-SectionTyping([IntPtr]$View, [switch]$FirstLine) {
     try {
         $position = if ($FirstLine) { 0 } else { $length }
         Sci 2160 $position $position | Out-Null
+        if ((Sci 2008) -ne $position -or (Sci 2009) -ne $position) {
+            throw "Could not place caret at $position of $length (first=$FirstLine): caret=$(Sci 2008), anchor=$(Sci 2009), length=$(Sci 2006)."
+        }
         Sci 2329 | Out-Null
+        if ((Sci 2006) -ne ($length + $eol.Length)) {
+            throw "Preparing a blank line at $position of $length (first=$FirstLine) produced $(Sci 2006) bytes and caret $(Sci 2008)."
+        }
         if ($FirstLine) { Sci 2160 0 0 | Out-Null }
         $start = Sci 2008
         $positions = @("start=$start")
@@ -294,7 +300,8 @@ function Assert-SectionTyping([IntPtr]$View, [switch]$FirstLine) {
         $border = '/* ' + ('=' * 90) + ' */'
         $expected = @(('*' + ('-' * 196) + ';'), ('*' + ('=' * 196) + ';'), ('*' + ('#' * 196) + ';'), $border, '/* # Title */', $border) -join $eol
         $inserted = (Sci 2006) - $length - $eol.Length
-        $actual = -join ($start..($start + [Math]::Min($inserted, $expected.Length + 32) - 1) | ForEach-Object { [char]((Sci 2007 $_) -band 255) })
+        $actual = for ($i = 0; $i -lt [Math]::Min($inserted, $expected.Length + 32); $i++) { [char]((Sci 2007 ($start + $i)) -band 255) }
+        $actual = -join $actual
         if ($inserted -ne $expected.Length -or $actual -cne $expected -or (Sci 2008) -ne $start + $expected.IndexOf('Title') + 5) {
             $preview = $actual.Replace("`r", '<CR>').Replace("`n", '<LF>') -replace '([-#=])\1{4,}', '$1...'
             throw "Section typing in $length bytes ($positions, inserted=$inserted): '$preview', caret=$((Sci 2008) - $start), expected=$($expected.IndexOf('Title') + 5)."
