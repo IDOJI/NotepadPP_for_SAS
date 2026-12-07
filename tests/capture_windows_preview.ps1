@@ -4,7 +4,8 @@ param(
     [Parameter(Mandatory)][string]$OutputDirectory,
     [int]$Width = 1240,
     [int]$SidebarWidth,
-    [string]$ThemeId
+    [string]$ThemeId,
+    [switch]$SwitchFromDark
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing.Common
@@ -29,10 +30,33 @@ public static class WindowPreview {
     public static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string className, IntPtr title);
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetWindow(IntPtr window, uint command);
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetDlgItem(IntPtr window, int id);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll", EntryPoint = "SendMessageW", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    public static extern IntPtr SendText(IntPtr window, uint message, IntPtr wParam, string text);
+    [DllImport("dwmapi.dll")]
+    public static extern int DwmGetWindowAttribute(IntPtr window, uint attribute, out int value, int size);
 }
 '@
+
+function Select-EditorTheme([IntPtr]$Window, [string]$Name) {
+    [WindowPreview]::SendMessage($Window, 2072, 0, 46001) | Out-Null # NPPM_MENUCOMMAND, Style Configurator
+    $dialog = [IntPtr]::Zero
+    do {
+        $dialog = [WindowPreview]::FindWindowEx(0, $dialog, '#32770', 0)
+        if ($dialog -eq [IntPtr]::Zero) { throw 'The Style Configurator did not open.' }
+        $combo = [WindowPreview]::GetDlgItem($dialog, 2307) # IDC_SWITCH2THEME_COMBO
+    } until ([WindowPreview]::GetWindow($dialog, 4) -eq $Window -and $combo -ne [IntPtr]::Zero) # GW_OWNER
+    $index = [WindowPreview]::SendText($combo, 0x158, -1, $Name) # CB_FINDSTRINGEXACT
+    if ($index.ToInt32() -lt 0) { throw "Theme $Name is missing from the picker." }
+    [WindowPreview]::SendMessage($combo, 0x14E, $index, 0) | Out-Null # CB_SETCURSEL
+    [WindowPreview]::SendMessage($dialog, 0x111, (2307 -bor (1 -shl 16)), $combo) | Out-Null # CBN_SELCHANGE
+    [WindowPreview]::SendMessage($dialog, 0x111, 2301, [WindowPreview]::GetDlgItem($dialog, 2301)) | Out-Null # Save & Close
+}
 
 function Get-ColorRef([string]$hex) {
     [Convert]::ToInt32($hex.Substring(4, 2) + $hex.Substring(2, 2) + $hex.Substring(0, 2), 16)
@@ -101,6 +125,9 @@ $editorPath = Join-Path $cache 'notepad++.exe'
 $configPath = Join-Path $cache 'config.xml'
 $baseConfig = [IO.File]::ReadAllBytes($configPath)
 $palettes = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../themes/SASThemes.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+if ($SwitchFromDark -and !($palettes | Where-Object { $_.id -eq $ThemeId -and !$_.dark })) {
+    throw 'SwitchFromDark requires the ID of a light palette.'
+}
 
 try {
     foreach ($palette in ($palettes | Where-Object { !$ThemeId -or $_.id -eq $ThemeId })) {
@@ -119,9 +146,14 @@ try {
             $mode.SetAttribute('name', 'DarkMode')
         }
         $mode.SetAttribute('enableWindowsMode', 'no')
-        $mode.SetAttribute('enable', $(if ($palette.dark) { 'yes' } else { 'no' }))
-        $themeProperty = if ($palette.dark) { 'darkThemeName' } else { 'lightThemeName' }
-        $mode.SetAttribute($themeProperty, "$($palette.name).xml")
+        $mode.SetAttribute('enable', $(if ($SwitchFromDark -or $palette.dark) { 'yes' } else { 'no' }))
+        if ($SwitchFromDark) {
+            $previousLight = $palettes | Where-Object { !$_.dark -and $_.id -ne $ThemeId } | Select-Object -First 1
+            $mode.SetAttribute('lightThemeName', "$($previousLight.name).xml")
+        } else {
+            $themeProperty = if ($palette.dark) { 'darkThemeName' } else { 'lightThemeName' }
+            $mode.SetAttribute($themeProperty, "$($palette.name).xml")
+        }
         $config.Save($configPath)
 
         Start-Process -FilePath $launcherPath -ArgumentList ('"' + $document + '"')
@@ -139,6 +171,17 @@ try {
             $window = $editor.MainWindowHandle
             [WindowPreview]::ShowWindow($window, 9) | Out-Null
             if (![WindowPreview]::MoveWindow($window, 12, 12, $Width, 760, $true)) { throw 'Cannot size the editor window.' }
+            if ($SwitchFromDark) {
+                if ([WindowPreview]::SendMessage($window, 2131, 0, 0).ToInt32() -ne 1) { # NPPM_ISDARKMODEENABLED
+                    throw 'The editor did not start in dark mode.'
+                }
+                Select-EditorTheme $window $palette.name
+                $captionDark = -1
+                $result = [WindowPreview]::DwmGetWindowAttribute($window, 20, [ref]$captionDark, 4) # DWMWA_USE_IMMERSIVE_DARK_MODE
+                if ($result -ne 0 -or $captionDark -ne 0 -or [WindowPreview]::SendMessage($window, 2131, 0, 0).ToInt32() -ne 0) {
+                    throw "$($palette.name) did not switch the window and title bar to light mode."
+                }
+            }
             $view = [WindowPreview]::FindWindowEx($window, [IntPtr]::Zero, 'Scintilla', [IntPtr]::Zero)
             $deadline = [DateTime]::UtcNow.AddSeconds(8)
             $expected = Get-ColorRef $palette.editor
@@ -154,6 +197,14 @@ try {
         } finally {
             $editor.CloseMainWindow() | Out-Null
             if (!$editor.WaitForExit(15000)) { throw 'The editor did not close after capture.' }
+        }
+        if ($SwitchFromDark) {
+            $saved = [Xml.XmlDocument]::new()
+            $saved.Load($configPath)
+            $savedMode = $saved.SelectSingleNode('/NotepadPlus/GUIConfigs/GUIConfig[@name="DarkMode"]')
+            if ($savedMode.GetAttribute('enable') -ne 'no' -or $savedMode.GetAttribute('lightThemeName') -ne "$($palette.name).xml") {
+                throw "$($palette.name) and light mode were not saved for the next launch."
+            }
         }
     }
 } finally {

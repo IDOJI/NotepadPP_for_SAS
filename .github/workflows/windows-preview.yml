@@ -36,6 +36,7 @@ jobs:
           $launcher = if ($env:CANDIDATE -eq 'true') { "$env:RUNNER_TEMP/candidate/package/NotepadSASPortable.exe" } else { 'release/NotepadSASPortable.exe' }
           ./tests/capture_windows_preview.ps1 -Launcher $launcher -OutputDirectory "$env:RUNNER_TEMP/windows-preview"
           if ($env:CANDIDATE -eq 'true') {
+            ./tests/capture_windows_preview.ps1 -Launcher $launcher -OutputDirectory "$env:RUNNER_TEMP/windows-preview/theme-switch" -ThemeId light -SwitchFromDark
             ./tests/capture_windows_preview.ps1 -Launcher $launcher -OutputDirectory "$env:RUNNER_TEMP/windows-preview/narrow" -ThemeId dawn -Width 855 -SidebarWidth 222
           }
       - uses: actions/upload-artifact@v4
