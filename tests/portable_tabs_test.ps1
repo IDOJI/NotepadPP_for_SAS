@@ -302,13 +302,19 @@ function Assert-SectionTyping([IntPtr]$View, [switch]$FirstLine) {
             for ($i = 0; $i -lt $level; $i++) { Sci 0x0102 35 | Out-Null } # '#'
             Press-Key 32 0x39
             if ((Sci 2008) -ne ($lineStart + 4 + $level)) {
-                throw "Level $level heading did not place the caret inside its comment."
+                $line = Sci 2166 $lineStart # SCI_LINEFROMPOSITION
+                $firstByte = Sci 2167 $line # SCI_POSITIONFROMLINE
+                $lastByte = Sci 2136 $line # SCI_GETLINEENDPOSITION
+                $result = -join ($firstByte..($lastByte - 1) | ForEach-Object { [char]((Sci 2007 $_) -band 255) })
+                throw "Level $level in $length bytes (first=$FirstLine): '$result', start=$lineStart, caret=$(Sci 2008)."
             }
             Sci 0x0102 88 | Out-Null # 'X'
             $expectedLines += '/* ' + ('#' * $level) + ' X */'
+            Sci 2101 | Out-Null # Cancel completion before moving out of the title.
             $lineEnd = Sci 2136 (Sci 2166 (Sci 2008)) # SCI_GETLINEENDPOSITION
             Sci 2160 $lineEnd $lineEnd | Out-Null
             Sci 2329 | Out-Null
+            if ((Sci 2008) -ne ($lineEnd + $eol.Length)) { throw "Could not start the line after level $level." }
         }
         Sci 0x0102 35 | Out-Null # '#'
         Press-Key 32 0x39 # Space
