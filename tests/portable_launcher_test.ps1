@@ -199,3 +199,32 @@ $process = Start-Process -FilePath $extractLauncher -ArgumentList '--extract-onl
 if ($process.ExitCode -ne 0 -or !(Test-Path -LiteralPath (Join-Path $extractFolder 'Welcome.sas'))) { throw 'Extract-only did not prepare the adjacent welcome file.' }
 if ((Get-FileHash -LiteralPath $env:SAS_LAUNCH_TEST_OUTPUT -Algorithm SHA256).Hash -ne $beforeExtract) { throw 'Extract-only launched the editor.' }
 Write-Host 'Extract-only: adjacent welcome prepared without opening the editor.'
+
+# A release may carry the version number of a test build that already ran.
+$previousMarker = Get-Content -LiteralPath (Join-Path $newProfile '.portable-complete') -Raw
+Set-Content -LiteralPath (Join-Path $payloadRoot 'release-build.txt') -Value 'Repackaged release'
+$releasePayload = Join-Path $fixture 'release-payload.zip'
+[IO.Compression.ZipFile]::CreateFromDirectory($payloadRoot, $releasePayload)
+$releaseFolder = New-Item -ItemType Directory -Path (Join-Path $fixture 'repackaged-release')
+$releaseLauncher = Join-Path $releaseFolder.FullName 'NotepadSASPortable.exe'
+& $csc /nologo /target:winexe /define:"STABLE_LAUNCHER,LAUNCHER_TEST" "/out:$releaseLauncher" "/resource:$releasePayload,payload.zip" /reference:System.Windows.Forms.dll /reference:System.IO.Compression.dll /reference:System.Xml.dll $syntheticSource (Join-Path $root 'portable/PortableProfile.cs') $versionSource
+if ($LASTEXITCODE -ne 0) { throw 'Could not compile the repackaged launcher.' }
+$releaseProfile = Join-Path $dataRoot 'NotepadSASPortable-8.9.8-2.68.0-data'
+$process = Start-Process -FilePath $releaseLauncher -ArgumentList '--extract-only' -WindowStyle Hidden -PassThru -Wait
+if ($process.ExitCode -ne 0 -or !(Test-Path -LiteralPath (Join-Path $releaseProfile 'release-build.txt')) -or
+    (Get-Content -LiteralPath (Join-Path $newProfile '.portable-complete') -Raw) -ne $previousMarker) {
+    throw 'The release did not open a separate profile while preserving the same-version test build.'
+}
+$releaseSession = [xml](Get-Content -LiteralPath (Join-Path $releaseProfile 'session.xml') -Raw)
+$releaseTabs = $releaseSession.SelectNodes('//mainView/File')
+$releaseRecovery = Join-Path $releaseProfile 'backup/new 1@2026-11-27_120000'
+if ($releaseTabs.Count -ne 2 -or $releaseTabs[1].backupFilePath -ne $releaseRecovery -or
+    (Get-FileHash -LiteralPath $releaseRecovery).Hash -ne (Get-FileHash -LiteralPath $unsaved).Hash -or
+    (Get-FileHash -LiteralPath (Join-Path $releaseProfile 'shortcuts.xml')).Hash -ne (Get-FileHash -LiteralPath (Join-Path $newProfile 'shortcuts.xml')).Hash) {
+    throw 'The repackaged release did not restore the same-version session and settings.'
+}
+$process = Start-Process -FilePath $releaseLauncher -ArgumentList '--extract-only' -WindowStyle Hidden -PassThru -Wait
+if ($process.ExitCode -ne 0 -or (Get-ChildItem -Directory -LiteralPath (Join-Path $dataRoot 'Backups')).Count -ne 3) {
+    throw 'The repackaged release did not reuse its migrated profile.'
+}
+Write-Host 'Same-version release: preserved the test build and restored its settings, tabs and recovery files.'

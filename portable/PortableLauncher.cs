@@ -39,7 +39,20 @@ internal static class PortableLauncher
         return result;
     }
 
-    static void Prepare(string root, string digest)
+    static bool HasOtherBuild(string root, string digest)
+    {
+        PortableProfile.CheckDirectory(root);
+        string marker = Path.Combine(root, PortableProfile.ExtractionMarker);
+        if (!File.Exists(marker) || !File.Exists(Path.Combine(root, "notepad++.exe")) ||
+            !File.Exists(Path.Combine(root, "plugins", "SASOutline", "SASOutline.dll"))) return false;
+        string installedDigest = File.ReadAllText(marker).Trim();
+        if (installedDigest.Length != digest.Length || installedDigest == digest) return false;
+        foreach (char digit in installedDigest)
+            if (!Uri.IsHexDigit(digit)) return false;
+        return true;
+    }
+
+    static void Prepare(string root, string digest, Version profileVersion)
     {
         PortableProfile.CheckDirectory(root);
         if (Directory.Exists(root))
@@ -53,7 +66,7 @@ internal static class PortableLauncher
 
         string stage = Path.Combine(Path.GetDirectoryName(root), "staging-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Path.GetDirectoryName(root));
-        string previous = PortableProfile.PreviousProfile(root, new Version(PortableVersion));
+        string previous = PortableProfile.PreviousProfile(root, profileVersion);
         Directory.CreateDirectory(stage);
         using (var stream = Payload())
         using (var archive = new ZipArchive(stream, ZipArchiveMode.Read))
@@ -296,7 +309,14 @@ internal static class PortableLauncher
                     try { held = mutex.WaitOne(TimeSpan.FromSeconds(60)); }
                     catch (AbandonedMutexException) { held = true; }
                     if (!held) throw new IOException("Another copy is preparing this portable folder. Try again shortly.");
-                    Prepare(root, digest);
+                    var profileVersion = new Version(PortableVersion);
+                    if (HasOtherBuild(root, digest))
+                    {
+                        // A preview can already have a complete profile at this release number.
+                        profileVersion = new Version(profileVersion.Major, profileVersion.Minor, 0);
+                        root = Path.Combine(Path.GetDirectoryName(root), PortableProfile.Prefix + profileVersion + PortableProfile.Suffix);
+                    }
+                    Prepare(root, digest, profileVersion);
                     bool created;
                     string welcome = EnsureWelcome(root, Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location), out created);
                     if (extractOnly) return 0;

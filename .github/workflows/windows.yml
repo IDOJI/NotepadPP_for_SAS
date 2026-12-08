@@ -7,6 +7,7 @@ on:
       - '.github/workflows/windows.yml'
       - 'build.ps1'
       - 'build-tools/**'
+      - 'portable/*.cs'
       - 'src/**'
       - 'tests/**'
   pull_request:
@@ -15,6 +16,7 @@ on:
       - 'build.ps1'
       - 'build-tools/**'
       - 'release/NotepadSASPortable.exe'
+      - 'portable/*.cs'
       - 'src/**'
       - 'tests/**'
   workflow_dispatch:
@@ -26,6 +28,10 @@ jobs:
       - name: Build plugin and run checks
         shell: pwsh
         run: .\build.ps1
+
+      - name: Verify portable launcher profiles
+        shell: pwsh
+        run: ./tests/portable_launcher_test.ps1
 
       - name: Test section typing in the packaged Windows editor
         shell: pwsh
