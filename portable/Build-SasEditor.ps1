@@ -7,10 +7,9 @@ $ErrorActionPreference = 'Stop'
 
 function Update-EditorSource([string]$Path, [string]$Original, [string]$Replacement) {
     $code = [IO.File]::ReadAllText($Path)
-    if ($code.Contains("`r`n")) {
-        $Original = $Original -replace '\r?\n', "`r`n"
-        $Replacement = $Replacement -replace '\r?\n', "`r`n"
-    }
+    $newline = if ($code.Contains("`r`n")) { "`r`n" } else { "`n" }
+    $Original = $Original -replace '\r?\n', $newline
+    $Replacement = $Replacement -replace '\r?\n', $newline
     $index = $code.IndexOf($Original, [StringComparison]::Ordinal)
     if ($index -lt 0 -or $index -ne $code.LastIndexOf($Original, [StringComparison]::Ordinal)) {
         throw "Expected exactly one source match in ${Path}: $Original"
