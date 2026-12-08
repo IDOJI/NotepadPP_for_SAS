@@ -2,6 +2,13 @@
   "product": "Notepad++ for SAS Portable (Windows x64)",
   "versions": [
     {
+      "version": "2.97",
+      "date": "2026-12-03",
+      "changes": [
+        "Restore heading and divider expansion for Unicode Space and native newline input, and for saved SAS programs that exceed the full analysis limits."
+      ]
+    },
+    {
       "version": "2.96",
       "date": "2026-12-02",
       "changes": [

@@ -261,13 +261,17 @@ static void signature(SaDoc *d, int t, int b) {
     }
     m->valid = 0;
 }
-int sa_lex_references(const char *text, size_t length, int proc_sql, SaDoc *d) {
+static int literal_token(SaDoc *d, size_t start, size_t end, int line, int kind, int closed, const char *message) {
+    if (!d) return closed;
+    if (!token(d, start, end, line, kind, closed)) return 0;
+    if (!closed) diagnostic(d, d->nt - 1, 1, message);
+    return 1;
+}
+
+/* A marker needs only the lexical state immediately before its line. In that
+   mode scan the live prefix without allocating tokens or indexing the file. */
+static int scan_sas(const char *text, size_t length, SaDoc *d, int require_statement) {
     size_t i = 0, a; int line = 0, startline, statement = 1, data_pending = 0;
-    int t;
-    memset(d, 0, sizeof(*d));
-    if (!text || length > SA_MAX_BYTES || memchr(text, 0, length)) return 0;
-    d->text = malloc(length + 1); if (!d->text) return 0;
-    memcpy(d->text, text, length); d->text[length] = 0; d->length = length;
     if (length >= 3 && (unsigned char)text[0] == 239 && (unsigned char)text[1] == 187 && (unsigned char)text[2] == 191) i = 3;
     while (i < length) {
         char c = text[i]; a = i; startline = line;
@@ -286,8 +290,7 @@ int sa_lex_references(const char *text, size_t length, int proc_sql, SaDoc *d) {
                     if (i < length) { if (text[i++] == '\r' && i < length && text[i] == '\n') ++i; ++line; }
                     if (match) { data_closed = 1; break; }
                 }
-                if (!token(d, a, i, startline, SA_DATA, data_closed)) goto fail;
-                if (!data_closed) diagnostic(d, d->nt - 1, 1, "Inline data has no closing semicolon line");
+                if (!literal_token(d, a, i, startline, SA_DATA, data_closed, "Inline data has no closing semicolon line")) return 0;
                 data_pending = 0; statement = 1;
             }
             continue;
@@ -303,8 +306,7 @@ int sa_lex_references(const char *text, size_t length, int proc_sql, SaDoc *d) {
                 if (text[i] == '\n' || (text[i] == '\r' && (i + 1 == length || text[i + 1] != '\n'))) ++line;
                 ++i;
             }
-            if (!token(d, a, i, startline, SA_COMMENT, closed)) goto fail;
-            if (!closed) diagnostic(d, d->nt - 1, 1, "Unclosed comment (static check)");
+            if (!literal_token(d, a, i, startline, SA_COMMENT, closed, "Unclosed comment (static check)")) return 0;
             continue;
         }
         if (c == '\'' || c == '"') {
@@ -314,8 +316,7 @@ int sa_lex_references(const char *text, size_t length, int proc_sql, SaDoc *d) {
                 if (text[i] == '\n' || (text[i] == '\r' && (i + 1 == length || text[i + 1] != '\n'))) ++line;
                 ++i;
             }
-            if (!token(d, a, i, startline, SA_STRING, closed)) goto fail;
-            if (!closed) diagnostic(d, d->nt - 1, 1, "Unmatched quote; macro quoting may require manual review");
+            if (!literal_token(d, a, i, startline, SA_STRING, closed, "Unmatched quote; macro quoting may require manual review")) return 0;
             statement = 0; continue;
         }
         if (word((unsigned char)c) || ((c == '%' || c == '&') && i + 1 < length && word((unsigned char)text[i + 1]))) {
@@ -331,25 +332,38 @@ int sa_lex_references(const char *text, size_t length, int proc_sql, SaDoc *d) {
                         if (text[i] == '\n' || (text[i] == '\r' && (i + 1 == length || text[i + 1] != '\n'))) ++line;
                         ++i;
                     }
-                    if (!token(d, a, i, startline, SA_STRING, !depth)) goto fail;
-                    if (depth) diagnostic(d, d->nt - 1, 1, "Unclosed macro quoting expression");
+                    if (!literal_token(d, a, i, startline, SA_STRING, !depth, "Unclosed macro quoting expression")) return 0;
                     statement = 0; continue;
                 }
             }
-            if (!token(d, a, i, startline, kind, 1)) goto fail;
-            t = d->nt - 1;
-            if (statement && (sa_token_is(d, t, "datalines") || sa_token_is(d, t, "cards") || sa_token_is(d, t, "parmcards"))) data_pending = 1;
-            if (statement && (sa_token_is(d, t, "datalines4") || sa_token_is(d, t, "cards4") || sa_token_is(d, t, "parmcards4"))) data_pending = 4;
+            if (d && !token(d, a, i, startline, kind, 1)) return 0;
+            if (statement && kind == SA_WORD && i - a <= 10) {
+                char name[11]; span(text, a, i, name, sizeof(name));
+                if (sa_equal(name, "datalines") || sa_equal(name, "cards") || sa_equal(name, "parmcards")) data_pending = 1;
+                if (sa_equal(name, "datalines4") || sa_equal(name, "cards4") || sa_equal(name, "parmcards4")) data_pending = 4;
+            }
             if (data_pending) { size_t next = i; while (next < length && (text[next] == ' ' || text[next] == '\t')) ++next; if (next == length || text[next] != ';') data_pending = 0; }
             statement = 0; continue;
         }
-        ++i; if (!token(d, a, i, startline, SA_PUNCT, 1)) goto fail;
+        ++i; if (d && !token(d, a, i, startline, SA_PUNCT, 1)) return 0;
         statement = c == ';';
     }
-    d->lines = line + 1;
+    if (d) d->lines = line + 1;
+    return !require_statement || statement;
+}
+
+int sa_section_position(const char *text, size_t length, int require_statement) {
+    return scan_sas(text, length, NULL, require_statement);
+}
+
+int sa_lex_references(const char *text, size_t length, int proc_sql, SaDoc *d) {
+    memset(d, 0, sizeof(*d));
+    if (!text || length > SA_MAX_BYTES || memchr(text, 0, length)) return 0;
+    d->text = malloc(length + 1); if (!d->text) return 0;
+    memcpy(d->text, text, length); d->text[length] = 0; d->length = length;
+    if (!scan_sas(text, length, d, 0)) { sa_free(d); return 0; }
     classify_references(d, proc_sql);
     return 1;
-fail: sa_free(d); return 0;
 }
 
 int sa_parse(const char *text, size_t length, SaDoc *d) {

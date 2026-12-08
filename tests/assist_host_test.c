@@ -42,6 +42,7 @@ static LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     }
     if (w == view || w == second) switch (msg) {
     case SCI_GETLENGTH: return strlen(text);
+    case SCI_GETRANGEPOINTER: return (LRESULT)(text + wp);
     case 2007: return wp < strlen(text) ? (unsigned char)text[wp] : 0;
     case SCI_GETTEXT: ++text_reads; if (wp && lp) { size_t n = strlen(text); if (n >= wp) n = wp - 1; memcpy((void *)lp, text, n); ((char *)lp)[n] = 0; } return strlen(text);
     case SCI_GETCURRENTPOS: return caret;
@@ -157,6 +158,12 @@ int main(void) {
             buffer_text(input); type("\r"); sprintf(expected, "*%s;\n", input);
             check(!strcmp(text, expected), "longer separators keep every typed mark");
         }
+        buffer_text("====");
+        SendMessageW(view, WM_CHAR, '\r', 0);
+        expected[0] = '*'; memset(expected + 1, '=', 196); strcpy(expected + 197, ";\n");
+        check(!strcmp(text, expected), "a character-only Return converts an equals divider");
+        buffer_text("===="); SendMessageW(view, SCI_NEWLINE, 0, 0);
+        check(!strcmp(text, expected), "the native newline command converts the same divider");
         buffer_text("====#"); type("\r"); check(!strcmp(text,"====#\n"),"mixed marks stay literal");
         buffer_text("x =\n####"); type("\r"); check(!strstr(text,"*####"),"hash marks in an unfinished expression stay literal");
         buffer_text("datalines;\n===="); type("\r"); check(!strstr(text,"*===="),"equals signs in inline data stay literal");
@@ -184,6 +191,8 @@ int main(void) {
         sprintf(expected, "%s\n/* #  */\n%s", border, border);
         check(!strcmp(text, expected) && anchor == caret && caret == strlen(border) + 6, "Space frames a top-level title with the caret in the middle comment");
         check(groups == baseline + 1 && !strcmp(undo_text, "#"), "the entire title banner undoes in one step");
+        buffer_text("#"); SendMessageW(view, WM_UNICHAR, ' ', 0);
+        check(!strcmp(text, expected) && caret == strlen(border) + 6, "Unicode Space frames the same first-line title");
         type("Title"); sprintf(expected, "%s\n/* # Title */\n%s", border, border);
         check(!strcmp(text, expected), "typing fills the framed title");
         buffer_text("\t #\r\nrun;"); caret = anchor = 3; test_eol_mode = SC_EOL_CRLF;
