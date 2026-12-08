@@ -775,6 +775,52 @@ void __cdecl sa_assist_format_selection(void) { format_range(0); }
 void __cdecl sa_assist_format_block(void) { format_range(1); }
 void __cdecl sa_assist_format_document(void) { format_range(2); }
 void __cdecl sa_assist_rescan(void) { if (initialized) sa_library_start(&library, library_paths, path_count, opt[OPT_WATCH]); }
+static int finish_section_comment(HWND v) {
+    size_t p, line, first, marker, length, right, indent, n;
+    const char *text, *newline;
+    char *replacement;
+    int macro;
+    if (!semi_mode || !editable(v)) return 0;
+    p = (size_t)SendMessageW(v, SCI_GETCURRENTPOS, 0, 0);
+    if (!p || p != (size_t)SendMessageW(v, SCI_GETANCHOR, 0, 0)) return 0;
+    line = (size_t)SendMessageW(v, SCI_LINEFROMPOSITION, p, 0);
+    first = (size_t)SendMessageW(v, SCI_GETLINEINDENTPOSITION, line, 0);
+    if (first >= p) return 0;
+    macro = SendMessageW(v, SCI_GETCHARAT, first, 0) == '%';
+    marker = first + macro;
+    if (p - first <= (size_t)macro + 1 || SendMessageW(v, SCI_GETCHARAT, marker, 0) != '*') return 0;
+    switch (SendMessageW(v, SCI_GETCHARAT, marker + 1, 0)) {
+    case '*': case '=': case '-': break;
+    default: return 0;
+    }
+    newline = eol(v);
+    length = (size_t)SendMessageW(v, SCI_GETLENGTH, 0, 0);
+    text = (const char *)SendMessageW(v, SCI_GETRANGEPOINTER, 0, length);
+    if (!text || p > length || memchr(text + first, ';', p - first)) return 0;
+    right = p;
+    while (right < length && (text[right] == ' ' || text[right] == '\t')) ++right;
+    if ((right < length && text[right] != '\r' && text[right] != '\n') ||
+        !sa_section_position(text, first, !macro)) return 0;
+    indent = 0;
+    if (opt[OPT_INDENT] || opt[OPT_STRUCTURE]) {
+        indent = first;
+        while (indent && (text[indent - 1] == ' ' || text[indent - 1] == '\t')) --indent;
+        indent = first - indent;
+    }
+    n = strlen(newline);
+    replacement = malloc(1 + n + indent + 1);
+    if (!replacement) return 0;
+    replacement[0] = ';';
+    memcpy(replacement + 1, newline, n);
+    memcpy(replacement + 1 + n, text + first - indent, indent);
+    replacement[1 + n + indent] = 0;
+    stop_count = 0; completion_view = NULL;
+    SendMessageW(v, SCI_AUTOCCANCEL, 0, 0);
+    replace(v, p, p, replacement, p + 1 + n + indent, p + 1 + n + indent);
+    free(replacement);
+    return 1;
+}
+
 static int comment_separator(HWND v) {
     size_t p, a, first, last, end, indent, count, n, cursor;
     size_t length; const char *text, *newline; char marker, *replacement;
@@ -900,7 +946,8 @@ static LRESULT CALLBACK editor_proc(HWND v, UINT msg, WPARAM wp, LPARAM lp, UINT
         if (msg == WM_KEYDOWN && wp == VK_ESCAPE) { stop_count = 0; completion_view = NULL; }
         if (key_input) flush_completion(v);
         if ((msg == SCI_NEWLINE || (msg == WM_CHAR && wp == '\r' &&
-            !(GetKeyState(VK_CONTROL) & 0x8000) && !(GetKeyState(VK_MENU) & 0x8000))) && comment_separator(v)) {
+            !(GetKeyState(VK_CONTROL) & 0x8000) && !(GetKeyState(VK_MENU) & 0x8000))) &&
+            (comment_separator(v) || finish_section_comment(v))) {
             if (key_input) suppressed_char[vi] = wp;
             return 0;
         }

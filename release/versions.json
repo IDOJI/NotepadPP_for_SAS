@@ -2,6 +2,13 @@
   "product": "Notepad++ for SAS Portable (Windows x64)",
   "versions": [
     {
+      "version": "2.98",
+      "date": "2026-12-08",
+      "changes": [
+        "Complete decorated section comments with a semicolon when pressing Enter in existing SAS files, including files over 4 MB."
+      ]
+    },
+    {
       "version": "2.97",
       "date": "2026-12-03",
       "changes": [

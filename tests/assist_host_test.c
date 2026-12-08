@@ -47,6 +47,22 @@ static LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case SCI_GETTEXT: ++text_reads; if (wp && lp) { size_t n = strlen(text); if (n >= wp) n = wp - 1; memcpy((void *)lp, text, n); ((char *)lp)[n] = 0; } return strlen(text);
     case SCI_GETCURRENTPOS: return caret;
     case SCI_GETANCHOR: return anchor;
+    case SCI_LINEFROMPOSITION: {
+        size_t i, line = 0;
+        for (i = 0; i < wp && text[i]; ++i) {
+            if (text[i] == '\n' || (text[i] == '\r' && text[i + 1] != '\n')) ++line;
+        }
+        return line;
+    }
+    case SCI_GETLINEINDENTPOSITION: {
+        size_t i = 0, line = 0;
+        while (line < wp && text[i]) {
+            if (text[i] == '\n' || (text[i] == '\r' && text[i + 1] != '\n')) ++line;
+            ++i;
+        }
+        while (text[i] == ' ' || text[i] == '\t') ++i;
+        return i;
+    }
     case SCI_GETCODEPAGE: return CP_UTF8;
     case SCI_GETFOCUS: return editor_focus;
     case SCI_GETREADONLY: return readonly;
@@ -267,6 +283,10 @@ int main(void) {
     check(groups == baseline + 1 && !depth && !strcmp(undo_text, "**********************  Demographics"), "automatic comment terminator and newline are one undo action");
     type("\r"); check(!strcmp(text, "**********************  Demographics;\n\n"), "a second Enter does not add another semicolon");
     buffer_text("  *================"); type("\r"); check(!strcmp(text, "  *================;\n  "), "section border also receives a semicolon with indentation retained");
+    buffer_text("*===="); SendMessageW(view, SCI_NEWLINE, 0, 0);
+    check(!strcmp(text, "*====;\n"), "the native newline command terminates a decorated section comment");
+    buffer_text("  *----"); SendMessageW(view, WM_CHAR, '\r', 0);
+    check(!strcmp(text, "  *----;\n  "), "a character-only Return terminates a decorated section comment");
     buffer_text("******** Demographics\nproc print; run;"); caret = anchor = 21; type("\r");
     check(!strcmp(text, "******** Demographics;\n\nproc print; run;"), "title completion works above existing SAS statements without altering them");
     buffer_text("******** Demographics;"); type("\r"); check(!strcmp(text, "******** Demographics;\n"), "title semicolon is never duplicated");

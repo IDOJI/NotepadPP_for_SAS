@@ -14,7 +14,7 @@ On a blank SAS line in Windows, type `#` and press **Space**. The editor adds tw
 
 For a separator, type four or more copies of `-`, `=`, or `#` on their own line between statements and press **Enter**. The editor uses at least 196 of the typed character in a SAS statement comment and starts the next line at the same indentation. If you type `# ====` from a blank line, **Space** opens the heading and the equals signs go in its title.
 
-Heading and separator shortcuts also work in existing SAS files over 4 MB.
+Heading and separator shortcuts also work in existing SAS files over 4 MB. When automatic semicolons are enabled, pressing **Enter** after a decorated statement comment such as `*====`, `*----`, or `**** Title` adds the closing semicolon.
 
 The following single SAS statement comment also creates a level-one (`#`) section named `2. DATA IMPORTING`. Both borders must meet the configured minimum equals count, and the semicolon belongs only on the final border:
 

@@ -297,6 +297,12 @@ function Assert-SectionTyping([IntPtr]$View, [switch]$FirstLine) {
             $positions += "$mark caret=$(Sci 2008) length=$(Sci 2006)"
             $expectedLines += '*' + ($mark * 196) + ';'
         }
+        foreach ($comment in @('*====', '*----', '**** Details')) {
+            foreach ($ch in $comment.ToCharArray()) { Sci 0x0102 ([int]$ch) | Out-Null }
+            Sci 2101 | Out-Null
+            Press-Key 13 0x1c
+            $expectedLines += $comment + ';'
+        }
         foreach ($level in 2..6) {
             $lineStart = Sci 2008
             for ($i = 0; $i -lt $level; $i++) { Sci 0x0102 35 | Out-Null } # '#'
@@ -337,7 +343,7 @@ function Assert-SectionTyping([IntPtr]$View, [switch]$FirstLine) {
         Sci 2160 $anchor $caret | Out-Null
     }
     if ((Sci 2006) -ne $length -or (Sci 2159)) { throw 'The section typing probe did not restore the fixture.' }
-    Write-Host "Checked all 6 heading levels and 3 divider markers in $length saved bytes (first line: $FirstLine)."
+    Write-Host "Checked all 6 heading levels, 3 divider markers, and 3 decorated comment forms in $length saved bytes (first line: $FirstLine)."
 }
 
 function Assert-LargeSectionTyping([IntPtr]$Window, [IntPtr]$View) {
