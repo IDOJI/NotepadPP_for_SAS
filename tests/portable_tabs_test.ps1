@@ -290,22 +290,39 @@ function Assert-SectionTyping([IntPtr]$View, [switch]$FirstLine) {
         if ($FirstLine) { Sci 2160 0 0 | Out-Null }
         $start = Sci 2008
         $positions = @("start=$start")
+        $expectedLines = @()
         foreach ($mark in @('-', '=', '#')) {
             foreach ($ch in ($mark * 4).ToCharArray()) { Sci 0x0102 ([int]$ch) | Out-Null }
             Press-Key 13 0x1c # Enter through the Notepad++ message loop
             $positions += "$mark caret=$(Sci 2008) length=$(Sci 2006)"
+            $expectedLines += '*' + ($mark * 196) + ';'
+        }
+        foreach ($level in 2..6) {
+            $lineStart = Sci 2008
+            for ($i = 0; $i -lt $level; $i++) { Sci 0x0102 35 | Out-Null } # '#'
+            Press-Key 32 0x39
+            if ((Sci 2008) -ne ($lineStart + 4 + $level)) {
+                throw "Level $level heading did not place the caret inside its comment."
+            }
+            Sci 0x0102 88 | Out-Null # 'X'
+            $expectedLines += '/* ' + ('#' * $level) + ' X */'
+            $lineEnd = Sci 2136 (Sci 2166 (Sci 2008)) # SCI_GETLINEENDPOSITION
+            Sci 2160 $lineEnd $lineEnd | Out-Null
+            Sci 2329 | Out-Null
         }
         Sci 0x0102 35 | Out-Null # '#'
         Press-Key 32 0x39 # Space
-        foreach ($ch in 'Title'.ToCharArray()) { Sci 0x0102 ([int]$ch) | Out-Null }
+        foreach ($ch in '===='.ToCharArray()) { Sci 0x0102 ([int]$ch) | Out-Null }
         $border = '/* ' + ('=' * 90) + ' */'
-        $expected = @(('*' + ('-' * 196) + ';'), ('*' + ('=' * 196) + ';'), ('*' + ('#' * 196) + ';'), $border, '/* # Title */', $border) -join $eol
+        $expectedLines += $border, '/* # ==== */', $border
+        $expected = $expectedLines -join $eol
+        $expectedCaret = $expected.LastIndexOf('/* # ====', [StringComparison]::Ordinal) + '/* # ===='.Length
         $inserted = (Sci 2006) - $length - $eol.Length
         $actual = for ($i = 0; $i -lt [Math]::Min($inserted, $expected.Length + 32); $i++) { [char]((Sci 2007 ($start + $i)) -band 255) }
         $actual = -join $actual
-        if ($inserted -ne $expected.Length -or $actual -cne $expected -or (Sci 2008) -ne $start + $expected.IndexOf('Title') + 5) {
+        if ($inserted -ne $expected.Length -or $actual -cne $expected -or (Sci 2008) -ne $start + $expectedCaret) {
             $preview = $actual.Replace("`r", '<CR>').Replace("`n", '<LF>') -replace '([-#=])\1{4,}', '$1...'
-            throw "Section typing in $length bytes ($positions, inserted=$inserted): '$preview', caret=$((Sci 2008) - $start), expected=$($expected.IndexOf('Title') + 5)."
+            throw "Section typing in $length bytes ($positions, inserted=$inserted): '$preview', caret=$((Sci 2008) - $start), expected=$expectedCaret."
         }
     } finally {
         Sci 2101 | Out-Null
@@ -314,6 +331,7 @@ function Assert-SectionTyping([IntPtr]$View, [switch]$FirstLine) {
         Sci 2160 $anchor $caret | Out-Null
     }
     if ((Sci 2006) -ne $length -or (Sci 2159)) { throw 'The section typing probe did not restore the fixture.' }
+    Write-Host "Checked all 6 heading levels and 3 divider markers in $length saved bytes (first line: $FirstLine)."
 }
 
 function Assert-LargeSectionTyping([IntPtr]$Window, [IntPtr]$View) {
