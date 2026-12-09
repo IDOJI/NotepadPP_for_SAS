@@ -119,7 +119,8 @@ static void statement_enter(void) {
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
         char source[256];
         SaEdit edit;
-        snprintf(source, sizeof(source), "%s%s", cases[i].source, cases[i].suffix);
+        strcpy(source, cases[i].source);
+        strcat(source, cases[i].suffix);
         SaDoc d = parse(source);
         int result = sa_enter(&d, strlen(cases[i].source), "\r\n", spaces4, 1, cases[i].mode, &edit);
         check(cases[i].edit ? result && !strcmp(edit.text, cases[i].edit) && edit.caret == strlen(edit.text) : !result,
