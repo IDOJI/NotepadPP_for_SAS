@@ -628,11 +628,15 @@ static int statement_needs_semicolon(const SaDoc *d, size_t start, size_t end, s
     if (sa_token_is(d, first, "%let")) {
         int equals = next_code(d, arg);
         if (!name_word(d, arg) || !sa_token_is(d, equals, "=") || next_code(d, equals) > last) return 0;
-    } else if (sa_token_is(d, first, "libname")) {
-        /* Safe mode completes the simple LIBNAME libref "path" form. */
-        if (!aggressive && (!name_word(d, arg) || next_code(d, arg) != last ||
+    } else if (sa_token_is(d, first, "libname") || sa_token_is(d, first, "filename")) {
+        int path = next_code(d, arg);
+        if (sa_token_is(d, first, "filename") && sa_token_is(d, path, "disk"))
+            path = next_code(d, path);
+        if (!aggressive && (!name_word(d, arg) || path != last ||
             d->tokens[last].kind != SA_STRING ||
             (d->text[d->tokens[last].start] != '"' && d->text[d->tokens[last].start] != '\''))) return 0;
+    } else if (sa_token_is(d, first, "ods")) {
+        return sa_token_is(d, arg, "rtf") && sa_token_is(d, last, "close") && next_code(d, arg) == last;
     } else if (!sa_token_is(d, first, "%put")) {
         return 0;
     }
@@ -686,7 +690,7 @@ int sa_enter(const SaDoc *d, size_t pos, const char *eol, SaIndent settings, int
     if (semicolon && t >= 0 && d->tokens[t].end == end && !sa_token_is(d, t, ";")) {
         int first = sa_token_at(d, i);
         if (first == t && (sa_token_is(d, t, "run") || sa_token_is(d, t, "quit") || sa_token_is(d, t, "end") || sa_token_is(d, t, "%end"))) semi = 1;
-        if (semicolon == 2 && first >= 0 && (sa_token_is(d, first, "filename") || sa_token_is(d, first, "set") || sa_token_is(d, first, "merge") || sa_token_is(d, first, "by"))) {
+        if (semicolon == 2 && first >= 0 && (sa_token_is(d, first, "set") || sa_token_is(d, first, "merge") || sa_token_is(d, first, "by"))) {
             int depth = 0;
             for (j = first; j <= t; ++j) { if (sa_token_is(d, j, "(")) ++depth; if (sa_token_is(d, j, ")")) --depth; }
             if (!depth) semi = 1;

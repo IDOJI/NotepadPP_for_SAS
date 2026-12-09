@@ -286,6 +286,10 @@ int main(void) {
           "%LET FILE_RTF_RAW = &PATH_PROJECT.&FILE_STEM.&RTF_OUTPUT_SUFFIX.\\_RAW\\.rtf;\n"
           "LIBNAME STATDAT  \"&PATH_PROJECT.\\STATDAT\";\n") && caret == strlen(text),
           "typing and pressing Enter completes %PUT, %LET and quoted LIBNAME in Safe mode");
+    buffer_text("");
+    type("FILENAME RTFOUT \"&FILE_RTF_RAW.\"\rODS RTF CLOSE\r");
+    check(!strcmp(text, "FILENAME RTFOUT \"&FILE_RTF_RAW.\";\nODS RTF CLOSE;\n") && caret == strlen(text),
+          "typing and pressing Enter completes quoted FILENAME and ODS RTF CLOSE in Safe mode");
     buffer_text(""); baseline = groups; type("**********************  Demographics\r");
     check(!strcmp(text, "**********************  Demographics;\n") && caret == strlen(text), "typing star heading then Enter appends the missing semicolon and moves to the next line");
     check(groups == baseline + 1 && !depth && !strcmp(undo_text, "**********************  Demographics"), "automatic comment terminator and newline are one undo action");

@@ -81,7 +81,7 @@ The plugin also offers optional editing aids. Select text and press **Ctrl+Shift
 
 ### Macro completion and templates
 
-On Windows, the default **Smart semicolon** setting adds `;` when you press **Enter** at the end of a complete single-line `%PUT`, `%LET`, or `LIBNAME libref "path"` statement. Select **Off** in **Settings** to disable automatic semicolons.
+On Windows, the default **Smart semicolon** setting adds `;` when you press **Enter** at the end of a complete single-line `%PUT`, `%LET`, `LIBNAME libref "path"`, `FILENAME fileref "path"`, or `ODS RTF CLOSE` statement. For `FILENAME`, the optional `DISK` keyword can precede the quoted path. Select **Off** in **Settings** to disable automatic semicolons.
 
 In a call such as `%CHECK_SUBJID(BASE=TEMP.ADSL_CT, DATA=RAW.PM, VISIT=1)`, all three argument names use the theme’s identifier style. The dataset names and numeric value keep their own colors.
 

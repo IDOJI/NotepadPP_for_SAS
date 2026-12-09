@@ -1084,8 +1084,8 @@ static LRESULT CALLBACK settings_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         control(w, L"STATIC", L"Smart semicolon", 0, 14, 310, 150, 24, 0);
         combo = control(w, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP, 175, 305, 360, 130, 330);
         SendMessageW(combo, CB_ADDSTRING, 0, (LPARAM)L"Off");
-        SendMessageW(combo, CB_ADDSTRING, 0, (LPARAM)L"Safe: comments, closers, %LET, %PUT, LIBNAME");
-        SendMessageW(combo, CB_ADDSTRING, 0, (LPARAM)L"Aggressive: also FILENAME / SET / MERGE / BY");
+        SendMessageW(combo, CB_ADDSTRING, 0, (LPARAM)L"Safe (comments and common statements)");
+        SendMessageW(combo, CB_ADDSTRING, 0, (LPARAM)L"Aggressive (also SET, MERGE and BY)");
         SendMessageW(combo, CB_SETCURSEL, semi_mode, 0);
         control(w, L"STATIC", L"Macro folders: one local C: folder per line (up to 8).\nAdd or remove a line, then Apply. Files are never deleted.", 0, 14, 340, 560, 40, 0);
         for (i = 0; i < path_count; ++i) { wcscat(text, library_paths[i]); wcscat(text, L"\r\n"); }
