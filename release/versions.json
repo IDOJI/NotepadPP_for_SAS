@@ -2,6 +2,13 @@
   "product": "Notepad++ for SAS Portable (Windows x64)",
   "versions": [
     {
+      "version": "2.99",
+      "date": "2026-12-09",
+      "changes": [
+        "Add the missing semicolon on Enter after a complete single-line %PUT, %LET, quoted LIBNAME or FILENAME, or ODS RTF CLOSE statement in the default Smart semicolon mode."
+      ]
+    },
+    {
       "version": "2.98",
       "date": "2026-12-08",
       "changes": [
