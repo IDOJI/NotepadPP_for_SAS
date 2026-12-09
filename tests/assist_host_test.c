@@ -278,6 +278,14 @@ int main(void) {
     buffer_text("x='it''s';"); caret = anchor = 5; type("'"); check(!strcmp(text, "x='it'''s';"), "manual quote in existing string is not swallowed");
     buffer_text("/* comment "); type("("); check(!strcmp(text, "/* comment ("), "no pair inserted inside block comment");
     buffer_text("run"); type("\r"); check(!strcmp(text, "run;\n"), "Enter inserts safe semicolon");
+    buffer_text("");
+    type("%PUT NOTE: [RTF RAW] &FILE_RTF_RAW.\r"
+         "%LET FILE_RTF_RAW = &PATH_PROJECT.&FILE_STEM.&RTF_OUTPUT_SUFFIX.\\_RAW\\.rtf\r"
+         "LIBNAME STATDAT  \"&PATH_PROJECT.\\STATDAT\"\r");
+    check(!strcmp(text, "%PUT NOTE: [RTF RAW] &FILE_RTF_RAW.;\n"
+          "%LET FILE_RTF_RAW = &PATH_PROJECT.&FILE_STEM.&RTF_OUTPUT_SUFFIX.\\_RAW\\.rtf;\n"
+          "LIBNAME STATDAT  \"&PATH_PROJECT.\\STATDAT\";\n") && caret == strlen(text),
+          "typing and pressing Enter completes %PUT, %LET and quoted LIBNAME in Safe mode");
     buffer_text(""); baseline = groups; type("**********************  Demographics\r");
     check(!strcmp(text, "**********************  Demographics;\n") && caret == strlen(text), "typing star heading then Enter appends the missing semicolon and moves to the next line");
     check(groups == baseline + 1 && !depth && !strcmp(undo_text, "**********************  Demographics"), "automatic comment terminator and newline are one undo action");

@@ -1083,7 +1083,10 @@ static LRESULT CALLBACK settings_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         for (i = 0; i < OPT_COUNT; ++i) { HWND c = control(w, L"BUTTON", option_labels[i], BS_AUTOCHECKBOX | WS_TABSTOP, 14, 12 + i * 24, 560, 23, 300 + i); SendMessageW(c, BM_SETCHECK, opt[i] ? BST_CHECKED : BST_UNCHECKED, 0); }
         control(w, L"STATIC", L"Smart semicolon", 0, 14, 310, 150, 24, 0);
         combo = control(w, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP, 175, 305, 360, 130, 330);
-        SendMessageW(combo, CB_ADDSTRING, 0, (LPARAM)L"Off"); SendMessageW(combo, CB_ADDSTRING, 0, (LPARAM)L"Safe: star comments + RUN / QUIT / END / %END"); SendMessageW(combo, CB_ADDSTRING, 0, (LPARAM)L"Aggressive: also LET / PUT / SET / MERGE etc."); SendMessageW(combo, CB_SETCURSEL, semi_mode, 0);
+        SendMessageW(combo, CB_ADDSTRING, 0, (LPARAM)L"Off");
+        SendMessageW(combo, CB_ADDSTRING, 0, (LPARAM)L"Safe: comments, closers, %LET, %PUT, LIBNAME");
+        SendMessageW(combo, CB_ADDSTRING, 0, (LPARAM)L"Aggressive: also FILENAME / SET / MERGE / BY");
+        SendMessageW(combo, CB_SETCURSEL, semi_mode, 0);
         control(w, L"STATIC", L"Macro folders: one local C: folder per line (up to 8).\nAdd or remove a line, then Apply. Files are never deleted.", 0, 14, 340, 560, 40, 0);
         for (i = 0; i < path_count; ++i) { wcscat(text, library_paths[i]); wcscat(text, L"\r\n"); }
         control(w, L"EDIT", text, ES_MULTILINE | ES_AUTOVSCROLL | WS_VSCROLL | WS_BORDER | WS_TABSTOP, 14, 388, 555, 125, 331);

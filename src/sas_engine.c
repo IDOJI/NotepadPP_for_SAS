@@ -594,8 +594,12 @@ int sa_snippet(const char *name, const char *eol, const char *indent, SaIndent s
     }
     out->text = s; out->caret = out->starts[0]; return 1;
 }
+static int at_line_end(const SaDoc *d, size_t pos) {
+    while (pos < d->length && (d->text[pos] == ' ' || d->text[pos] == '\t')) ++pos;
+    return pos == d->length || d->text[pos] == '\r' || d->text[pos] == '\n';
+}
 static int comment_needs_semicolon(const SaDoc *d, size_t first, size_t pos) {
-    size_t right = pos, marker = first, stars; int t, decorated;
+    size_t marker = first, stars; int t, decorated;
     if (first >= pos) return 0;
     t = sa_token_at(d, first);
     /* Only a statement comment which STARTS on this line qualifies. Asterisks
@@ -604,14 +608,40 @@ static int comment_needs_semicolon(const SaDoc *d, size_t first, size_t pos) {
     if (d->text[marker] == '%') ++marker;
     if (marker >= pos || d->text[marker] != '*') return 0;
     if (d->tokens[t].closed && d->tokens[t].end <= pos) return 0;
-    while (right < d->length && (d->text[right] == ' ' || d->text[right] == '\t')) ++right;
-    if (right < d->length && d->text[right] != '\n' && d->text[right] != '\r') return 0;
+    if (!at_line_end(d, pos)) return 0;
     stars = marker; while (stars < pos && d->text[stars] == '*') ++stars;
     decorated = stars - marker >= 2 || (stars < pos && (d->text[stars] == '=' || d->text[stars] == '-'));
     /* A decorated section heading must close before any SAS code below it.
        An ordinary pre-existing multiline comment retains its later ';'. */
     if (d->tokens[t].closed && !decorated) return 0;
     return 1;
+}
+static int statement_needs_semicolon(const SaDoc *d, size_t start, size_t end, size_t pos, int aggressive) {
+    int first, last, arg, depth = 0;
+    if (start == end || !at_line_end(d, pos)) return 0;
+    first = sa_token_at(d, start);
+    if (first < 0 || d->tokens[first].start != start || !d->tokens[first].statement_entry) return 0;
+    last = token_starting_at_or_before(d, end - 1);
+    if (last <= first || d->tokens[last].end != end || d->tokens[last].kind >= SA_COMMENT ||
+        sa_token_is(d, next_code(d, last), ";")) return 0;
+    arg = next_code(d, first);
+    if (sa_token_is(d, first, "%let")) {
+        int equals = next_code(d, arg);
+        if (!name_word(d, arg) || !sa_token_is(d, equals, "=") || next_code(d, equals) > last) return 0;
+    } else if (sa_token_is(d, first, "libname")) {
+        /* Safe mode completes the simple LIBNAME libref "path" form. */
+        if (!aggressive && (!name_word(d, arg) || next_code(d, arg) != last ||
+            d->tokens[last].kind != SA_STRING ||
+            (d->text[d->tokens[last].start] != '"' && d->text[d->tokens[last].start] != '\''))) return 0;
+    } else if (!sa_token_is(d, first, "%put")) {
+        return 0;
+    }
+    for (int t = arg; t <= last; ++t) {
+        if (sa_token_is(d, t, ";")) return 0;
+        if (sa_token_is(d, t, "(")) ++depth;
+        if (sa_token_is(d, t, ")") && --depth < 0) return 0;
+    }
+    return depth == 0;
 }
 static const char *step_closer(const SaDoc *d, const SaBlock *block, int header_end, size_t caret) {
     static const char *const run_procs[] = {
@@ -651,11 +681,12 @@ int sa_enter(const SaDoc *d, size_t pos, const char *eol, SaIndent settings, int
     semi = semicolon && comment_needs_semicolon(d, i, pos);
     if (sa_context(d, pos) && !semi) return 0;
     while (end > i && white(d->text[end - 1])) --end;
+    if (semicolon && !semi) semi = statement_needs_semicolon(d, i, end, pos, semicolon == 2);
     for (j = 0; j < d->nt; ++j) if (d->tokens[j].end <= end && d->tokens[j].start >= i && d->tokens[j].kind < SA_STRING) t = j;
     if (semicolon && t >= 0 && d->tokens[t].end == end && !sa_token_is(d, t, ";")) {
         int first = sa_token_at(d, i);
         if (first == t && (sa_token_is(d, t, "run") || sa_token_is(d, t, "quit") || sa_token_is(d, t, "end") || sa_token_is(d, t, "%end"))) semi = 1;
-        if (semicolon == 2 && first >= 0 && (sa_token_is(d, first, "%let") || sa_token_is(d, first, "%put") || sa_token_is(d, first, "libname") || sa_token_is(d, first, "filename") || sa_token_is(d, first, "set") || sa_token_is(d, first, "merge") || sa_token_is(d, first, "by"))) {
+        if (semicolon == 2 && first >= 0 && (sa_token_is(d, first, "filename") || sa_token_is(d, first, "set") || sa_token_is(d, first, "merge") || sa_token_is(d, first, "by"))) {
             int depth = 0;
             for (j = first; j <= t; ++j) { if (sa_token_is(d, j, "(")) ++depth; if (sa_token_is(d, j, ")")) --depth; }
             if (!depth) semi = 1;

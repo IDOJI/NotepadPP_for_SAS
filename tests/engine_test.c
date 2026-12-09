@@ -94,6 +94,40 @@ static void comment_enter(void) {
     d = parse("******** Demo ;");
     check(!sa_enter(&d, 13, "\n", spaces4, 1, 1, &e), "an existing semicolon to the right of the caret is not duplicated"); sa_edit_free(&e); sa_free(&d);
 }
+static void statement_enter(void) {
+    static const struct { const char *source, *suffix, *edit; int mode; } cases[] = {
+        {"%PUT NOTE: [RTF RAW] &FILE_RTF_RAW.", "", ";\r\n", 1},
+        {"%LET FILE_RTF_RAW = &PATH_PROJECT.&FILE_STEM.&RTF_OUTPUT_SUFFIX.\\_RAW\\.rtf", "", ";\r\n", 1},
+        {"LIBNAME STATDAT  \"&PATH_PROJECT.\\STATDAT\"", "", ";\r\n", 1},
+        {"\t%let score = %eval(1 + 2) \t", "\r\n%put &score.;", ";\r\n\t", 1},
+        {"%put %str(a;b)", "", ";\r\n", 1},
+        {"libname statdat 'C:\\Data'", "", ";\r\n", 2},
+        {"%put NOTE: ready;", "", "\r\n", 1},
+        {"%put NOTE: ready", " ;", "\r\n", 1},
+        {"%put NOTE: ready", "\r\n;", "\r\n", 1},
+        {"%put NOTE:", " ready", "\r\n", 1},
+        {"%put NOTE: ready", "", "\r\n", 0},
+        {"%let score =", "", "\r\n", 1},
+        {"%let score = %eval(1 +", "", "\r\n", 1},
+        {"libname statdat \"C:\\Data", "", NULL, 1},
+        {"x = a +\n    libname statdat 'C:\\Data'", "", "\r\n    ", 1},
+        {"/*\n%put OK", "", NULL, 1},
+        {"data x; datalines;\n%put OK", "", NULL, 1},
+        {"set work.source", "", "\r\n", 1},
+        {"set work.source", "", ";\r\n", 2}
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        char source[256];
+        SaEdit edit;
+        snprintf(source, sizeof(source), "%s%s", cases[i].source, cases[i].suffix);
+        SaDoc d = parse(source);
+        int result = sa_enter(&d, strlen(cases[i].source), "\r\n", spaces4, 1, cases[i].mode, &edit);
+        check(cases[i].edit ? result && !strcmp(edit.text, cases[i].edit) && edit.caret == strlen(edit.text) : !result,
+            cases[i].source);
+        sa_edit_free(&edit);
+        sa_free(&d);
+    }
+}
 static void reference_slices(void) {
     const char *program = "data source; datalines;\nselect fake.id;\n;\nrun; proc sql; "
         "select 'x;y', a.id from /* ; */\nlib.rows a; update lib.rows set x=b.y; quit; "
@@ -190,6 +224,7 @@ int main(void) {
     tab_alignment();
     macro_templates();
     comment_enter();
+    statement_enter();
     d = parse("proc sql; select LEFT /* gap */ (name), RIGHT(name), DM.id from t as DM LEFT JOIN q on t.id=q.id; "
         "quit; DM 'log; clear'; DM output \"clear\"; title 'LEFT(name)'; data x; x = obj.left(1); run;");
     {
