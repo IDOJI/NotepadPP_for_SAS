@@ -37,6 +37,21 @@
 using namespace Lexilla;
 
 enum class FormatContext { Other, AfterProc, InFormat };
+enum class LetContext { Other, Name, Value };
+
+static bool MacroNameStart(int ch) {
+    return (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || ch == '_';
+}
+
+static bool MacroNameChar(int ch) {
+    return MacroNameStart(ch) || IsADigit(ch);
+}
+
+// An unquoted %LET value is text, not a DATA step expression.
+static bool LetTextBoundary(StyleContext &sc) {
+    return IsASpace(sc.ch) || sc.ch == ';' || sc.ch == '&' || sc.ch == '%' ||
+        sc.ch == '\'' || sc.ch == '"' || sc.Match('/', '*');
+}
 
 // SAS permits variable names such as DIM and STRIP. A function call needs '('.
 static bool FunctionCallFollows(Accessor &styler, Sci_Position pos) {
@@ -103,6 +118,10 @@ static void ColouriseSASDoc(Sci_PositionU startPos, Sci_Position length, int ini
     int dataDelimiter = (previous >> 8) & 7;
     bool statementStart = !(previous & 0x800);
     auto formatContext = static_cast<FormatContext>((previous >> 12) & 3);
+    auto letContext = static_cast<LetContext>((previous >> 14) & 3);
+    bool letCallPending = (previous & 0x10000) != 0;
+    int letCallDepth = (previous >> 17) & 0x3fff;
+    bool letReference = false;
     StyleContext sc(startPos, length, initStyle, styler);
     bool lineHasNonCommentChar = false;
     bool identifierAtStatementStart = false;
@@ -131,9 +150,18 @@ static void ColouriseSASDoc(Sci_PositionU startPos, Sci_Position length, int ini
                 }
                 break;
             case SCE_SAS_MACRO:
-              if (!setWord.Contains(sc.ch) || (sc.ch == '.')) {
+              if (letReference) {
+                // The complete &name. (or &&name.) was consumed at its start.
+                letReference = false;
+                sc.SetState(SCE_SAS_DEFAULT);
+              } else if (!setWord.Contains(sc.ch) || (sc.ch == '.')) {
                 char s[1000];
                 sc.GetCurrentLowered(s, sizeof(s));
+                if (letContext == LetContext::Other && std::string_view(s) == "%let") {
+                    letContext = LetContext::Name;
+                } else if (letContext == LetContext::Value && !letCallDepth) {
+                    letCallPending = FunctionCallFollows(styler, sc.currentPos);
+                }
                 if (keywords.InList(s)) {
                   sc.ChangeState(SCE_SAS_MACRO_KEYWORD);
                 }
@@ -147,6 +175,10 @@ static void ColouriseSASDoc(Sci_PositionU startPos, Sci_Position length, int ini
               }
               break;
             case SCE_SAS_IDENTIFIER:
+                if (letContext == LetContext::Value && !letCallDepth) {
+                    if (LetTextBoundary(sc)) sc.SetState(SCE_SAS_DEFAULT);
+                    break;
+                }
                 if (!setWord.Contains(sc.ch) || (sc.ch == '.')) {
                     char s[1000];
                     sc.GetCurrentLowered(s, sizeof(s));
@@ -197,24 +229,40 @@ static void ColouriseSASDoc(Sci_PositionU startPos, Sci_Position length, int ini
 
         // Determine if a new state should be entered.
         if (sc.state == SCE_SAS_DEFAULT) {
-            if (IsADigit(sc.ch) || (sc.ch == '.' && IsADigit(sc.chNext))) {
+            // Only parentheses belonging to a macro invocation enter expression
+            // mode. Parentheses in a title/version remain ordinary value text.
+            const bool inCall = letContext == LetContext::Value && (letCallDepth ||
+                (letCallPending && sc.ch == '('));
+            if (letCallPending && !IsASpace(sc.ch) && !sc.Match('/', '*'))
+                letCallPending = false;
+            if (inCall && sc.ch == '(' && letCallDepth < 0x3fff) ++letCallDepth;
+            if (inCall && sc.ch == ')') --letCallDepth;
+            const bool plainLet = letContext == LetContext::Value && !inCall;
+            if (letContext == LetContext::Name && sc.ch == '=') {
+                letContext = LetContext::Value;
+            } else if (letContext != LetContext::Other && !inCall && sc.ch == ';') {
+                letContext = LetContext::Other;
+                letCallPending = false;
+            }
+
+            if (!plainLet && (IsADigit(sc.ch) || (sc.ch == '.' && IsADigit(sc.chNext)))) {
                 lineHasNonCommentChar = true;
                 sc.SetState(SCE_SAS_NUMBER);
             }
-            else if (setWordStart.Contains(sc.ch)) {
+            else if (!plainLet && setWordStart.Contains(sc.ch)) {
                 identifierAtStatementStart = statementStart;
                 if (statementStart) dataDelimiter = InlineDataDelimiter(sc, styler);
                 lineHasNonCommentChar = true;
                 sc.SetState(SCE_SAS_IDENTIFIER);
             }
-            else if (sc.Match('%', '*') || (sc.Match('*') && !lineHasNonCommentChar)) {
+            else if (sc.Match('%', '*') || (sc.Match('*') && !plainLet && !lineHasNonCommentChar)) {
                 sc.SetState(SCE_SAS_COMMENT);
             }
             else if (sc.Match('/', '*')) {
                 sc.SetState(SCE_SAS_COMMENTBLOCK);
                 sc.Forward();	// Eat the * so it isn't used for the end of the comment
             }
-            else if (sc.Match('/', '/')) {
+            else if (!plainLet && sc.Match('/', '/')) {
                 sc.SetState(SCE_SAS_COMMENTLINE);
             }
             else if (sc.ch == '"' || sc.ch == '\'') {
@@ -222,15 +270,31 @@ static void ColouriseSASDoc(Sci_PositionU startPos, Sci_Position length, int ini
                 quote = sc.ch;
                 sc.SetState(SCE_SAS_STRING);
             }
-            else if (sc.ch == '%' && (sc.chNext == '\'' || sc.chNext == '"')) {
+            else if (sc.ch == '%' && (sc.chNext == '\'' || sc.chNext == '"' ||
+                (inCall && (sc.chNext == '(' || sc.chNext == ')' || sc.chNext == ';')))) {
                 // Macro-quoted unmatched delimiter, as in %str(%').
                 lineHasNonCommentChar = true;
                 sc.SetState(SCE_SAS_OPERATOR);
                 sc.Forward();
             }
-            else if (setMacroStart.Contains(sc.ch)) {
+            else if (setMacroStart.Contains(sc.ch) && (!plainLet || MacroNameStart(sc.chNext))) {
               lineHasNonCommentChar = true;
               sc.SetState(SCE_SAS_MACRO);
+            }
+            else if (plainLet && sc.ch == '&') {
+                lineHasNonCommentChar = true;
+                sc.SetState(SCE_SAS_IDENTIFIER);
+                while (sc.More() && sc.chNext == '&') sc.Forward();
+                if (MacroNameStart(sc.chNext)) {
+                    sc.ChangeState(SCE_SAS_MACRO);
+                    while (sc.More() && MacroNameChar(sc.chNext)) sc.Forward();
+                    if (sc.More() && sc.chNext == '.') sc.Forward();
+                    letReference = true;
+                }
+            }
+            else if (plainLet && sc.ch != ';' && !IsASpace(sc.ch)) {
+                lineHasNonCommentChar = true;
+                sc.SetState(SCE_SAS_IDENTIFIER);
             }
             else if (isoperator(static_cast<char>(sc.ch))) {
                 lineHasNonCommentChar = sc.ch != ';';
@@ -240,12 +304,15 @@ static void ColouriseSASDoc(Sci_PositionU startPos, Sci_Position length, int ini
                 sc.state != SCE_SAS_COMMENTLINE && sc.state != SCE_SAS_COMMENTBLOCK) {
                 if (formatContext == FormatContext::AfterProc && sc.state != SCE_SAS_IDENTIFIER)
                     formatContext = FormatContext::Other;
-                statementStart = sc.state == SCE_SAS_OPERATOR && sc.ch == ';';
+                statementStart = sc.state == SCE_SAS_OPERATOR && sc.ch == ';' &&
+                    letContext == LetContext::Other;
             }
         }
         if (sc.atLineEnd) {
             styler.SetLineState(sc.currentLine, quote | (dataDelimiter << 8) |
-                (statementStart ? 0 : 0x800) | (static_cast<int>(formatContext) << 12));
+                (statementStart ? 0 : 0x800) | (static_cast<int>(formatContext) << 12) |
+                (static_cast<int>(letContext) << 14) | (letCallPending ? 0x10000 : 0) |
+                (letCallDepth << 17));
         }
     }
 

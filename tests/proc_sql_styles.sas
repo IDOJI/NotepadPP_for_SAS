@@ -97,3 +97,16 @@ run;
 %CHECK_SUBJID(BASE=TEMP.ADSL_CT, DATA=RAW.PM, VISIT=1);
 %check_nested(label="a,b", value=%inner(where=2),
               DaTa /* input */ = work.followup);
+
+/* Unquoted macro values are text, independent of the theme. */
+%let cfg_protocol = STUDY-05;
+%let cfg_title = 1.Analysis Sets & 2.Demographics V1.0 50%;
+%let cfg_date = 2026-12-10;
+%let cfg_words = LEFT(Text) DATA=work.literal;
+%let cfg_ref = &cfg_title. &&cfg_indirect.;
+%let cfg_multi =
+    *continued & 3.Followup
+    /* value comment */ V2.0;
+%let cfg_expr = %eval(31+2) Final-09;
+%let cfg_quoted = "quoted & value";
+data work.let_followup; z = 987 + 4; if a & b then z = 5; run;

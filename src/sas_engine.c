@@ -36,7 +36,7 @@ static int token(SaDoc *d, size_t a, size_t b, int line, int kind, int closed) {
     t = &d->tokens[d->nt++];
     t->start = a; t->end = b; t->line = line; t->kind = kind; t->closed = closed;
     t->reference_style = SA_STYLE_DEFAULT; t->statement_entry = 0; t->macro_parameter = 0;
-    t->ends_macro_statement = 0;
+    t->ends_macro_statement = 0; t->let_text = 0;
     return 1;
 }
 static void diagnostic(SaDoc *d, int t, int severity, const char *message) {
@@ -101,15 +101,16 @@ static void classify_references(SaDoc *d, int proc_sql) {
     struct { unsigned char from_list, macro_parameters; } levels[1025] = {{0}};
     const int level_count = (int)(sizeof(levels) / sizeof(levels[0]));
     int statement_start = 1, prev = -1, depth = 0, sql = 0, data_list = 0;
-    int standalone_macro = 0;
+    int standalone_macro = 0, let_statement = 0, let_value = 0, let_depth = 0;
     int i;
     for (i = 0; i < d->nt; ++i) {
         const SaToken *token = &d->tokens[i];
         if (token->kind == SA_COMMENT) continue;
-        if (sa_token_is(d, i, ";") || token->kind == SA_DATA) {
+        if ((sa_token_is(d, i, ";") && !let_depth) || token->kind == SA_DATA) {
             statement_start = 1;
             prev = -1;
             depth = 0;
+            let_statement = let_value = let_depth = 0;
             levels[0].from_list = 0;
             continue;
         }
@@ -123,6 +124,24 @@ static void classify_references(SaDoc *d, int proc_sql) {
                 (proc_sql && (sa_token_is(d, i, "UPDATE") || sa_token_is(d, i, "DELETE") || sa_token_is(d, i, "DROP")));
             data_list = !sql && (sa_token_is(d, i, "DATA") || sa_token_is(d, i, "SET") ||
                 sa_token_is(d, i, "MERGE") || sa_token_is(d, i, "UPDATE") || sa_token_is(d, i, "MODIFY"));
+        }
+        if (!let_value && sa_token_is(d, i, "%LET")) let_statement = 1;
+        if (let_statement && !let_value && sa_token_is(d, i, "=")) {
+            let_value = 1;
+            prev = i;
+            continue;
+        }
+        if (let_value) {
+            if (sa_token_is(d, i, "(") && (let_depth ||
+                (prev >= 0 && d->tokens[prev].kind == SA_MACWORD))) ++let_depth;
+            if (!let_depth) {
+                // Native lexer owns the literal value, including dotted names,
+                // keyword-like text and punctuation. Do not paint SQL roles.
+                d->tokens[i].let_text = 1;
+                prev = i;
+                continue;
+            }
+            if (sa_token_is(d, i, ")")) --let_depth;
         }
         if (depth < level_count && levels[depth].macro_parameters && name_word(d, i) &&
             (sa_token_is(d, prev, "(") || sa_token_is(d, prev, ",")) && sa_token_is(d, next_code(d, i), "="))
@@ -185,7 +204,7 @@ static void classify_references(SaDoc *d, int proc_sql) {
 int sa_contextual_style(const SaDoc *d, int t) {
     int previous, next;
     size_t start, length;
-    if (t < 0 || t >= d->nt) return SA_STYLE_DEFAULT;
+    if (t < 0 || t >= d->nt || d->tokens[t].let_text) return SA_STYLE_DEFAULT;
     if (d->tokens[t].reference_style) return d->tokens[t].reference_style;
     if (d->tokens[t].macro_parameter) return SA_STYLE_IDENTIFIER;
     if (d->tokens[t].kind != SA_WORD) return SA_STYLE_DEFAULT;

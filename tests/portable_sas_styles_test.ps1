@@ -102,6 +102,24 @@ Assert-TokenStyle 7 @('"방문 일자"')
 Assert-TokenStyle 4 @('0')
 Assert-TokenStyle 13 @('abs')
 Assert-TokenStyle 12 @('%let')
+# All themes use the identifier style for literal macro values, not number/operator styles.
+Assert-TokenStyle 6 @('STUDY-05', '1.Analysis', '2.Demographics', 'V1.0', '50%', '2026-12-10', 'LEFT(Text)', 'DATA=work.literal', '*continued', '3.Followup', 'V2.0', 'Final-09')
+Assert-ContextStyle 'Sets & 2.Demographics' 1 6 5
+Assert-ContextStyle 'continued & 3.Followup' 1 6 10
+Assert-TokenStyle 11 @('&cfg_title.', '&&cfg_indirect.')
+Assert-TokenStyle 3 @('/* value comment */')
+Assert-TokenStyle 7 @('"quoted & value"')
+Assert-ContextStyle '31+2' 2 4
+Assert-ContextStyle '31+2' 1 5 2
+Assert-ContextStyle '987 + 4' 3 4
+Assert-ContextStyle '987 + 4' 1 5 4
+Assert-ContextStyle 'if a & b' 1 5 5
+Assert-ContextStyle 'data work.let_followup' 4 15
+# Recolour from the middle of a continued %LET value.
+$letContinuation = Get-TokenPosition '3.Followup'
+[SasStyleProbe]::SendMessage($view, 4003, ($letContinuation + 2), -1) | Out-Null
+Assert-TokenStyle 6 @('3.Followup', 'V2.0', 'Final-09')
+Assert-ContextStyle 'data work.let_followup' 4 15
 # Compare the SAS identifier and global default foreground colors in the active theme.
 if ([SasStyleProbe]::SendMessage($view, 2481, 6, 0) -ne [SasStyleProbe]::SendMessage($view, 2481, 32, 0)) {
     throw 'SAS identifiers do not use the normal text color.'

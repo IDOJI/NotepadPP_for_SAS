@@ -237,6 +237,25 @@ int main(void) {
     const char *nested = "%macro CAT(a, b=mean(1,2), label='a,b', blank=);\r\n%let out=abc;\r\ndata result;\r\nif x then do;\r\nx=(1+2);\r\nend;\r\nrun;\r\nproc sql;\r\nselect * from result;\r\nquit;\r\n%do i=1 %to 3;\r\n%put &out;\r\n%end;\r\n%mend cat;";
     reference_slices();
     macro_argument_styles();
+    {
+        const char *program = "proc sql; %let label=LEFT(Text) DATA=work.literal; "
+            "%let value=\n  V1.0 & 2.Demographics; "
+            "%let computed=%CHECK_SUBJID(DATA=RAW.PM); "
+            "select A.id from work.real as A; quit;";
+        static const struct { const char *text; int style; } cases[] = {
+            {"LEFT(Text)", SA_STYLE_DEFAULT}, {"work.literal", SA_STYLE_DEFAULT},
+            {"V1.0", SA_STYLE_DEFAULT}, {"2.Demographics", SA_STYLE_DEFAULT},
+            {"RAW.PM", SA_STYLE_DATASET}, {"A.id", SA_STYLE_COLUMN},
+            {"work.real", SA_STYLE_DATASET}
+        };
+        SaDoc let = parse(program);
+        for (size_t j = 0; j < sizeof(cases) / sizeof(cases[0]); ++j) {
+            const char *match = strstr(let.text, cases[j].text);
+            check(match && sa_contextual_style(&let, sa_token_at(&let, (size_t)(match - let.text))) == cases[j].style,
+                cases[j].text);
+        }
+        sa_free(&let);
+    }
     enter_templates();
     tab_alignment();
     macro_templates();
