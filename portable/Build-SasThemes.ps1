@@ -21,6 +21,9 @@ $black.Load($blackPath)
 $sas = $black.SelectSingleNode('/NotepadPlus/LexerStyles/LexerType[@name="sas"]')
 $sas.SelectSingleNode('WordsStyle[@styleID="13"]').SetAttribute('fgColor', 'CDB2FF')
 $sas.SelectSingleNode('WordsStyle[@styleID="7"]').SetAttribute('fgColor', 'FFE2A8')
+$blackDefault = $black.SelectSingleNode('/NotepadPlus/GlobalStyles/WidgetStyle[@name="Default Style"]')
+$blackDefault.SetAttribute('fontName', 'D2Coding')
+$blackDefault.SetAttribute('fontSize', '12')
 $black.Save($blackPath)
 
 foreach ($theme in (Get-Content -LiteralPath $PaletteFile -Raw -Encoding UTF8 | ConvertFrom-Json)) {
@@ -33,8 +36,8 @@ foreach ($theme in (Get-Content -LiteralPath $PaletteFile -Raw -Encoding UTF8 | 
     foreach ($style in $document.SelectNodes("//*[@bgColor='$oldBackground']")) {
         $style.SetAttribute('bgColor', $theme.editor)
     }
-    $default.SetAttribute('fontName', 'Consolas')
-    $default.SetAttribute('fontSize', '11')
+    $default.SetAttribute('fontName', 'D2Coding')
+    $default.SetAttribute('fontSize', '12')
     Set-WidgetStyle $document 'Default Style' $theme.text $theme.editor
     Set-WidgetStyle $document 'Current line background colour' '' $theme.line
     Set-WidgetStyle $document 'Selected text colour' $theme.text $theme.selection

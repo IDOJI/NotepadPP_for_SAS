@@ -56,6 +56,26 @@ $languages.Save($languagePath)
 
 & (Join-Path $taskRoot 'portable/Build-SasThemes.ps1') -StageDirectory $stageRoot -PaletteFile (Join-Path $taskRoot 'themes/SASThemes.json')
 
+$fontArchive = Join-Path $runRoot 'D2Coding-Ver1.3.3-20260725.zip'
+Invoke-WebRequest 'https://github.com/naver/d2-coding-font/releases/download/VER1.3.3/D2Coding-Ver1.3.3-20260725.zip' -OutFile $fontArchive
+if ((Get-FileHash -LiteralPath $fontArchive -Algorithm SHA256).Hash -ne 'C2A6E364D4102EB2C4DE52FFE3D76317C1F4C045E3737E022E69EE0BE47F31E2') {
+    throw 'The D2Coding font archive did not match the pinned SHA-256.'
+}
+$fontDirectory = New-Item -ItemType Directory -Path (Join-Path $stageRoot 'fonts')
+$fonts = [IO.Compression.ZipFile]::OpenRead($fontArchive)
+try {
+    $standard = @($fonts.Entries | Where-Object { $_.FullName -match '(^|/)D2Coding/[^/]+\.ttf$' })
+    $regular = @($standard | Where-Object { $_.Name -notmatch 'bold' })
+    $bold = @($standard | Where-Object { $_.Name -match 'bold' })
+    $license = @($fonts.Entries | Where-Object { $_.Name -eq 'OFL.txt' })
+    if ($regular.Count -ne 1 -or $bold.Count -ne 1 -or $license.Count -ne 1) {
+        throw 'Expected the standard Regular/Bold D2Coding faces and OFL license.'
+    }
+    [IO.Compression.ZipFileExtensions]::ExtractToFile($regular[0], (Join-Path $fontDirectory.FullName 'D2Coding-Regular.ttf'))
+    [IO.Compression.ZipFileExtensions]::ExtractToFile($bold[0], (Join-Path $fontDirectory.FullName 'D2Coding-Bold.ttf'))
+    [IO.Compression.ZipFileExtensions]::ExtractToFile($license[0], (Join-Path $fontDirectory.FullName 'OFL.txt'))
+} finally { $fonts.Dispose() }
+
 $pluginRoot=Join-Path $stageRoot 'plugins\SASOutline'
 $examplesRoot=Join-Path $SourceRepository 'examples'
 $configRoot=Join-Path $stageRoot 'plugins\config'
@@ -72,6 +92,7 @@ $config=@'
 <NotepadPlus>
   <History nbMaxFile="10" inSubMenu="no" customLength="-1" />
   <GUIConfigs>
+    <GUIConfig name="globalOverride" fg="no" bg="no" font="yes" fontSize="yes" bold="no" italic="no" underline="no" sasFontName="D2Coding" sasFontSize="12" />
     <GUIConfig name="DarkMode" enable="yes" enableWindowsMode="no" darkThemeName="Deep Black.xml" lightThemeName="SAS Light.xml" />
     <GUIConfig name="TaskList">no</GUIConfig>
     <GUIConfig name="MRU">no</GUIConfig>
@@ -94,6 +115,8 @@ For future updates, place the newer versioned EXE in the same folder.
 Ctrl+Tab selects the next tab. Ctrl+Shift+Tab selects the previous tab.
 The tabs wrap at both ends.
 Use View > Theme or the Theme button above the outline to choose a SAS palette.
+Global Styles > Global override selects the editor font and size across palettes.
+The default D2Coding 12 pt is bundled privately; installed fonts are also selectable.
 Close the editor and run with --full to use the complete Notepad++ workspace.
 It creates no application folder beside the EXE. First launch unpacks into:
 %LOCALAPPDATA%\SAS_Notepad_Outline\NotepadSASPortable-8.9.8-$version-data

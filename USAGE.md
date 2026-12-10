@@ -105,6 +105,12 @@ The **SAS keyword / PROC / function completion** option controls builtin candida
 
 Macro candidates are restored after native character processing and retain the selected item when still valid. Immediate updates reuse a safe cached context without reading the entire document on each character; changed preceding context is checked after a short idle delay. Use **Plugins > SAS Outline > Complete SAS code / macro** to request completion manually. See [COMPLETION.md](COMPLETION.md) for the public GitHub references.
 
+### Editor font and theme
+
+Open **View > Theme** (or the **Theme** button beside section search). The dialog initially selects **Global Styles > Global override**. Use **Font name** and **Font size** to preview a different editor font, then choose **Save & Close**. **Cancel** restores the original selection. The default is the bundled non-ligature **D2Coding, 12 pt**. The font dropdown also contains fonts installed on the Windows account, such as Monoplex KR, Sarasa Fixed K, JetBrains Mono NL, Cascadia Mono or Consolas when available. The bundled font is registered privately by the editor, without installing a system font.
+
+Keep **Force font choice for all styles** and **Force font size choice for all styles** enabled to retain the selection when switching palettes, restarting or upgrading the portable. The color palette and individual bold/italic choices are unchanged. Disable either force option only to use the corresponding theme-specific styles. If the selected family is not available, the editor tries D2Coding, then Consolas. The bundled private D2Coding uses GDI rendering; other families use the configured renderer. Outline font size remains a separate setting.
+
 ### Advanced recognition settings
 
 The main panel recognizes supported comment headings automatically. For occasional adjustment, open **Settings → 고급 옵션...** (Advanced options). **등호 구분선의 최소 = 개수** sets the minimum equals count (3–30); **별표 제목·구분선의 최소 * 개수** sets the minimum stars count (2–30). Click **적용** (Apply) to save both values and refresh the outline. Closing without Apply discards edits to these controls. Existing saved values are retained; fresh installations default to 4 and 4. Explicit `#` heading levels are independent of these counts. The main panel keeps the **Font** control for text size.

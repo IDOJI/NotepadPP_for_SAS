@@ -76,6 +76,33 @@ public static class WorkspaceProbe {
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr wp, IntPtr lp);
     [DllImport("user32.dll")] private static extern bool EnumWindows(ChildCallback callback, IntPtr parameter);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
+    [DllImport("kernel32.dll", SetLastError=true)] private static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+    [DllImport("kernel32.dll", SetLastError=true)] private static extern IntPtr VirtualAllocEx(IntPtr process, IntPtr address, UIntPtr size, uint allocationType, uint protect);
+    [DllImport("kernel32.dll", SetLastError=true)] private static extern bool VirtualFreeEx(IntPtr process, IntPtr address, UIntPtr size, uint freeType);
+    [DllImport("kernel32.dll", SetLastError=true)] private static extern bool ReadProcessMemory(IntPtr process, IntPtr address, byte[] buffer, UIntPtr size, out UIntPtr bytesRead);
+    [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr handle);
+    public static string StyleFont(IntPtr view, int style) {
+        uint pid;
+        GetWindowThreadProcessId(view, out pid);
+        IntPtr process = OpenProcess(0x38, false, pid);
+        if (process == IntPtr.Zero) throw new Exception("Cannot read editor font.");
+        IntPtr memory = IntPtr.Zero;
+        try {
+            var capacity = new UIntPtr(256);
+            memory = VirtualAllocEx(process, IntPtr.Zero, capacity, 0x3000, 4);
+            if (memory == IntPtr.Zero) throw new Exception("Cannot allocate editor font buffer.");
+            SendMessage(view, 2486, (IntPtr)style, memory); // SCI_STYLEGETFONT
+            byte[] buffer = new byte[256];
+            UIntPtr count;
+            if (!ReadProcessMemory(process, memory, buffer, capacity, out count))
+                throw new Exception("Cannot read editor font buffer.");
+            int end = Array.IndexOf(buffer, (byte)0);
+            return Encoding.UTF8.GetString(buffer, 0, end < 0 ? buffer.Length : end);
+        } finally {
+            if (memory != IntPtr.Zero) VirtualFreeEx(process, memory, UIntPtr.Zero, 0x8000);
+            CloseHandle(process);
+        }
+    }
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetWindowText(IntPtr window, StringBuilder title, int capacity);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
@@ -836,7 +863,41 @@ Write-Host 'Two separate portable launches opened both SAS documents as tabs in 
 
 $configPath = Join-Path $CacheDirectory 'config.xml'
 $originalConfig = [IO.File]::ReadAllBytes($configPath)
+function Assert-EditorFont([IntPtr]$Window, [string]$Family, [int]$Size) {
+    $view = [WorkspaceProbe]::FindWindowEx($Window, [IntPtr]::Zero, 'Scintilla', [IntPtr]::Zero)
+    foreach ($style in 32, 6, 12, 15) {
+        $actual = [WorkspaceProbe]::StyleFont($view, $style)
+        $actualSize = [WorkspaceProbe]::SendMessage($view, 2485, $style, 0).ToInt32()
+        if ($actual -cne $Family -or $actualSize -ne $Size) {
+            throw "Style $style expected ${Family} ${Size}pt, got ${actual} ${actualSize}pt."
+        }
+    }
+    if ($Family -eq 'D2Coding' -and [WorkspaceProbe]::SendMessage($view, 2631, 0, 0).ToInt32() -ne 0) {
+        throw 'The process-private D2Coding font requires the GDI renderer.'
+    }
+}
+
+function Open-EditorTheme([IntPtr]$Window) {
+    [WorkspaceProbe]::SendMessage($Window, 2072, 0, 46001) | Out-Null
+    $dialog = [WorkspaceProbe]::FindDialog($Window, 'Style Configurator')
+    if ($dialog -eq [IntPtr]::Zero) { throw 'Theme dialog did not open.' }
+    return $dialog
+}
+
+function Select-ThemeCombo([IntPtr]$Dialog, [int]$Id, [string]$Value) {
+    $combo = [WorkspaceProbe]::GetDlgItem($Dialog, $Id)
+    $index = [WorkspaceProbe]::SendText($combo, 0x158, -1, $Value) # CB_FINDSTRINGEXACT
+    if ($index.ToInt32() -lt 0) { throw "Missing theme setting '$Value'." }
+    [WorkspaceProbe]::SendMessage($combo, 0x14E, $index, 0) | Out-Null
+    [WorkspaceProbe]::SendMessage($Dialog, 0x111, ($Id -bor (1 -shl 16)), $combo) | Out-Null
+}
+
 try {
+    foreach ($file in 'D2Coding-Regular.ttf', 'D2Coding-Bold.ttf', 'OFL.txt') {
+        if (!(Test-Path -LiteralPath (Join-Path $CacheDirectory "fonts/$file") -PathType Leaf)) {
+            throw "Missing bundled font component: $file"
+        }
+    }
     $testThemes = @($palettes)
     if (!$deepBlack) {
         $testThemes += [PSCustomObject]@{ name = 'Deep Black'; editor = '000000'; dark = $true }
@@ -860,15 +921,48 @@ try {
         try {
             & $styleCheck -EditorWindow $editor.MainWindowHandle -Document $first -EditorBackground $palette.editor -DeepBlack:($palette.name -eq 'Deep Black')
             Assert-OutlineGuides $editor.MainWindowHandle
+            Assert-EditorFont $editor.MainWindowHandle 'D2Coding' 12
         } finally {
             $editor.CloseMainWindow() | Out-Null
             if (!$editor.WaitForExit(15000)) { throw "Timed out closing the $($palette.name) test editor." }
         }
     }
+
+    # A choice in the actual Theme dialog previews immediately, survives a
+    # palette switch and restart, and is restored by Cancel.
+    Start-Process -FilePath $Launcher -ArgumentList ('"' + $first + '"')
+    $editor = Wait-ForDocument $first
+    try {
+        $window = $editor.MainWindowHandle
+        $dialog = Open-EditorTheme $window
+        Select-ThemeCombo $dialog 2202 'Consolas'
+        Select-ThemeCombo $dialog 2203 '14'
+        Assert-EditorFont $window 'Consolas' 14
+        Select-ThemeCombo $dialog 2307 'SAS Sand'
+        Assert-EditorFont $window 'Consolas' 14
+        [WorkspaceProbe]::SendMessage($dialog, 0x111, 2301, [WorkspaceProbe]::GetDlgItem($dialog, 2301)) | Out-Null
+        $dialog = Open-EditorTheme $window
+        Select-ThemeCombo $dialog 2202 'D2Coding'
+        Select-ThemeCombo $dialog 2203 '12'
+        Assert-EditorFont $window 'D2Coding' 12
+        [WorkspaceProbe]::SendMessage($dialog, 0x111, 2, 0) | Out-Null # IDCANCEL
+        Assert-EditorFont $window 'Consolas' 14
+    } finally {
+        $editor.CloseMainWindow() | Out-Null
+        if (!$editor.WaitForExit(15000)) { throw 'Timed out closing the font test editor.' }
+    }
+    Start-Process -FilePath $Launcher -ArgumentList ('"' + $first + '"')
+    $editor = Wait-ForDocument $first
+    try {
+        Assert-EditorFont $editor.MainWindowHandle 'Consolas' 14
+    } finally {
+        $editor.CloseMainWindow() | Out-Null
+        if (!$editor.WaitForExit(15000)) { throw 'Timed out closing the restarted font test editor.' }
+    }
 } finally {
     [IO.File]::WriteAllBytes($configPath, $originalConfig)
 }
-Write-Host "Verified SAS token styles, editor backgrounds and outline guides in Deep Black and all $($palettes.Count) SAS themes."
+Write-Host "Verified SAS token styles, editor backgrounds, outline guides and common font selection in Deep Black and all $($palettes.Count) SAS themes."
 
 # New paths distinguish a fresh open from reactivating tabs restored from the last session.
 $startupMarkdown = Join-Path $fixture.FullName 'Startup.md'

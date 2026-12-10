@@ -156,7 +156,7 @@ internal static class PortableProfile
             if (currentMode == null) configs.AppendChild(migrated);
             else configs.ReplaceChild(migrated, currentMode);
         }
-        foreach (string preference in new[] { "RememberLastSession", "Backup" })
+        foreach (string preference in new[] { "RememberLastSession", "Backup", "globalOverride" })
         {
             var configs = RequireElement(current, "/NotepadPlus/GUIConfigs");
             string selector = "GUIConfig[@name='" + preference + "']";

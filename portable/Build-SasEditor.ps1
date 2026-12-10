@@ -118,6 +118,215 @@ if (!::IsWindowVisible(_hSelf))
 	display();
 '@
 
+# Portable font preferences belong to the profile, not the palette XML.
+$parametersHeader = Join-Path $editorSource 'Parameters.h'
+$parametersSource = Join-Path $editorSource 'Parameters.cpp'
+$viewSource = Join-Path $editorSource 'ScintillaComponent/ScintillaEditView.cpp'
+Update-EditorSource $parametersHeader @'
+	bool enableFont = false;
+	bool enableFontSize = false;
+'@ @'
+	// Portable editor font is independent of the active palette.
+	bool enableFont = true;
+	bool enableFontSize = true;
+	std::wstring sasFontName = L"D2Coding";
+	int sasFontSize = 12;
+'@
+Update-EditorSource $parametersSource @'
+	_nppPath = nppPath;
+
+	//Initialize current directory to startup directory
+'@ @'
+	_nppPath = nppPath;
+
+	// Register the bundled non-ligature faces only in this editor process.
+	for (const wchar_t* font : {L"fonts\\D2Coding-Regular.ttf", L"fonts\\D2Coding-Bold.ttf"})
+	{
+		std::wstring fontPath(_nppPath);
+		pathAppend(fontPath, font);
+		::AddFontResourceExW(fontPath.c_str(), FR_PRIVATE, nullptr);
+	}
+
+	//Initialize current directory to startup directory
+'@
+Update-EditorSource $parametersSource @'
+			_nppGUI._globalOverride.enableFont = getBoolAttribute(childNode, "font");
+			_nppGUI._globalOverride.enableFontSize = getBoolAttribute(childNode, "fontSize");
+'@ @'
+			// Older profiles have no palette-independent font choice.
+			auto& font = _nppGUI._globalOverride;
+			if (const char* saved = NppXml::attribute(childNode, "sasFontName"))
+			{
+				font.sasFontName = string2wstring(saved);
+				if (font.sasFontName.empty()) font.sasFontName = L"D2Coding";
+				font.enableFont = getBoolAttribute(childNode, "font", true);
+				font.enableFontSize = getBoolAttribute(childNode, "fontSize", true);
+				font.sasFontSize = getRangeDefaultAttribute(childNode, "sasFontSize", 1, 99, 12);
+			}
+'@
+Update-EditorSource $parametersSource @'
+		setBoolAttribute(GUIConfigElement, "fontSize", _nppGUI._globalOverride.enableFontSize);
+'@ @'
+		setBoolAttribute(GUIConfigElement, "fontSize", _nppGUI._globalOverride.enableFontSize);
+		NppXml::setAttribute(GUIConfigElement, "sasFontName", wstring2string(_nppGUI._globalOverride.sasFontName));
+		NppXml::setAttribute(GUIConfigElement, "sasFontSize", _nppGUI._globalOverride.sasFontSize);
+'@
+Update-EditorSource $parametersSource @'
+bool NppParameters::getUserStylersFromXmlTree()
+{
+'@ @'
+// GDI includes process-private fonts; no registry or system font changes.
+static int CALLBACK sasFontFound(const LOGFONTW*, const TEXTMETRICW*, DWORD, LPARAM context)
+{
+	*reinterpret_cast<bool*>(context) = true;
+	return 0;
+}
+
+static bool sasFontAvailable(const std::wstring& family)
+{
+	if (family.empty() || family.size() >= LF_FACESIZE) return false;
+	LOGFONTW query{};
+	query.lfCharSet = DEFAULT_CHARSET;
+	wcscpy_s(query.lfFaceName, family.c_str());
+	HDC dc = ::GetDC(nullptr);
+	if (!dc) return false;
+	bool found = false;
+	::EnumFontFamiliesExW(dc, &query, sasFontFound, reinterpret_cast<LPARAM>(&found), 0);
+	::ReleaseDC(nullptr, dc);
+	return found;
+}
+
+bool NppParameters::getUserStylersFromXmlTree()
+{
+'@
+Update-EditorSource $parametersSource @'
+	return feedStylerArray(root);	// transfer the XML data structure into Notepad++'s internal data structure
+'@ @'
+	if (!feedStylerArray(root)) return false;
+	auto& font = _nppGUI._globalOverride;
+	const std::wstring resolved = sasFontAvailable(font.sasFontName) ? font.sasFontName :
+		(sasFontAvailable(L"D2Coding") ? L"D2Coding" : L"Consolas");
+	if (Style* style = _widgetStyleArray.findByName(L"Global override"))
+	{
+		style->_isFontEnabled = true;
+		style->_fontName = resolved;
+		style->_fontSize = font.sasFontSize;
+	}
+	if (Style* style = _widgetStyleArray.findByName(L"Default Style"))
+	{
+		if (style->_fontName == L"D2Coding" && !sasFontAvailable(L"D2Coding"))
+			style->_fontName = L"Consolas";
+	}
+	return true;
+'@
+Update-EditorSource $styleSource @'
+							NppParameters& nppParamInst = NppParameters::getInstance();
+							if (_restoreInvalid)
+'@ @'
+							NppParameters& nppParamInst = NppParameters::getInstance();
+							// Reload the original palette with the saved font, not the preview.
+							restoreGlobalOverrideValues();
+							if (_restoreInvalid)
+'@
+Update-EditorSource $styleSource @'
+									case IDC_FONT_COMBO :
+										updateFontName();
+										notifyDataModified();
+										apply(GENERAL_CHANGE);
+										break;
+									case IDC_FONTSIZE_COMBO :
+										updateFontSize();
+										notifyDataModified();
+										apply(GENERAL_CHANGE);
+										break;
+'@ @'
+									case IDC_FONT_COMBO :
+									case IDC_FONTSIZE_COMBO :
+									{
+										const bool commonFont = _currentLexerIndex == 0 &&
+											getCurrentStyler()._styleDesc == L"Global override";
+										const bool previousThemeDirty = _isThemeDirty;
+										if (LOWORD(wParam) == IDC_FONT_COMBO) updateFontName();
+										else updateFontSize();
+										notifyDataModified();
+										if (commonFont) _isThemeDirty = previousThemeDirty;
+										apply(GENERAL_CHANGE);
+										break;
+									}
+'@
+Update-EditorSource $styleSource @'
+	else
+		style._fontSize = 0;
+}
+
+void WordStyleDlg::updateExtension()
+'@ @'
+	else
+		style._fontSize = 0;
+
+	if (_currentLexerIndex == 0 && style._styleDesc == L"Global override")
+	{
+		if (style._fontSize <= 0) style._fontSize = 12;
+		NppParameters::getInstance().getGlobalOverrideStyle().sasFontSize = style._fontSize;
+		setVisualFromStyleList();
+	}
+}
+
+void WordStyleDlg::updateExtension()
+'@
+Update-EditorSource $styleSource @'
+	auto iFontSel = ::SendMessage(_hFontNameCombo, CB_GETCURSEL, 0, 0);
+	auto* fnStr = reinterpret_cast<wchar_t*>(::SendMessage(_hFontNameCombo, CB_GETITEMDATA, iFontSel, 0));
+	style._fontName = fnStr;
+'@ @'
+	auto iFontSel = ::SendMessage(_hFontNameCombo, CB_GETCURSEL, 0, 0);
+	if (iFontSel == CB_ERR) return;
+	auto* fnStr = reinterpret_cast<wchar_t*>(::SendMessage(_hFontNameCombo, CB_GETITEMDATA, iFontSel, 0));
+	style._fontName = fnStr;
+	if (_currentLexerIndex == 0 && style._styleDesc == L"Global override")
+	{
+		auto& params = NppParameters::getInstance();
+		if (style._fontName.empty())
+			style._fontName = params.isInFontList(L"D2Coding") ? L"D2Coding" : L"Consolas";
+		params.getGlobalOverrideStyle().sasFontName = style._fontName;
+		setVisualFromStyleList();
+	}
+'@
+Update-EditorSource $styleSource @'
+	::SendDlgItemMessage(_hSelf, IDC_STYLES_LIST, LB_SETCURSEL, 0, 0);
+	setVisualFromStyleList();
+}
+'@ @'
+	// Make the independent editor font immediately visible in the Theme dialog.
+	const LRESULT fontIndex = index == 0 ? ::SendDlgItemMessage(_hSelf, IDC_STYLES_LIST,
+		LB_FINDSTRINGEXACT, static_cast<WPARAM>(-1), reinterpret_cast<LPARAM>(L"Global override")) : LB_ERR;
+	::SendDlgItemMessage(_hSelf, IDC_STYLES_LIST, LB_SETCURSEL, fontIndex == LB_ERR ? 0 : fontIndex, 0);
+	setVisualFromStyleList();
+}
+'@
+Update-EditorSource $viewSource @'
+void ScintillaEditView::defineDocType(LangType typeDoc)
+{
+	StyleArray & stylers = NppParameters::getInstance().getMiscStylerArray();
+	Style * pStyleDefault = stylers.findByID(STYLE_DEFAULT);
+'@ @'
+void ScintillaEditView::defineDocType(LangType typeDoc)
+{
+	auto& params = NppParameters::getInstance();
+	StyleArray & stylers = params.getMiscStylerArray();
+	Style * pStyleDefault = stylers.findByID(STYLE_DEFAULT);
+	const Style* overrideStyle = stylers.findByName(L"Global override");
+	const Style* activeFont = params.getGlobalOverrideStyle().enableFont && overrideStyle ?
+		overrideStyle : pStyleDefault;
+	// DirectWrite's system collection need not contain GDI private fonts.
+	// Use GDI for D2Coding and restore the user's renderer for other families.
+	const int requested = params.getNppGUI()._writeTechnologyEngine;
+	const int technology = (activeFont && activeFont->_fontName == L"D2Coding") ||
+		requested >= directWriteTechnologyUnavailable ? SC_TECHNOLOGY_DEFAULT : requested;
+	if (execute(SCI_GETTECHNOLOGY) != technology)
+		execute(SCI_SETTECHNOLOGY, technology);
+'@
+
 $preferenceSource = Join-Path $editorSource 'WinControls/Preference/preferenceDlg.cpp'
 Update-EditorSource $preferenceSource @'
 NppDarkMode::autoThemeChildControls(_hSelf);

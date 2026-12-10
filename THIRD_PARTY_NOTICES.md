@@ -9,3 +9,5 @@ Windows portable versions 2.66 and earlier included EnhanceAnyLexer 1.4.1 by Eko
 Those releases also included the x64 Microsoft Visual C++ runtime required by EnhanceAnyLexer. [Microsoft Visual C++ redistributable files](https://learn.microsoft.com/en-us/visualstudio/releases/2022/redistribution)
 
 The distinction between SQL join keywords and SAS function calls follows the SAS extension for Visual Studio Code. The portable supplies its own Notepad++ highlighting rules. [SAS SQL grammar](https://github.com/sassoftware/vscode-sas-extension/blob/main/syntaxes/sassql.tmLanguage.json)
+
+The Windows portable includes the unmodified non-ligature D2Coding Regular and Bold faces, version 1.3.3, published by NAVER Corporation under the SIL Open Font License 1.1. The build verifies the official release archive's SHA-256, and packages its OFL.txt with the font files. [Official release](https://github.com/naver/d2-coding-font/releases/tag/VER1.3.3) · [License](https://github.com/naver/d2-coding-font/blob/VER1.3.3/OFL.txt).
