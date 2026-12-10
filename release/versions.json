@@ -2,6 +2,15 @@
   "product": "Notepad++ for SAS Portable (Windows x64)",
   "versions": [
     {
+      "version": "3.00",
+      "date": "2026-12-10",
+      "changes": [
+        "Use bundled non-ligature D2Coding (12 pt) as the default Windows editor font and allow selecting another installed font and size in Theme settings.",
+        "Keep common editor font preferences across theme changes, restarts and portable upgrades, without changing palette colors.",
+        "Improve %LET value highlighting for plain text, dates, version strings, punctuation and macro references across Windows themes."
+      ]
+    },
+    {
       "version": "2.99",
       "date": "2026-12-09",
       "changes": [

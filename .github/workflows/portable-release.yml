@@ -3,6 +3,10 @@ name: Publish Windows portable
 on:
   workflow_dispatch:
   push:
+    branches:
+      - main
+    paths:
+      - 'release/versions.json'
     tags:
       - 'portable-build-v*'
 
@@ -13,14 +17,44 @@ jobs:
   release:
     if: github.event_name == 'push'
     runs-on: windows-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      publish: ${{ steps.version.outputs.publish }}
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Determine release version
+        id: version
+        shell: pwsh
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          $history = Get-Content 'release/versions.json' -Raw -Encoding UTF8 | ConvertFrom-Json
+          $version = $history.versions[0].version
+          if ($version -notmatch '^[0-9]+\.[0-9]+$') { throw 'Invalid portable version.' }
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            if ($env:GITHUB_REF_NAME -cne "portable-build-v$version") { throw 'Build tag and source version differ.' }
+          } elseif ($env:GITHUB_REF_NAME -eq 'main') {
+            $prior = git show "${env:BEFORE}:release/versions.json" | ConvertFrom-Json
+            if ($LASTEXITCODE -ne 0 -or !$prior.versions[0].version) { throw 'Cannot verify previous source version.' }
+            if ([version]$version -eq [version]$prior.versions[0].version) {
+              'publish=false' >> $env:GITHUB_OUTPUT
+              return
+            }
+            if ([version]$version -lt [version]$prior.versions[0].version) { throw 'Refusing a version decrease.' }
+          } else { throw 'Release requires main or an explicit build tag.' }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          'publish=true' >> $env:GITHUB_OUTPUT
 
       - name: Build plugin and run checks
+        if: steps.version.outputs.publish == 'true'
         shell: pwsh
         run: ./build.ps1
 
       - name: Download and verify Notepad++ 8.9.8
+        if: steps.version.outputs.publish == 'true'
         shell: pwsh
         run: |
           $binary = Join-Path $env:RUNNER_TEMP 'npp.8.9.8.portable.x64.zip'
@@ -35,12 +69,12 @@ jobs:
           }
 
       - name: Package and verify the portable launcher
+        if: steps.version.outputs.publish == 'true'
         shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
         run: |
-          if ($env:GITHUB_REF_NAME -notmatch '^portable-build-v(?<version>[0-9]+\.[0-9]+)$') {
-            throw 'Expected a portable-build-v<major>.<minor> tag.'
-          }
-          $version = $Matches.version
+          $version = $env:RELEASE_VERSION
           $history = Get-Content 'release/versions.json' -Raw -Encoding UTF8 | ConvertFrom-Json
           $entry = $history.versions[0]
           if ($entry.version -cne $version -or $entry.changes -isnot [array] -or $entry.changes.Count -eq 0) {
@@ -79,6 +113,7 @@ jobs:
           "PORTABLE_VERSION=$version" >> $env:GITHUB_ENV
 
       - name: Publish download files
+        if: steps.version.outputs.publish == 'true'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -89,7 +124,7 @@ jobs:
 
   macos:
     needs: release
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' && needs.release.outputs.publish == 'true'
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v6
@@ -102,13 +137,14 @@ jobs:
       - name: Attach the macOS download
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ needs.release.outputs.version }}
         run: |
-          version="${GITHUB_REF_NAME#portable-build-v}"
+          version="$RELEASE_VERSION"
           gh release upload "portable-v$version" release/SASEditor-macOS.zip
 
   sync-main:
     needs: release
-    if: ${{ !cancelled() && (needs.release.result == 'success' || github.event_name == 'workflow_dispatch') }}
+    if: ${{ !cancelled() && ((needs.release.result == 'success' && needs.release.outputs.publish == 'true') || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
