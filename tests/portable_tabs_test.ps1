@@ -174,6 +174,34 @@ public static class WorkspaceProbe {
         return 0.2126 * LinearChannel(colorRef) + 0.7152 * LinearChannel(colorRef >> 8)
             + 0.0722 * LinearChannel(colorRef >> 16);
     }
+    public static bool HasVisibleOutlineText(IntPtr tree) {
+        Rect bounds;
+        if (!GetClientRect(tree, out bounds)) return false;
+        int background = SendMessage(tree, 0x111f, IntPtr.Zero, IntPtr.Zero).ToInt32(); // TVM_GETBKCOLOR
+        if (background < 0) return false;
+        int indent = SendMessage(tree, 0x1106, IntPtr.Zero, IntPtr.Zero).ToInt32(); // TVM_GETINDENT
+        int rowHeight = SendMessage(tree, 0x111c, IntPtr.Zero, IntPtr.Zero).ToInt32(); // TVM_GETITEMHEIGHT
+        IntPtr dc = GetDC(tree);
+        if (dc == IntPtr.Zero) return false;
+        try {
+            double surface = Luminance(background);
+            int textLeft = 2 * indent + 4; // Skip the expand buttons and hierarchy guides.
+            int textRight = Math.Min(bounds.Right, textLeft + 96);
+            int bottom = Math.Min(bounds.Bottom, rowHeight);
+            int ink = 0;
+            for (int y = 2; y < bottom - 2; ++y)
+                for (int x = textLeft; x < textRight; ++x) {
+                    int pixel = GetPixel(dc, x, y);
+                    if (pixel >= 0 && Math.Abs(Luminance(pixel) - surface) > 0.20) {
+                        ++ink;
+                        if (ink >= 12) return true;
+                    }
+                }
+            return false;
+        } finally {
+            ReleaseDC(tree, dc);
+        }
+    }
     public static bool ReadOnlyHasExpectedPixels(IntPtr button, bool locked) {
         Rect bounds;
         if (!GetClientRect(button, out bounds) || bounds.Right < 48 || bounds.Bottom < 16)
@@ -645,8 +673,8 @@ function Assert-OutlineFolding([IntPtr]$Window, [IntPtr]$View) {
 
 function Assert-OutlineAfterBlockInsert([IntPtr]$Window, [int]$ProcessID) {
     $path = Join-Path $fixture.FullName 'Outline block insert.sas'
-    $originalText = "/* # Setup */`r`n%let ready=1;`r`n/* # Analysis */`r`n/* ## Results */`r`nproc print;`r`nrun;`r`n"
-    $insert = "/*=====*/`r`n/* # Import */`r`n/*=====*/`r`n/* ## Prepare */`r`ndata work.ready;`r`nrun;`r`n"
+    $originalText = "/* # Set up the analysis */`r`n%let ready=1;`r`n/* # Run the analysis */`r`n/* ## Detailed results */`r`nproc print;`r`nrun;`r`n"
+    $insert = "/*=====*/`r`n/* # Import the source file */`r`n/*=====*/`r`n/* ## Prepare the inputs */`r`ndata work.ready;`r`nrun;`r`n"
     [IO.File]::WriteAllText($path, $originalText, [Text.UTF8Encoding]::new($false))
     Start-Process -FilePath $Launcher -ArgumentList ('"' + $path + '"')
     if ((Wait-ForDocument $path).Id -ne $ProcessID) { throw 'The outline fixture opened a second editor.' }
@@ -657,10 +685,11 @@ function Assert-OutlineAfterBlockInsert([IntPtr]$Window, [int]$ProcessID) {
         do {
             $count = [WorkspaceProbe]::SendMessage($tree, 0x1105, 0, 0).ToInt32() # TVM_GETCOUNT
             $first = [WorkspaceProbe]::SendMessage($tree, 0x110A, 5, 0) # TVGN_FIRSTVISIBLE
-            if ($count -eq $Expected -and $first -ne [IntPtr]::Zero -and [WorkspaceProbe]::IsWindowVisible($tree)) { return }
+            if ($count -eq $Expected -and $first -ne [IntPtr]::Zero -and [WorkspaceProbe]::IsWindowVisible($tree) -and
+                [WorkspaceProbe]::HasVisibleOutlineText($tree)) { return }
             Start-Sleep -Milliseconds 50
         } while ([DateTime]::UtcNow -lt $deadline)
-        throw "Outline after editing $path has $count of $Expected items (first visible item $first)."
+        throw "Outline after editing $path must show title text and $Expected items (found $count, first visible item $first)."
     }
     try {
         Assert-VisibleOutline 3

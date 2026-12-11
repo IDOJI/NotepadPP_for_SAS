@@ -56,17 +56,6 @@ static int dock_calls;
 static LRESULT caret_positions[2];
 static int full_buffer_reads;
 static WNDPROC drag_probe_previous;
-static WNDPROC insert_probe_previous;
-static int insertions_before_failure;
-static int failed_insertions;
-
-static LRESULT CALLBACK insert_probe(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
-    if (msg == TVM_INSERTITEMW) {
-        if (!insertions_before_failure) { ++failed_insertions; return 0; }
-        --insertions_before_failure;
-    }
-    return CallWindowProcW(insert_probe_previous, hwnd, msg, wp, lp);
-}
 static int drag_insert_marks, drag_highlights;
 static LRESULT CALLBACK drag_probe(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     if(msg==TVM_SETINSERTMARK) ++drag_insert_marks;
@@ -124,7 +113,7 @@ static void check(int condition, const char *name)
     ++checks;
     if (!condition) {
         ++failures;
-        printf("::error::FAIL %02d: %s\n", checks, name);
+        printf("FAIL %02d: %s\n", checks, name);
     } else {
         printf("PASS %02d: %s\n", checks, name);
     }
@@ -1831,40 +1820,6 @@ int main(int argc, char **argv)
             mapped_shortcuts[20]=*commands[20].shortcut;
         }
         SetWindowTextW(search,L""); editing_enabled=0;
-    }
-    {
-        const char *original = "/* # Setup */\r\n%let ready=1;\r\n/* # Analysis */\r\n/* ## Results */\r\n";
-        const char *pasted = "/* # Import */\r\ndata work.ready;\r\nrun;\r\n"
-            "/* # Setup */\r\n%let ready=1;\r\n/* # Analysis */\r\n/* ## Results */\r\n";
-        HTREEITEM setup, analysis, results;
-        int successful_insertions;
-        source = original;
-        event(SCN_MODIFIED, SC_MOD_INSERTTEXT);
-        commands[0].function();
-        setup = root_at(0);
-        analysis = root_at(1);
-        results = child_of(analysis);
-        check(label_is(setup, L"Setup") && label_is(analysis, L"Analysis") && label_is(results, L"Results"),
-            "the existing outline includes both sections and the subsection");
-
-        source = pasted;
-        event(SCN_MODIFIED, SC_MOD_INSERTTEXT);
-        insert_probe_previous = (WNDPROC)SetWindowLongPtrW(captured_tree, GWLP_WNDPROC, (LONG_PTR)insert_probe);
-        for (successful_insertions = 0; successful_insertions <= 1; ++successful_insertions) {
-            insertions_before_failure = successful_insertions;
-            failed_insertions = 0;
-            commands[0].function();
-            check(failed_insertions && root_at(0) == setup && root_at(1) == analysis &&
-                child_of(analysis) == results && SendMessageW(captured_tree, TVM_GETCOUNT, 0, 0) == 3,
-                "a failed outline insertion leaves the entire previous outline visible");
-        }
-        SetWindowLongPtrW(captured_tree, GWLP_WNDPROC, (LONG_PTR)insert_probe_previous);
-
-        commands[0].function();
-        check(label_is(root_at(0), L"Import") && label_is(root_at(1), L"Setup") &&
-            label_is(root_at(2), L"Analysis") && label_is(child_of(root_at(2)), L"Results") &&
-            SendMessageW(captured_tree, TVM_GETCOUNT, 0, 0) == 4,
-            "the next refresh retries the same edit and publishes the entire outline");
     }
     {
         const char *original="/* # A */\n/* ## A child */\na=1;\n/* # B */\n/* ## B child */\nb=2;\n/* # C */\n/* ## C child */\nc=3;\n";

@@ -104,7 +104,6 @@ static char *last_text;
 static size_t last_length;
 static UINT last_codepage;
 static int rebuilding, dirty = 1, shutting_down;
-static int refresh_failed;
 static DWORD outline_last_edit;
 static int outline_edit_pending;
 static int tab_pending;
@@ -995,53 +994,15 @@ static int is_sas(void) {
     return ext && lstrcmpiW(ext, L".sas") == 0;
 }
 
-static void clear_outline_data(void) {
+static void clear_outline(void) {
+    rebuilding = 1;
     current_item = NULL;
+    if (tree) SendMessageW(tree, TVM_DELETEITEM, 0, (LPARAM)TVI_ROOT);
     sas_outline_free(&outline);
     free(items); items = NULL;
     free(last_text); last_text = NULL; last_length = 0;
     parsed_view = NULL; parsed_buffer = 0;
-}
-
-static void clear_outline(void) {
-    rebuilding = 1;
-    if (tree) SendMessageW(tree, TVM_DELETEITEM, 0, (LPARAM)TVI_ROOT);
-    clear_outline_data();
     rebuilding = 0;
-}
-
-static void delete_outline_roots(const SASOutline *model, const HTREEITEM *handles, size_t count) {
-    size_t i;
-    for (i = 0; i < count; ++i)
-        if (model->entries[i].parent_index < 0)
-            SendMessageW(tree, TVM_DELETEITEM, 0, (LPARAM)handles[i]);
-}
-
-static void retry_outline_refresh(HWND view, LRESULT buffer, const wchar_t *message) {
-    if (parsed_view != view || parsed_buffer != buffer) clear_outline();
-    dirty = 1;
-    outline_notice(message);
-    /* Retry a transient failure once, then wait for the next edit or refresh. */
-    if (!refresh_failed) SetTimer(panel, REFRESH_TIMER, OUTLINE_IDLE_MS, NULL);
-    refresh_failed = 1;
-}
-
-static void update_outline_status(void) {
-    wchar_t status[160];
-    size_t i, sections = 0;
-    refresh_failed = 0;
-    if (!outline.count) {
-        outline_notice(compact ? L"No SAS sections. Add a heading with /* # Title */." :
-            L"No section comments found.\nCheck the minimum counts below.");
-    } else if (compact) {
-        outline_notice(L"");
-    } else {
-        for (i = 0; i < outline.count; ++i)
-            if (outline.entries[i].kind == SAS_OUTLINE_SECTION) ++sections;
-        wsprintfW(status, L"%u sections  |  %u subsections", (unsigned)sections,
-            (unsigned)(outline.count - sections));
-        outline_notice(status);
-    }
 }
 
 static wchar_t *wide_title(const char *title, UINT codepage) {
@@ -1211,8 +1172,8 @@ static void refresh_outline(int force) {
     LRESULT buffer, length;
     char *text;
     SASOutline fresh;
-    HTREEITEM *new_items;
-    size_t i;
+    size_t i, sections = 0, subsections = 0;
+    wchar_t status[160];
     UINT codepage;
     if (!panel || shutting_down || rebuilding || renaming) return;
     if (pressed_item) { SetTimer(panel, REFRESH_TIMER, OUTLINE_IDLE_MS, NULL); return; }
@@ -1234,38 +1195,32 @@ static void refresh_outline(int force) {
     view = active_view();
     buffer = SendMessageW(npp.npp, NPPM_GETCURRENTBUFFERID, 0, 0);
     if (!is_sas()) {
-        refresh_failed = 0;
         clear_outline();
         outline_notice(L"The SAS outline is available for SAS documents.");
         return;
     }
     length = SendMessageW(view, SCI_GETLENGTH, 0, 0);
-    if (length < 0) {
-        retry_outline_refresh(view, buffer, L"Could not read the document for the outline.");
-        return;
-    }
-    if (length > MAX_TEXT_BYTES) {
-        refresh_failed = 0;
+    if (length < 0 || length > MAX_TEXT_BYTES) {
         clear_outline();
         outline_notice(L"Outline supports files up to 64 MB.");
         return;
     }
     text = (char *)malloc((size_t)length + 1);
     if (!text) {
-        retry_outline_refresh(view, buffer, L"Not enough memory to refresh the outline.");
-        return;
+        clear_outline();
+        outline_notice(L"Not enough memory to refresh."); return;
     }
     SendMessageW(view, SCI_GETTEXT, (WPARAM)length + 1, (LPARAM)text);
     text[length] = 0;
     codepage = (UINT)SendMessageW(view, SCI_GETCODEPAGE, 0, 0);
     if (last_text && parsed_buffer == buffer && parsed_view == view && last_codepage == codepage &&
         last_length == (size_t)length && !memcmp(last_text, text, (size_t)length)) {
-        if (refresh_failed) update_outline_status();
         free(text); restore_folds(); update_current_item(); return;
     }
     if (!sas_outline_parse_with_options(text, (size_t)length, &parse_options, &fresh)) {
         free(text);
-        retry_outline_refresh(view, buffer, L"Could not parse the outline.");
+        clear_outline();
+        outline_notice(L"Could not parse the outline.");
         return;
     }
     /* A renamed title does not require destroying and rebuilding the tree. */
@@ -1297,63 +1252,57 @@ static void refresh_outline(int force) {
         SendMessageW(tree, WM_SETREDRAW, TRUE, 0);
         SendMessageW(tree, WM_HSCROLL, MAKEWPARAM(SB_THUMBPOSITION, horizontal), 0);
         InvalidateRect(tree, NULL, FALSE); rebuilding = 0;
-        if (refresh_failed) update_outline_status();
         restore_folds(); update_current_item();
         return;
     }
-    new_items = (HTREEITEM *)calloc(fresh.count ? fresh.count : 1, sizeof(HTREEITEM));
-    if (!new_items) {
-        sas_outline_free(&fresh);
-        free(text);
-        retry_outline_refresh(view, buffer, L"Not enough memory to display the outline.");
+    if(parsed_buffer==buffer && parsed_view==view && last_codepage==codepage)
+        remember_editor_folds(&fresh,text,(size_t)length);
+    else collapse_new_items=0;
+    SendMessageW(tree, WM_SETREDRAW, FALSE, 0);
+    clear_outline();
+    outline = fresh;
+    last_text = text; last_length = (size_t)length;
+    parsed_view = view; parsed_buffer = buffer;
+    items = (HTREEITEM *)calloc(outline.count ? outline.count : 1, sizeof(HTREEITEM));
+    if (!items) {
+        clear_outline();
+        SendMessageW(tree, WM_SETREDRAW, TRUE, 0);
+        outline_notice(L"Not enough memory to display the outline.");
         return;
     }
-    /* Keep the previous tree until every replacement item exists. */
+    last_codepage = codepage;
     rebuilding = 1;
     SendMessageW(tree, WM_SETREDRAW, FALSE, 0);
-    for (i = 0; i < fresh.count; ++i) {
-        SASOutlineEntry *entry = &fresh.entries[i];
+    for (i = 0; i < outline.count; ++i) {
+        SASOutlineEntry *entry = &outline.entries[i];
         TVINSERTSTRUCTW insert;
         wchar_t *title = wide_title(entry->title, codepage);
         memset(&insert, 0, sizeof(insert));
-        insert.hParent = entry->parent_index >= 0 ? new_items[entry->parent_index] : TVI_ROOT;
+        insert.hParent = entry->parent_index >= 0 ? items[entry->parent_index] : TVI_ROOT;
         insert.hInsertAfter = TVI_LAST;
         insert.item.mask = TVIF_TEXT | TVIF_PARAM | TVIF_STATE;
         insert.item.pszText = title ? title : L"(title unavailable)";
         insert.item.lParam = (LPARAM)i;
         insert.item.stateMask = TVIS_BOLD;
         insert.item.state = entry->kind == SAS_OUTLINE_SECTION ? TVIS_BOLD : 0;
-        new_items[i] = (HTREEITEM)SendMessageW(tree, TVM_INSERTITEMW, 0, (LPARAM)&insert);
+        items[i] = (HTREEITEM)SendMessageW(tree, TVM_INSERTITEMW, 0, (LPARAM)&insert);
         free(title);
-        if (!new_items[i]) break;
+        if (entry->kind == SAS_OUTLINE_SECTION) ++sections; else ++subsections;
     }
-    if (i != fresh.count) {
-        delete_outline_roots(&fresh, new_items, i);
-        SendMessageW(tree, WM_SETREDRAW, TRUE, 0);
-        rebuilding = 0;
-        free(new_items);
-        sas_outline_free(&fresh);
-        free(text);
-        retry_outline_refresh(view, buffer, L"Could not rebuild the outline.");
-        return;
-    }
-    if(parsed_buffer==buffer && parsed_view==view && last_codepage==codepage)
-        remember_editor_folds(&fresh,text,(size_t)length);
-    else collapse_new_items=0;
-    delete_outline_roots(&outline, items, outline.count);
-    clear_outline_data();
-    outline = fresh;
-    items = new_items;
-    last_text = text; last_length = (size_t)length;
-    parsed_view = view; parsed_buffer = buffer; last_codepage = codepage;
     for (i = 0; i < outline.count; ++i)
         if (i + 1 < outline.count && outline.entries[i + 1].parent_index == (int)i)
             SendMessageW(tree, TVM_EXPAND, TVE_EXPAND, (LPARAM)items[i]);
     restore_folds();
     SendMessageW(tree, WM_SETREDRAW, TRUE, 0);
-    RedrawWindow(tree, NULL, NULL, RDW_ERASE | RDW_FRAME | RDW_INVALIDATE | RDW_ALLCHILDREN);
+    InvalidateRect(tree, NULL, TRUE);
     rebuilding = 0;
-    update_outline_status();
+    if (outline.count) {
+        wsprintfW(status, L"%u sections  |  %u subsections", (unsigned)sections, (unsigned)subsections);
+        outline_notice(compact ? L"" : status);
+    } else {
+        outline_notice(compact ? L"No SAS sections. Add a heading with /* # Title */." :
+            L"No section comments found.\nCheck the minimum counts below.");
+    }
     update_current_item();
 }
 
@@ -1416,7 +1365,6 @@ static void jump_selected(void) {
     if (rebuilding || !tree) return;
     /* Never use stale positions after a document edit or tab switch. */
     if (dirty) { refresh_outline(1); }
-    if (dirty) return;
     if (parsed_view != active_view() || parsed_buffer != SendMessageW(npp.npp, NPPM_GETCURRENTBUFFERID, 0, 0)) {
         refresh_outline(1); return;
     }
@@ -2129,7 +2077,7 @@ static void __cdecl collapse_all(void) {
 static void expand_current_section(void) {
     HWND view=active_view();LRESULT line;size_t i,index=0,end;int found=0;
     refresh_outline(1);
-    if(dirty || !is_sas() || !items || !outline.count || parsed_view!=view) return;
+    if(!is_sas() || !items || !outline.count || parsed_view!=view) return;
     line=SendMessageW(view,SCI_LINEFROMPOSITION,SendMessageW(view,SCI_GETCURRENTPOS,0,0),0);
     for(i=0;i<outline.count && outline.entries[i].start_line<=line;++i) {index=i;found=1;}
     if(!found) return;
@@ -2147,7 +2095,7 @@ static void __cdecl reveal_current_section(void) {
     SendDlgItemMessageW(panel,200,CB_SETCURSEL,0,0);
     SendMessageW(panel,WM_COMMAND,MAKEWPARAM(200,CBN_SELCHANGE),(LPARAM)GetDlgItem(panel,200));
     refresh_outline(1);
-    if(dirty || !is_sas() || !items || !outline.count) return;
+    if(!is_sas() || !items || !outline.count) return;
     line=SendMessageW(active_view(),SCI_LINEFROMPOSITION,SendMessageW(active_view(),SCI_GETCURRENTPOS,0,0),0);
     for(i=0;i<outline.count && outline.entries[i].start_line<=line;++i) {index=i;found=1;}
     if(found) { SetWindowTextW(search_box,L""); reveal_index(index); SetFocus(tree); update_current_item(); }
