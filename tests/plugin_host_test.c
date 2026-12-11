@@ -1822,6 +1822,39 @@ int main(int argc, char **argv)
         SetWindowTextW(search,L""); editing_enabled=0;
     }
     {
+        const char *original = "/* # Analysis */\r\n%let ready=1;\r\n";
+        const char *pasted = "/* # Analysis */\r\n%let ready=1;\r\n"
+            "/* ## Results */\r\nproc print data=work.results;\r\nrun;\r\n";
+        HTREEITEM parent, child;
+
+        source = original;
+        event(SCN_MODIFIED, SC_MOD_DELETETEXT);
+        commands[1].function();
+        check(label_is(root_at(0), L"Analysis") && !child_of(root_at(0)),
+            "the existing heading starts without children");
+
+        source = pasted;
+        event(SCN_MODIFIED, SC_MOD_INSERTTEXT);
+        commands[0].function();
+        parent = root_at(0);
+        child = child_of(parent);
+        check(label_is(parent, L"Analysis") && label_is(child, L"Results") &&
+            (HTREEITEM)SendMessageW(captured_tree, TVM_GETNEXTITEM, TVGN_NEXTVISIBLE, (LPARAM)parent) == child,
+            "pasting a first subsection makes it visible under the existing heading");
+
+        commands[2].function();
+        source = original;
+        event(SCN_MODIFIED, SC_MOD_DELETETEXT);
+        commands[0].function();
+        source = pasted;
+        event(SCN_MODIFIED, SC_MOD_INSERTTEXT);
+        commands[0].function();
+        parent = root_at(0);
+        check(label_is(child_of(parent), L"Results") && !(item_state(parent) & TVIS_EXPANDED),
+            "pasting a first subsection respects the user's Collapse All choice");
+        commands[1].function();
+    }
+    {
         const char *original="/* # A */\n/* ## A child */\na=1;\n/* # B */\n/* ## B child */\nb=2;\n/* # C */\n/* ## C child */\nc=3;\n";
         const char *deleted="/* # A */\n/* ## A child */\na=1;\n/* # C */\n/* ## C child */\nc=3;\n";
         int edits=replacement_calls,groups=undo_groups;
