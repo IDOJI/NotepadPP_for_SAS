@@ -124,7 +124,7 @@ static void check(int condition, const char *name)
     ++checks;
     if (!condition) {
         ++failures;
-        printf("FAIL %02d: %s\n", checks, name);
+        printf("::error::FAIL %02d: %s\n", checks, name);
     } else {
         printf("PASS %02d: %s\n", checks, name);
     }

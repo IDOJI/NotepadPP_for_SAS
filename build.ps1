@@ -1,4 +1,5 @@
 $ErrorActionPreference = 'Stop'
+trap { Write-Host "::error::$($_.Exception.Message)"; throw }
 $taskRoot = $PSScriptRoot
 $buildRoot = Join-Path $taskRoot '_local\build\windows'
 New-Item -ItemType Directory -Path $buildRoot -Force | Out-Null
