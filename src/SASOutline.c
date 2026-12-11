@@ -1033,6 +1033,10 @@ static size_t entry_span(size_t index) {
     return end;
 }
 
+static int entry_has_children(size_t index) {
+    return index + 1 < outline.count && outline.entries[index + 1].parent_index == (int)index;
+}
+
 static size_t heading_occurrence(size_t index) {
     size_t i,n=0;
     for(i=0;i<index;++i) if(outline.entries[i].level==outline.entries[index].level &&
@@ -1128,7 +1132,7 @@ static void remember_editor_folds(const SASOutline *fresh,const char *text,size_
     if(!oldpos || !newpos) {free(oldpos);free(newpos);return;}
     while(prefix<length && prefix<last_length && text[prefix]==last_text[prefix]) ++prefix;
     while(suffix<length-prefix && suffix<last_length-prefix && text[length-suffix-1]==last_text[last_length-suffix-1]) ++suffix;
-    for(i=0;i<outline.count;++i) if(i+1<outline.count && outline.entries[i+1].parent_index==(int)i) {
+    for(i=0;i<outline.count;++i) if(entry_has_children(i)) {
         TVITEMW item={0};item.mask=TVIF_STATE;item.stateMask=TVIS_EXPANDED;item.hItem=items[i];
         SendMessageW(tree,TVM_GETITEMW,0,(LPARAM)&item);any_parent=1;
         if(item.state&TVIS_EXPANDED) any_expanded=1;
@@ -1148,7 +1152,8 @@ static void remember_editor_folds(const SASOutline *fresh,const char *text,size_
             }
             if(mapped==(size_t)-1 && position<prefix) mapped=position;
             while(low<high) {size_t middle=low+(high-low)/2;if(oldpos[middle]<mapped)low=middle+1;else high=middle;}
-            if(low<outline.count && oldpos[low]==mapped) {
+            /* A leaf has no fold state to carry over when it gains children. */
+            if(low<outline.count && oldpos[low]==mapped && entry_has_children(low)) {
                 TVITEMW item={0};item.mask=TVIF_STATE;item.stateMask=TVIS_EXPANDED;item.hItem=items[low];
                 SendMessageW(tree,TVM_GETITEMW,0,(LPARAM)&item);
                 pending_folds[i]=(item.state&TVIS_EXPANDED)!=0;
@@ -1290,7 +1295,7 @@ static void refresh_outline(int force) {
         if (entry->kind == SAS_OUTLINE_SECTION) ++sections; else ++subsections;
     }
     for (i = 0; i < outline.count; ++i)
-        if (i + 1 < outline.count && outline.entries[i + 1].parent_index == (int)i)
+        if (entry_has_children(i))
             SendMessageW(tree, TVM_EXPAND, TVE_EXPAND, (LPARAM)items[i]);
     restore_folds();
     SendMessageW(tree, WM_SETREDRAW, TRUE, 0);
