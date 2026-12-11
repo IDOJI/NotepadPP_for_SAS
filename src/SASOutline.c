@@ -1341,6 +1341,7 @@ static void refresh_outline(int force) {
         remember_editor_folds(&fresh,text,(size_t)length);
     else collapse_new_items=0;
     delete_outline_roots(&outline, items, outline.count);
+    SendMessageW(tree, TVM_SELECTITEM, TVGN_CARET, 0);
     clear_outline_data();
     outline = fresh;
     items = new_items;
