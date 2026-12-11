@@ -80,6 +80,7 @@ public static class WorkspaceProbe {
     [DllImport("kernel32.dll", SetLastError=true)] private static extern IntPtr VirtualAllocEx(IntPtr process, IntPtr address, UIntPtr size, uint allocationType, uint protect);
     [DllImport("kernel32.dll", SetLastError=true)] private static extern bool VirtualFreeEx(IntPtr process, IntPtr address, UIntPtr size, uint freeType);
     [DllImport("kernel32.dll", SetLastError=true)] private static extern bool ReadProcessMemory(IntPtr process, IntPtr address, byte[] buffer, UIntPtr size, out UIntPtr bytesRead);
+    [DllImport("kernel32.dll", SetLastError=true)] private static extern bool WriteProcessMemory(IntPtr process, IntPtr address, byte[] buffer, UIntPtr size, out UIntPtr bytesWritten);
     [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr handle);
     public static string StyleFont(IntPtr view, int style) {
         uint pid;
@@ -107,6 +108,25 @@ public static class WorkspaceProbe {
     private static extern int GetWindowText(IntPtr window, StringBuilder title, int capacity);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetClassName(IntPtr window, StringBuilder name, int capacity);
+    public static void ReplaceSelection(IntPtr view, string text) {
+        uint pid;
+        GetWindowThreadProcessId(view, out pid);
+        IntPtr process = OpenProcess(0x28, false, pid); // PROCESS_VM_OPERATION | PROCESS_VM_WRITE
+        if (process == IntPtr.Zero) throw new Exception("Cannot open the editor for the outline test.");
+        IntPtr memory = IntPtr.Zero;
+        try {
+            byte[] bytes = Encoding.UTF8.GetBytes(text + "\0");
+            var size = new UIntPtr((uint)bytes.Length);
+            memory = VirtualAllocEx(process, IntPtr.Zero, size, 0x3000, 4);
+            UIntPtr written;
+            if (memory == IntPtr.Zero || !WriteProcessMemory(process, memory, bytes, size, out written) || written != size)
+                throw new Exception("Cannot write the outline fixture into the editor process.");
+            SendMessage(view, 2170, IntPtr.Zero, memory); // SCI_REPLACESEL
+        } finally {
+            if (memory != IntPtr.Zero) VirtualFreeEx(process, memory, UIntPtr.Zero, 0x8000);
+            CloseHandle(process);
+        }
+    }
     public static IntPtr FileNameEdit(IntPtr dialog) {
         IntPtr edit = GetDlgItem(dialog, 0x0480);
         if (edit != IntPtr.Zero && IsWindowVisible(edit)) return edit;
@@ -623,6 +643,45 @@ function Assert-OutlineFolding([IntPtr]$Window, [IntPtr]$View) {
     Write-Host 'Verified the visible fold controls, Collapse all, and Expand all with depth two and all levels.'
 }
 
+function Assert-OutlineAfterBlockInsert([IntPtr]$Window, [int]$ProcessID) {
+    $path = Join-Path $fixture.FullName 'Outline block insert.sas'
+    $originalText = "/* # Setup */`r`n%let ready=1;`r`n/* # Analysis */`r`n/* ## Results */`r`nproc print;`r`nrun;`r`n"
+    $insert = "/*=====*/`r`n/* # Import */`r`n/*=====*/`r`n/* ## Prepare */`r`ndata work.ready;`r`nrun;`r`n"
+    [IO.File]::WriteAllText($path, $originalText, [Text.UTF8Encoding]::new($false))
+    Start-Process -FilePath $Launcher -ArgumentList ('"' + $path + '"')
+    if ((Wait-ForDocument $path).Id -ne $ProcessID) { throw 'The outline fixture opened a second editor.' }
+    $view = [WorkspaceProbe]::FindWindowEx($Window, [IntPtr]::Zero, 'Scintilla', [IntPtr]::Zero)
+    $tree = [WorkspaceProbe]::GetDlgItem([WorkspaceProbe]::FindOutline($Window), 100)
+    function Assert-VisibleOutline([int]$Expected) {
+        $deadline = [DateTime]::UtcNow.AddSeconds(8)
+        do {
+            $count = [WorkspaceProbe]::SendMessage($tree, 0x1105, 0, 0).ToInt32() # TVM_GETCOUNT
+            $first = [WorkspaceProbe]::SendMessage($tree, 0x110A, 5, 0) # TVGN_FIRSTVISIBLE
+            if ($count -eq $Expected -and $first -ne [IntPtr]::Zero -and [WorkspaceProbe]::IsWindowVisible($tree)) { return }
+            Start-Sleep -Milliseconds 50
+        } while ([DateTime]::UtcNow -lt $deadline)
+        throw "Outline after editing $path has $count of $Expected items (first visible item $first)."
+    }
+    try {
+        Assert-VisibleOutline 3
+        foreach ($position in @(0, $originalText.Length)) {
+            [WorkspaceProbe]::SendMessage($view, 2160, $position, $position) | Out-Null # SCI_SETSEL
+            [WorkspaceProbe]::ReplaceSelection($view, $insert)
+            if ([WorkspaceProbe]::SendMessage($view, 2006, 0, 0).ToInt32() -ne $originalText.Length + $insert.Length) {
+                throw 'The editor did not insert the complete outline block.'
+            }
+            Assert-VisibleOutline 5
+            [WorkspaceProbe]::SendMessage($view, 2176, 0, 0) | Out-Null # SCI_UNDO
+            Assert-VisibleOutline 3
+        }
+    } finally {
+        if ([WorkspaceProbe]::SendMessage($view, 2159, 0, 0).ToInt32()) { # SCI_GETMODIFY
+            [WorkspaceProbe]::SendMessage($view, 2176, 0, 0) | Out-Null # SCI_UNDO
+        }
+        [WorkspaceProbe]::SendMessage($Window, 2072, 0, 41003) | Out-Null # Close the fixture tab.
+    }
+}
+
 function Assert-OutlineThemeButton([IntPtr]$Window) {
     $panel = [WorkspaceProbe]::FindOutline($Window)
     $button = [WorkspaceProbe]::GetDlgItem($panel, 165)
@@ -772,6 +831,7 @@ $original = Wait-ForDocument $first
 $window = $original.MainWindowHandle
 try {
     Assert-Workspace $window 1
+    Assert-OutlineAfterBlockInsert $window $original.Id
     if ($SectionTypingOnly) {
         $view = [WorkspaceProbe]::FindWindowEx($window, [IntPtr]::Zero, 'Scintilla', [IntPtr]::Zero)
         if (!$view.ToInt64()) { throw 'Missing editor view.' }
