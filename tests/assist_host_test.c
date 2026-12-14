@@ -311,6 +311,12 @@ int main(void) {
     language = 0; buffer_text("******** Demographics"); type("\r"); language = SAS_LANGUAGE_ID; check(!strchr(text, ';'), "comment correction is limited to SAS files");
     buffer_text(""); type("run\r"); check(!strcmp(text, "run;\n"), "complete word dismisses exact keyword candidate before Enter");
     buffer_text("proc means data=x"); type("\r"); check(!strcmp(text, "proc means data=x\n"), "multiline PROC stays open");
+    buffer_text(""); type("PROC IMPORT\r");
+    check(!strcmp(text, "PROC IMPORT\n    DATAFILE=\n    OUT=\n    DBMS=\n    REPLACE;\n    SHEET=;\n    GETNAMES=;\nRUN;") &&
+          caret == strlen("PROC IMPORT\n    DATAFILE=") && anchor == caret && !strcmp(undo_text, "PROC IMPORT"),
+          "Enter after PROC IMPORT inserts the full template in one undo");
+    type("source\t");
+    check(caret == strlen("PROC IMPORT\n    DATAFILE=source\n    OUT="), "Tab moves from DATAFILE to OUT");
     buffer_text(""); type("PROC SQL;\r");
     check(!strcmp(text, "PROC SQL;\n    \nQUIT;") && caret == 14 && anchor == caret &&
           !strcmp(undo_text, "PROC SQL;"), "typing a complete SQL header and Enter creates a body and QUIT in one undo");

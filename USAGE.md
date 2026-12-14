@@ -97,6 +97,19 @@ The caret starts at the macro name. Type the name, then use **Tab** to move to t
 
 On Windows, type `PROC SQL;` and press **Enter**. The caret lands on an indented blank line with `QUIT;` below it, including after a standalone macro call without a semicolon. `PROC DATASETS` also uses `QUIT;`. A DATA step and PROC CONTENTS, FREQ, MEANS, PRINT, REPORT, SORT, SUMMARY and TRANSPOSE use `RUN;`. This applies to a completed opening statement in an empty step. If the step already has a body or closing statement, Enter opens a line for editing. A completed `%MACRO name;` header pairs with `%MEND name;`. A `%DO;` block, including `%IF … %THEN %DO;` and iterative `%DO` loops, pairs with `%END;`.
 
+On Windows, type `PROC IMPORT` without a semicolon on its own line and press **Enter**. The caret starts after `DATAFILE=`. Press **Tab** to move through `OUT=`, `DBMS=`, `SHEET=` and `GETNAMES=`.
+
+```sas
+PROC IMPORT
+    DATAFILE=
+    OUT=
+    DBMS=
+    REPLACE;
+    SHEET=;
+    GETNAMES=;
+RUN;
+```
+
 In a SAS expression, type `%SCAN` and press **Enter** to insert `%SCAN(, )`. Type the text argument, then press **Tab** for its position. `%SUBSTR` and `%INDEX` also start with two fields. `%SYSFUNC`, `%UPCASE`, `%LENGTH`, `%EVAL` and `%SYSEVALF` start with one. The Q variants of SYSFUNC, UPCASE, SCAN and SUBSTR use the same fields. You can also select the function from the completion list. Existing arguments stay in place.
 
 For your own macros, add ordinary C: or D: folders in **Settings**, then choose **Apply and rescan**. Choosing an indexed macro inserts its parsed positional and keyword parameters. Identical duplicate signatures are accepted; conflicting definitions insert only the name. Existing arguments after the caret are preserved. Other builtin macro keywords complete their names.

@@ -199,6 +199,14 @@ static void tab_alignment(void) {
 }
 static void enter_templates(void) {
     const struct { const char *source, *edit; int enabled; } cases[] = {
+        {"PROC IMPORT|", "\r\n    DATAFILE=\r\n    OUT=\r\n    DBMS=\r\n    REPLACE;\r\n    SHEET=;\r\n    GETNAMES=;\r\nRUN;", 1},
+        {"proc import|", "\r\n", 0},
+        {"proc import| datafile='a.csv'", "\r\n", 1},
+        {"proc import datafile='a.csv'|", "\r\n", 1},
+        {"proc import|\r\n    out=work.a;", "\r\n", 1},
+        {"proc import|\r\nrun;", "\r\n", 1},
+        {"proc import|;", "\r\n", 1},
+        {"%let value=\r\nproc import|", "\r\n", 1},
         {"PROC SQL;|", "\r\n    \r\nQUIT;", 1},
         {"%CHECK_SUBJID(BASE=TEMP.ADSL_CT, DATA=RAW.PM, VISIT=1)\r\nPROC SQL;|", "\r\n    \r\nQUIT;", 1},
         {"%first(data=work.a(where=(visit=1)))\r\n%second()\r\nPROC SQL;|", "\r\n    \r\nQUIT;", 1},
@@ -222,6 +230,13 @@ static void enter_templates(void) {
         {"%do %while(&more);|\r\n%end;", "\r\n    ", 1}
     };
     size_t i;
+    SaDoc nested = parse("%macro load;\n  pRoC\tImPoRt\n%mend;");
+    SaEdit edit;
+    check(sa_enter(&nested, strlen("%macro load;\n  pRoC\tImPoRt"), "\n", spaces2, 1, 0, &edit) &&
+          !strcmp(edit.text, "\n    DATAFILE=\n    OUT=\n    DBMS=\n    REPLACE;\n    SHEET=;\n    GETNAMES=;\n  RUN;") &&
+          edit.count == 5 && edit.caret == strlen("\n    DATAFILE=") && edit.starts[0] == edit.caret &&
+          !strcmp(edit.text + edit.starts[4], ";\n  RUN;"), "nested IMPORT preserves indentation and exposes five value fields");
+    sa_edit_free(&edit); sa_free(&nested);
     for (i = 0; i < sizeof(cases)/sizeof(cases[0]); ++i) {
         char source[160]; SaDoc d; SaEdit e; size_t pos;
         strcpy(source, cases[i].source);

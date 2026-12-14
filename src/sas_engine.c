@@ -592,18 +592,9 @@ const char *sa_function_template(const char *name) {
         if (sa_equal(name, functions[i].name)) return functions[i].pattern;
     return NULL;
 }
-int sa_snippet(const char *name, const char *eol, const char *indent, SaIndent settings, SaEdit *out) {
-    const char *pattern; size_t u = 0, i; char *s;
-    memset(out, 0, sizeof(*out));
+static int render_snippet(const char *pattern, const char *eol, const char *indent, SaIndent settings, SaEdit *out) {
+    size_t u = 0, i; char *s;
     if (!valid_indent(settings)) return 0;
-    if (sa_equal(name, "pfreq")) pattern = "PROC FREQ DATA=|;\n\tTABLES |;\nRUN;";
-    else if (sa_equal(name, "psql")) pattern = "PROC SQL;\n\tSELECT |\n\tFROM |\n\tWHERE |;\nQUIT;";
-    else if (sa_equal(name, "pdata")) pattern = "DATA |;\n\tSET |;\nRUN;";
-    else if (sa_equal(name, "pmacro") || sa_equal(name, "%MACRO")) pattern = "%MACRO |(|);\n\t|\n%MEND;";
-    else if (sa_equal(name, "%DO")) pattern = "%DO;\n\t|\n%END;";
-    else if (sa_equal(name, "%IF")) pattern = "%IF | %THEN %DO;\n\t|\n%END;";
-    else if (sa_equal(name, "%LET")) pattern = "%LET |=|;";
-    else if (!(pattern = sa_function_template(name))) return 0;
     s = calloc(1, 8192); if (!s) return 0;
     for (i = 0; pattern[i]; ++i) {
         if (pattern[i] == '|') { out->starts[out->count] = out->ends[out->count] = u; ++out->count; }
@@ -612,6 +603,19 @@ int sa_snippet(const char *name, const char *eol, const char *indent, SaIndent s
         else s[u++] = pattern[i];
     }
     out->text = s; out->caret = out->starts[0]; return 1;
+}
+int sa_snippet(const char *name, const char *eol, const char *indent, SaIndent settings, SaEdit *out) {
+    const char *pattern;
+    memset(out, 0, sizeof(*out));
+    if (sa_equal(name, "pfreq")) pattern = "PROC FREQ DATA=|;\n\tTABLES |;\nRUN;";
+    else if (sa_equal(name, "psql")) pattern = "PROC SQL;\n\tSELECT |\n\tFROM |\n\tWHERE |;\nQUIT;";
+    else if (sa_equal(name, "pdata")) pattern = "DATA |;\n\tSET |;\nRUN;";
+    else if (sa_equal(name, "pmacro") || sa_equal(name, "%MACRO")) pattern = "%MACRO |(|);\n\t|\n%MEND;";
+    else if (sa_equal(name, "%DO")) pattern = "%DO;\n\t|\n%END;";
+    else if (sa_equal(name, "%IF")) pattern = "%IF | %THEN %DO;\n\t|\n%END;";
+    else if (sa_equal(name, "%LET")) pattern = "%LET |=|;";
+    else if (!(pattern = sa_function_template(name))) return 0;
+    return render_snippet(pattern, eol, indent, settings, out);
 }
 static int at_line_end(const SaDoc *d, size_t pos) {
     while (pos < d->length && (d->text[pos] == ' ' || d->text[pos] == '\t')) ++pos;
@@ -666,20 +670,21 @@ static int statement_needs_semicolon(const SaDoc *d, size_t start, size_t end, s
     }
     return depth == 0;
 }
+static int empty_step(const SaDoc *d, int next, size_t caret) {
+    /* In an existing program the parser also records an implicit end at the
+       next DATA/PROC. Insert only into an empty step, before a new statement
+       boundary or at EOF. Never put a closer ahead of an existing body. */
+    return at_line_end(d, caret) && (next == d->nt || sa_token_is(d, next, "data") ||
+        sa_token_is(d, next, "proc") || sa_token_is(d, next, "%end") || sa_token_is(d, next, "%mend"));
+}
 static const char *step_closer(const SaDoc *d, const SaBlock *block, int header_end, size_t caret) {
     static const char *const run_procs[] = {
         "CONTENTS", "FREQ", "MEANS", "PRINT", "REPORT", "SORT", "SUMMARY", "TRANSPOSE"
     };
-    size_t i, right = caret;
+    size_t i;
     int next = next_code(d, header_end);
     while (sa_token_is(d, next, ";")) next = next_code(d, next);
-    /* In an existing program the parser also records an implicit end at the
-       next DATA/PROC. Insert only into an empty step, before a new statement
-       boundary or at EOF. Never put a closer ahead of an existing body. */
-    while (right < d->length && (d->text[right] == ' ' || d->text[right] == '\t')) ++right;
-    if (right < d->length && d->text[right] != '\r' && d->text[right] != '\n') return "";
-    if (next < d->nt && !sa_token_is(d, next, "data") && !sa_token_is(d, next, "proc") &&
-        !sa_token_is(d, next, "%end") && !sa_token_is(d, next, "%mend")) return "";
+    if (!empty_step(d, next, caret)) return "";
     if (block->kind == SA_STEP) return "RUN;";
     if (sa_equal(block->name, "SQL") || sa_equal(block->name, "DATASETS")) return "QUIT;";
     for (i = 0; i < sizeof(run_procs) / sizeof(run_procs[0]); ++i)
@@ -706,6 +711,12 @@ int sa_enter(const SaDoc *d, size_t pos, const char *eol, SaIndent settings, int
     while (end > i && white(d->text[end - 1])) --end;
     if (semicolon && !semi) semi = statement_needs_semicolon(d, i, end, pos, semicolon == 2);
     for (j = 0; j < d->nt; ++j) if (d->tokens[j].end <= end && d->tokens[j].start >= i && d->tokens[j].kind < SA_STRING) t = j;
+    if (structure && t > 0 && d->tokens[t].end == end && sa_token_is(d, t, "IMPORT") &&
+        d->tokens[t - 1].start == i && d->tokens[t - 1].statement_entry && sa_token_is(d, t - 1, "PROC") &&
+        empty_step(d, next_code(d, t), pos)) {
+        return render_snippet("\n\tDATAFILE=|\n\tOUT=|\n\tDBMS=|\n\tREPLACE;\n\tSHEET=|;\n\tGETNAMES=|;\nRUN;",
+                              eol, indent, settings, out);
+    }
     if (semicolon && t >= 0 && d->tokens[t].end == end && !sa_token_is(d, t, ";")) {
         int first = sa_token_at(d, i);
         if (first == t && (sa_token_is(d, t, "run") || sa_token_is(d, t, "quit") || sa_token_is(d, t, "end") || sa_token_is(d, t, "%end"))) semi = 1;

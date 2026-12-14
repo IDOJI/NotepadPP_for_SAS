@@ -975,7 +975,7 @@ static LRESULT CALLBACK editor_proc(HWND v, UINT msg, WPARAM wp, LPARAM lp, UINT
                 } else if (wp == '\r' && a == b && (opt[OPT_INDENT] || opt[OPT_STRUCTURE] || semi_mode)) {
                     if (sa_enter(&doc, p, eol(v), indent_settings(v), opt[OPT_STRUCTURE], semi_mode, &edit)) {
                         if (!opt[OPT_INDENT] && !opt[OPT_STRUCTURE]) { int semi = edit.text[0] == ';'; sprintf(edit.text, "%s%s", semi ? ";" : "", eol(v)); edit.caret = strlen(edit.text); }
-                        insert_edit(v, p, p, &edit, 0); sa_edit_free(&edit); handled = 1;
+                        insert_edit(v, p, p, &edit, 1); sa_edit_free(&edit); handled = 1;
                     }
                 } else if (a == b && p < doc.length && doc.text[p] == (char)wp &&
                     ((wp == ')' && opt[OPT_PAIR] && !context) || ((wp == '\'' || wp == '"') && opt[OPT_QUOTES] && context == SA_STRING))) {
