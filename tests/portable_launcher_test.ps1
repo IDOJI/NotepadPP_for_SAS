@@ -117,11 +117,11 @@ $launchFolder = Join-Path $fixture '실제 실행 경로'
 New-Item -ItemType Directory -Path $launchFolder | Out-Null
 $syntheticLauncher = Join-Path $launchFolder 'NotepadSASPortable.exe'
 $versionSource = Join-Path $fixture 'version.cs'
-Set-Content -LiteralPath $versionSource -Value '[assembly: System.Reflection.AssemblyVersion("2.68.0.0")]'
+Set-Content -LiteralPath $versionSource -Value '[assembly: System.Reflection.AssemblyVersion("3.01.0.0")][assembly: System.Reflection.AssemblyInformationalVersion("3.01")]'
 & $csc /nologo /target:winexe /define:"STABLE_LAUNCHER,LAUNCHER_TEST" "/out:$syntheticLauncher" "/resource:$payload,payload.zip" /reference:System.Windows.Forms.dll /reference:System.IO.Compression.dll /reference:System.Xml.dll $syntheticSource (Join-Path $root 'portable/PortableProfile.cs') $versionSource
 if ($LASTEXITCODE -ne 0) { throw 'Could not compile the isolated launcher.' }
 $env:SAS_LAUNCH_TEST_OUTPUT = Join-Path $fixture 'editor-arguments.txt'
-$newProfile = Join-Path $dataRoot 'NotepadSASPortable-8.9.8-2.68-data'
+$newProfile = Join-Path $dataRoot 'NotepadSASPortable-8.9.8-3.01-data'
 $failed = Start-Process -FilePath $syntheticLauncher -ArgumentList '--extract-only' -WorkingDirectory $fixture -WindowStyle Hidden -PassThru -Wait
 if ($failed.ExitCode -eq 0 -or (Test-Path -LiteralPath $newProfile) -or
     (Get-FileHash -LiteralPath $oldSession).Hash -ne $priorSessionHash) {
@@ -209,7 +209,7 @@ $releaseFolder = New-Item -ItemType Directory -Path (Join-Path $fixture 'repacka
 $releaseLauncher = Join-Path $releaseFolder.FullName 'NotepadSASPortable.exe'
 & $csc /nologo /target:winexe /define:"STABLE_LAUNCHER,LAUNCHER_TEST" "/out:$releaseLauncher" "/resource:$releasePayload,payload.zip" /reference:System.Windows.Forms.dll /reference:System.IO.Compression.dll /reference:System.Xml.dll $syntheticSource (Join-Path $root 'portable/PortableProfile.cs') $versionSource
 if ($LASTEXITCODE -ne 0) { throw 'Could not compile the repackaged launcher.' }
-$releaseProfile = Join-Path $dataRoot 'NotepadSASPortable-8.9.8-2.68.0-data'
+$releaseProfile = Join-Path $dataRoot 'NotepadSASPortable-8.9.8-3.01.0-data'
 $process = Start-Process -FilePath $releaseLauncher -ArgumentList '--extract-only' -WindowStyle Hidden -PassThru -Wait
 if ($process.ExitCode -ne 0 -or !(Test-Path -LiteralPath (Join-Path $releaseProfile 'release-build.txt')) -or
     (Get-Content -LiteralPath (Join-Path $newProfile '.portable-complete') -Raw) -ne $previousMarker) {

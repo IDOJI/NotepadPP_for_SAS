@@ -13,7 +13,18 @@ using System.Windows.Forms;
 
 internal static class PortableLauncher
 {
-    static readonly string PortableVersion = Assembly.GetExecutingAssembly().GetName().Version.ToString(2);
+    // Keep the release spelling (e.g. 3.01) in the profile path. Numeric
+    // assembly versions drop leading zeros and are still used for comparisons.
+    static readonly string PortableVersion = GetPortableVersion();
+
+    static string GetPortableVersion()
+    {
+        Assembly assembly = Assembly.GetExecutingAssembly();
+        var info = (AssemblyInformationalVersionAttribute)Attribute.GetCustomAttribute(
+            assembly, typeof(AssemblyInformationalVersionAttribute));
+        return info == null ? assembly.GetName().Version.ToString(2) : info.InformationalVersion;
+    }
+
     static readonly string FolderName = PortableProfile.Prefix + PortableVersion + PortableProfile.Suffix;
 
     internal static string Hash(Stream stream)
@@ -314,7 +325,7 @@ internal static class PortableLauncher
                     {
                         // A preview can already have a complete profile at this release number.
                         profileVersion = new Version(profileVersion.Major, profileVersion.Minor, 0);
-                        root = Path.Combine(Path.GetDirectoryName(root), PortableProfile.Prefix + profileVersion + PortableProfile.Suffix);
+                        root = Path.Combine(Path.GetDirectoryName(root), PortableProfile.Prefix + PortableVersion + ".0" + PortableProfile.Suffix);
                     }
                     Prepare(root, digest, profileVersion);
                     bool created;
