@@ -18,26 +18,33 @@ class FakeNewVersion {
 $fakeSource = Join-Path $fixture 'fake.cs'
 [IO.File]::WriteAllText($fakeSource, $source)
 $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-& $csc /nologo /target:winexe "/out:$(Join-Path $fixture 'NotepadSASPortable-2.53-x64.exe')" $fakeSource
-if ($LASTEXITCODE -ne 0) { throw 'Could not compile the fake version.' }
-Copy-Item -LiteralPath (Join-Path $fixture 'NotepadSASPortable-2.53-x64.exe') -Destination (Join-Path $fixture 'NotepadSASPortable-2.100-x64.exe')
+# Both fixtures must be newer than the real launcher. Otherwise the forwarding
+# test opens the interactive editor and waits for someone to close it.
 $assembly = [Reflection.Assembly]::LoadFile((Join-Path $fixture 'NotepadSASPortable.exe'))
+$major = $assembly.GetName().Version.Major + 1
+$older = Join-Path $fixture "NotepadSASPortable-$major.53-x64.exe"
+$newest = Join-Path $fixture "NotepadSASPortable-$major.100-x64.exe"
+& $csc /nologo /target:winexe "/out:$older" $fakeSource
+if ($LASTEXITCODE -ne 0) { throw 'Could not compile the fake version.' }
+Copy-Item -LiteralPath $older -Destination $newest
 $type = $assembly.GetType('PortableLauncher')
 $find = $type.GetMethod('FindNewerBuild', [Reflection.BindingFlags]'Static,NonPublic')
 $parameters = [object[]]::new(2)
 $parameters[0] = [string]$fixture
-$parameters[1] = [Version]'2.52'
+$parameters[1] = [Version]"$major.52"
 $selected = $find.Invoke($null, $parameters)
-if ((Split-Path -Leaf $selected) -ne 'NotepadSASPortable-2.100-x64.exe') { throw 'Newest version was not selected numerically.' }
-$parameters[1] = [Version]'2.100'
+if ($selected -ne $newest) { throw 'Newest version was not selected numerically.' }
+$parameters[1] = [Version]"$major.100"
 if ($null -ne $find.Invoke($null, $parameters)) { throw 'The current version must not be selected.' }
 $env:SAS_LAUNCH_TEST_OUTPUT = Join-Path $fixture 'forwarded.txt'
 $document = Join-Path $fixture '한글 이름 example.sas'
-$process = Start-Process -FilePath (Join-Path $fixture 'NotepadSASPortable.exe') -ArgumentList ('"' + $document + '"') -WindowStyle Hidden -PassThru -Wait
+$process = Start-Process -FilePath (Join-Path $fixture 'NotepadSASPortable.exe') -ArgumentList ('"' + $document + '"') -WindowStyle Hidden -PassThru
+if (!$process.WaitForExit(30000)) { throw 'Timed out forwarding the document to the newer launcher.' }
 if ($process.ExitCode -ne 0) { throw 'Forwarding process failed.' }
 $forwarded = [IO.File]::ReadAllLines($env:SAS_LAUNCH_TEST_OUTPUT)
 if ($forwarded.Count -ne 1 -or $forwarded[0] -ne $document) { throw 'Document path was not forwarded intact.' }
-$process = Start-Process -FilePath (Join-Path $fixture 'NotepadSASPortable.exe') -ArgumentList ('--full "' + $document + '"') -WindowStyle Hidden -PassThru -Wait
+$process = Start-Process -FilePath (Join-Path $fixture 'NotepadSASPortable.exe') -ArgumentList ('--full "' + $document + '"') -WindowStyle Hidden -PassThru
+if (!$process.WaitForExit(30000)) { throw 'Timed out forwarding the document to the newer launcher.' }
 $forwarded = [IO.File]::ReadAllLines($env:SAS_LAUNCH_TEST_OUTPUT)
 if ($process.ExitCode -ne 0 -or $forwarded.Count -ne 2 -or $forwarded[0] -ne '--full' -or $forwarded[1] -ne $document) {
     throw 'Full mode and its document were not forwarded intact.'
