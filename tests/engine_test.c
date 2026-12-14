@@ -197,6 +197,50 @@ static void tab_alignment(void) {
     check(sa_snippet("psql", "\n", "\t  ", tabs, &e) && !strcmp(e.text, "PROC SQL;\n\t  \tSELECT \n\t  \tFROM \n\t  \tWHERE ;\n\t  QUIT;"), "SQL snippet uses the same tab stops as Enter");
     sa_edit_free(&e);
 }
+static void procedure_fields(void) {
+    /* Expected text immediately before each Tab stop, in navigation order. */
+    static const struct { const char *source, *fields[6], *ending; } cases[] = {
+        {"PROC APPEND", {"BASE=", "DATA="}, "RUN;"},
+        {"PROC CONTENTS", {"DATA=", "OUT="}, "RUN;"},
+        {"PROC DATASETS", {"LIBRARY=", "CONTENTS DATA="}, "QUIT;"},
+        {"PROC EXPORT", {"DATA=", "OUTFILE=", "DBMS=", "SHEET="}, "RUN;"},
+        {"PROC FORMAT", {"VALUE ", " ", " = "}, "RUN;"},
+        {"PROC FREQ", {"DATA=", "TABLES "}, "RUN;"},
+        {"PROC GLM", {"DATA=", "CLASS ", "MODEL ", " = "}, "RUN;\nQUIT;"},
+        {"PROC IMPORT", {"DATAFILE=", "OUT=", "DBMS=", "SHEET=", "GETNAMES="}, "RUN;"},
+        {"PROC LIFETEST", {"DATA=", "TIME ", "*", "(", "STRATA "}, "RUN;"},
+        {"PROC LOESS", {"DATA=", "MODEL ", " = "}, "RUN;"},
+        {"PROC LOGISTIC", {"DATA=", "CLASS ", "MODEL ", " = "}, "RUN;"},
+        {"PROC MEANS", {"DATA=", "CLASS ", "VAR "}, "RUN;"},
+        {"PROC MIXED", {"DATA=", "CLASS ", "MODEL ", " = ", "RANDOM "}, "RUN;"},
+        {"PROC NPAR1WAY", {"DATA=", "CLASS ", "VAR "}, "RUN;"},
+        {"PROC PHREG", {"DATA=", "MODEL ", "*", "(", " = "}, "RUN;"},
+        {"PROC PRINT", {"DATA=", "VAR "}, "RUN;"},
+        {"PROC REPORT", {"DATA=", "COLUMN "}, "RUN;"},
+        {"PROC SORT", {"DATA=", "OUT=", "BY "}, "RUN;"},
+        {"PROC SQL", {"SELECT ", "FROM ", "WHERE "}, "QUIT;"},
+        {"PROC SUMMARY", {"DATA=", "CLASS ", "VAR ", "OUTPUT OUT="}, "RUN;"},
+        {"PROC TABULATE", {"DATA=", "CLASS ", "VAR ", "TABLE "}, "RUN;"},
+        {"PROC TRANSPOSE", {"DATA=", "OUT=", "BY ", "ID ", "VAR "}, "RUN;"},
+        {"PROC UNIVARIATE", {"DATA=", "VAR "}, "RUN;"}
+    };
+    size_t i;
+    for (i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        SaDoc d = parse(cases[i].source); SaEdit e;
+        int j = 0, ok = sa_enter(&d, d.length, "\n", spaces4, 1, 0, &e);
+        size_t n = ok ? strlen(e.text) : 0, end = strlen(cases[i].ending);
+        while (cases[i].fields[j]) {
+            size_t len = strlen(cases[i].fields[j]);
+            ok = ok && j < e.count && e.starts[j] == e.ends[j] && e.starts[j] <= n &&
+                (j ? e.starts[j] > e.starts[j-1] : e.starts[j] == e.caret) &&
+                e.starts[j] >= len && !memcmp(e.text + e.starts[j] - len, cases[i].fields[j], len);
+            ++j;
+        }
+        check(ok && e.count == j && n > end && !strcmp(e.text + n - end, cases[i].ending) &&
+              !strchr(e.text, '|'), cases[i].source);
+        sa_edit_free(&e); sa_free(&d);
+    }
+}
 static void enter_templates(void) {
     const struct { const char *source, *edit; int enabled; } cases[] = {
         {"PROC IMPORT|", "\r\n    DATAFILE=\r\n    OUT=\r\n    DBMS=\r\n    REPLACE;\r\n    SHEET=;\r\n    GETNAMES=;\r\nRUN;", 1},
@@ -221,7 +265,20 @@ static void enter_templates(void) {
         {"proc sql;|\r\ndata next; run;", "\r\n    \r\nQUIT;", 1},
         {"%macro task;\r\nproc sql;|\r\n%mend;", "\r\n    \r\nQUIT;", 1},
         {"proc sql;|", "\r\n    ", 0},
-        {"proc sql|", "\r\n", 1},
+        {"proc sql|", ";\r\n    SELECT \r\n    FROM \r\n    WHERE ;\r\nQUIT;", 1},
+        {"proc sql|", "\r\n", 0},
+        {"PROC SQL|\r\nselect * from sample;", "\r\n", 1},
+        {"PROC SORT|\r\n    data=work.source;", "\r\n", 1},
+        {"PROC MEANS|\r\n    DATA /* existing option */ = sample;", "\r\n", 1},
+        {"proc freq|\r\n    tables a*b;\r\nrun;", "\r\n", 1},
+        {"PROC SORT|;", "\r\n", 1},
+        {"PROC SORT|ED", "\r\n", 1},
+        {"PROC SORTED|", "\r\n", 1},
+        {"PROC SO|", "\r\n", 1},
+        {"PROC CUSTOM|", "\r\n", 1},
+        {"PROC SORT|\r\ndata next; run;", "\r\n    DATA=\r\n    OUT=;\r\n    BY ;\r\nRUN;", 1},
+        {"  Proc Freq|", "\r\n    DATA=;\r\n    TABLES ;\r\n  RUN;", 1},
+        {"PROC EXPORT|", "\r\n    DATA=\r\n    OUTFILE=\r\n    DBMS=\r\n    REPLACE;\r\n    SHEET=;\r\nRUN;", 1},
         {"data work.sample;|", "\r\n    \r\nRUN;", 1},
         {"proc means data=sample;|", "\r\n    \r\nRUN;", 1},
         {"proc datasets lib=work;|", "\r\n    \r\nQUIT;", 1},
@@ -271,6 +328,7 @@ int main(void) {
         }
         sa_free(&let);
     }
+    procedure_fields();
     enter_templates();
     tab_alignment();
     macro_templates();

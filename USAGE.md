@@ -97,7 +97,30 @@ The caret starts at the macro name. Type the name, then use **Tab** to move to t
 
 On Windows, type `PROC SQL;` and press **Enter**. The caret lands on an indented blank line with `QUIT;` below it, including after a standalone macro call without a semicolon. `PROC DATASETS` also uses `QUIT;`. A DATA step and PROC CONTENTS, FREQ, MEANS, PRINT, REPORT, SORT, SUMMARY and TRANSPOSE use `RUN;`. This applies to a completed opening statement in an empty step. If the step already has a body or closing statement, Enter opens a line for editing. A completed `%MACRO name;` header pairs with `%MEND name;`. A `%DO;` block, including `%IF … %THEN %DO;` and iterative `%DO` loops, pairs with `%END;`.
 
-On Windows, type `PROC IMPORT` without a semicolon on its own line and press **Enter**. The caret starts after `DATAFILE=`. Press **Tab** to move through `OUT=`, `DBMS=`, `SHEET=` and `GETNAMES=`.
+### PROC templates on Windows
+
+Type `PROC` and a supported procedure name on its own line **without a semicolon**, then press **Enter**. With structural completion enabled, the editor fills in the arguments of an empty step and places the caret in the first field. Use **Tab** and **Shift+Tab** to move between fields. Fill in the values and remove optional statements you don't need before running the SAS program.
+
+For example, `proc sort` followed by **Enter** keeps the case you typed. Fill in the input dataset, output dataset and sort keys in order.
+
+```sas
+proc sort
+    DATA=
+    OUT=;
+    BY ;
+RUN;
+```
+
+For `PROC SQL`, **Enter** creates `SELECT`, `FROM` and `WHERE` fields followed by `QUIT;`. Use `PROC SQL;` with the semicolon for a blank SQL body.
+
+| Task | Supported procedures |
+| --- | --- |
+| Files and datasets | APPEND, CONTENTS, DATASETS, EXPORT, IMPORT, SORT, SQL, TRANSPOSE |
+| Formatting and reporting | FORMAT, PRINT, REPORT, TABULATE |
+| Descriptive statistics | FREQ, MEANS, SUMMARY, UNIVARIATE |
+| Modeling and statistical tests | GLM, LIFETEST, LOESS, LOGISTIC, MIXED, NPAR1WAY, PHREG |
+
+The IMPORT and EXPORT templates include spreadsheet options. Check `REPLACE` before running them, and remove `SHEET=` for file types such as CSV. For `PROC IMPORT`, the fields start at `DATAFILE=` and continue through `OUT=`, `DBMS=`, `SHEET=` and `GETNAMES=`.
 
 ```sas
 PROC IMPORT
@@ -109,6 +132,8 @@ PROC IMPORT
     GETNAMES=;
 RUN;
 ```
+
+### Macro functions
 
 In a SAS expression, type `%SCAN` and press **Enter** to insert `%SCAN(, )`. Type the text argument, then press **Tab** for its position. `%SUBSTR` and `%INDEX` also start with two fields. `%SYSFUNC`, `%UPCASE`, `%LENGTH`, `%EVAL` and `%SYSEVALF` start with one. The Q variants of SYSFUNC, UPCASE, SCAN and SUBSTR use the same fields. You can also select the function from the completion list. Existing arguments stay in place.
 

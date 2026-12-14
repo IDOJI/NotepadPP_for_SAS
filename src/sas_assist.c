@@ -536,7 +536,6 @@ static void show_completion(HWND v, const char *pre, size_t a, size_t b) {
 static void complete(int manual) {
     char pre[128], item[160], words[4096]; size_t a, b; int i; HWND v = active();
     static const char *keywords = "DATA PROC RUN QUIT DO END SELECT WHEN OTHERWISE IF THEN ELSE SET MERGE BY WHERE KEEP DROP RENAME LENGTH FORMAT INFORMAT LABEL ARRAY OUTPUT RETAIN LIBNAME FILENAME INPUT INFILE DATALINES CARDS TITLE FOOTNOTE ODS MODEL CLASS VAR TABLES WEIGHT FREQ ID MEANS STD SUM MIN MAX N NMISS CMISS MISSING CAT CATS CATX SUBSTR SCAN COMPRESS INPUT PUT INTCK INTNX TODAY DATE DATETIME LOG EXP SQRT ABS ROUND COALESCE";
-    static const char *procedures = "APPEND CONTENTS DATASETS EXPORT FORMAT FREQ GLM IMPORT LIFETEST LOESS LOGISTIC MEANS MIXED NPAR1WAY PHREG PRINT REPORT SORT SQL SUMMARY TABULATE TRANSPOSE UNIVARIATE";
     retry_view = NULL;
     if (!editable(v)) { if (manual) tell(L"Completion needs a writable SAS file (.sas) and one caret."); return; }
     if (!prefix(pre, &a, &b)) { if (manual) tell(L"Type a SAS name at the caret. Comments, strings and inline data are skipped."); return; }
@@ -545,8 +544,12 @@ static void complete(int manual) {
     else {
         if (opt[OPT_KEYWORDS]) { char *p; size_t before = a; int t;
             while (before && isspace((unsigned char)doc.text[before - 1])) --before; t = before ? sa_token_at(&doc, before - 1) : -1;
-            strcpy(words, sa_token_is(&doc, t, "proc") ? procedures : keywords);
-            p = strtok(words, " "); while (p) { candidate(p, pre); p = strtok(NULL, " "); }
+            if (sa_token_is(&doc, t, "proc")) {
+                for (i = 0; sa_procedures[i].name; ++i) candidate(sa_procedures[i].name, pre);
+            } else {
+                strcpy(words, keywords);
+                p = strtok(words, " "); while (p) { candidate(p, pre); p = strtok(NULL, " "); }
+            }
         }
         if (opt[OPT_SYMBOLS]) for (i = 0; i < doc.ns; ++i) if (doc.symbols[i].definition) {
             sprintf(item, "%s%s", doc.symbols[i].kind == SA_SYM_VAR ? "&" : "", doc.symbols[i].name); candidate(item, pre);

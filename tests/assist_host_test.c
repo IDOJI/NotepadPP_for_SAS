@@ -317,6 +317,16 @@ int main(void) {
           "Enter after PROC IMPORT inserts the full template in one undo");
     type("source\t");
     check(caret == strlen("PROC IMPORT\n    DATAFILE=source\n    OUT="), "Tab moves from DATAFILE to OUT");
+    buffer_text(""); type("proc sort\r");
+    check(!strcmp(text, "proc sort\n    DATA=\n    OUT=;\n    BY ;\nRUN;") &&
+          caret == strlen("proc sort\n    DATA=") && !strcmp(undo_text, "proc sort"),
+          "SORT keeps the typed case and expands in one undo");
+    type("input1\toutput1\t");
+    check(caret == strlen("proc sort\n    DATA=input1\n    OUT=output1;\n    BY "),
+          "SORT steps through DATA, OUT and BY");
+    buffer_text(""); type("PROC SQL\r");
+    check(!strcmp(text, "PROC SQL;\n    SELECT \n    FROM \n    WHERE ;\nQUIT;") &&
+          caret == strlen("PROC SQL;\n    SELECT "), "bare SQL starts at the SELECT field");
     buffer_text(""); type("PROC SQL;\r");
     check(!strcmp(text, "PROC SQL;\n    \nQUIT;") && caret == 14 && anchor == caret &&
           !strcmp(undo_text, "PROC SQL;"), "typing a complete SQL header and Enter creates a body and QUIT in one undo");

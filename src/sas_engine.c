@@ -592,6 +592,35 @@ const char *sa_function_template(const char *name) {
         if (sa_equal(name, functions[i].name)) return functions[i].pattern;
     return NULL;
 }
+/* The completion menu and Enter share these names. Each pattern starts
+   immediately after the typed procedure name. A | marks an editable field. */
+#define SQL_BODY ";\n\tSELECT |\n\tFROM |\n\tWHERE |;\nQUIT;"
+const SaProcedure sa_procedures[] = {
+    {"APPEND",     "\n\tBASE=|\n\tDATA=|;\nRUN;"},
+    {"CONTENTS",   "\n\tDATA=|\n\tOUT=|;\nRUN;"},
+    {"DATASETS",   "\n\tLIBRARY=|;\n\tCONTENTS DATA=|;\nQUIT;"},
+    {"EXPORT",     "\n\tDATA=|\n\tOUTFILE=|\n\tDBMS=|\n\tREPLACE;\n\tSHEET=|;\nRUN;"},
+    {"FORMAT",     ";\n\tVALUE | | = |;\nRUN;"},
+    {"FREQ",       "\n\tDATA=|;\n\tTABLES |;\nRUN;"},
+    {"GLM",        "\n\tDATA=|;\n\tCLASS |;\n\tMODEL | = |;\nRUN;\nQUIT;"},
+    {"IMPORT",     "\n\tDATAFILE=|\n\tOUT=|\n\tDBMS=|\n\tREPLACE;\n\tSHEET=|;\n\tGETNAMES=|;\nRUN;"},
+    {"LIFETEST",   "\n\tDATA=|;\n\tTIME |*|(|);\n\tSTRATA |;\nRUN;"},
+    {"LOESS",      "\n\tDATA=|;\n\tMODEL | = |;\nRUN;"},
+    {"LOGISTIC",   "\n\tDATA=|;\n\tCLASS |;\n\tMODEL | = |;\nRUN;"},
+    {"MEANS",      "\n\tDATA=|;\n\tCLASS |;\n\tVAR |;\nRUN;"},
+    {"MIXED",      "\n\tDATA=|;\n\tCLASS |;\n\tMODEL | = |;\n\tRANDOM |;\nRUN;"},
+    {"NPAR1WAY",   "\n\tDATA=|;\n\tCLASS |;\n\tVAR |;\nRUN;"},
+    {"PHREG",      "\n\tDATA=|;\n\tMODEL |*|(|) = |;\nRUN;"},
+    {"PRINT",      "\n\tDATA=|;\n\tVAR |;\nRUN;"},
+    {"REPORT",     "\n\tDATA=| NOWD;\n\tCOLUMN |;\nRUN;"},
+    {"SORT",       "\n\tDATA=|\n\tOUT=|;\n\tBY |;\nRUN;"},
+    {"SQL",        SQL_BODY},
+    {"SUMMARY",    "\n\tDATA=|;\n\tCLASS |;\n\tVAR |;\n\tOUTPUT OUT=|;\nRUN;"},
+    {"TABULATE",   "\n\tDATA=|;\n\tCLASS |;\n\tVAR |;\n\tTABLE |;\nRUN;"},
+    {"TRANSPOSE",  "\n\tDATA=|\n\tOUT=|;\n\tBY |;\n\tID |;\n\tVAR |;\nRUN;"},
+    {"UNIVARIATE", "\n\tDATA=|;\n\tVAR |;\nRUN;"},
+    {NULL, NULL}
+};
 static int render_snippet(const char *pattern, const char *eol, const char *indent, SaIndent settings, SaEdit *out) {
     size_t u = 0, i; char *s;
     if (!valid_indent(settings)) return 0;
@@ -608,7 +637,7 @@ int sa_snippet(const char *name, const char *eol, const char *indent, SaIndent s
     const char *pattern;
     memset(out, 0, sizeof(*out));
     if (sa_equal(name, "pfreq")) pattern = "PROC FREQ DATA=|;\n\tTABLES |;\nRUN;";
-    else if (sa_equal(name, "psql")) pattern = "PROC SQL;\n\tSELECT |\n\tFROM |\n\tWHERE |;\nQUIT;";
+    else if (sa_equal(name, "psql")) pattern = "PROC SQL" SQL_BODY;
     else if (sa_equal(name, "pdata")) pattern = "DATA |;\n\tSET |;\nRUN;";
     else if (sa_equal(name, "pmacro") || sa_equal(name, "%MACRO")) pattern = "%MACRO |(|);\n\t|\n%MEND;";
     else if (sa_equal(name, "%DO")) pattern = "%DO;\n\t|\n%END;";
@@ -674,8 +703,10 @@ static int empty_step(const SaDoc *d, int next, size_t caret) {
     /* In an existing program the parser also records an implicit end at the
        next DATA/PROC. Insert only into an empty step, before a new statement
        boundary or at EOF. Never put a closer ahead of an existing body. */
-    return at_line_end(d, caret) && (next == d->nt || sa_token_is(d, next, "data") ||
-        sa_token_is(d, next, "proc") || sa_token_is(d, next, "%end") || sa_token_is(d, next, "%mend"));
+    if (!at_line_end(d, caret)) return 0;
+    if (sa_token_is(d, next, "data")) return !sa_token_is(d, next_code(d, next), "=");
+    return next == d->nt || sa_token_is(d, next, "proc") ||
+        sa_token_is(d, next, "%end") || sa_token_is(d, next, "%mend");
 }
 static const char *step_closer(const SaDoc *d, const SaBlock *block, int header_end, size_t caret) {
     static const char *const run_procs[] = {
@@ -711,11 +742,13 @@ int sa_enter(const SaDoc *d, size_t pos, const char *eol, SaIndent settings, int
     while (end > i && white(d->text[end - 1])) --end;
     if (semicolon && !semi) semi = statement_needs_semicolon(d, i, end, pos, semicolon == 2);
     for (j = 0; j < d->nt; ++j) if (d->tokens[j].end <= end && d->tokens[j].start >= i && d->tokens[j].kind < SA_STRING) t = j;
-    if (structure && t > 0 && d->tokens[t].end == end && sa_token_is(d, t, "IMPORT") &&
+    if (structure && t > 0 && d->tokens[t].end == end && d->tokens[t].kind == SA_WORD &&
         d->tokens[t - 1].start == i && d->tokens[t - 1].statement_entry && sa_token_is(d, t - 1, "PROC") &&
         empty_step(d, next_code(d, t), pos)) {
-        return render_snippet("\n\tDATAFILE=|\n\tOUT=|\n\tDBMS=|\n\tREPLACE;\n\tSHEET=|;\n\tGETNAMES=|;\nRUN;",
-                              eol, indent, settings, out);
+        for (j = 0; sa_procedures[j].name; ++j) {
+            if (sa_token_is(d, t, sa_procedures[j].name))
+                return render_snippet(sa_procedures[j].pattern, eol, indent, settings, out);
+        }
     }
     if (semicolon && t >= 0 && d->tokens[t].end == end && !sa_token_is(d, t, ";")) {
         int first = sa_token_at(d, i);
