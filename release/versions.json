@@ -2,6 +2,14 @@
   "product": "Notepad++ for SAS Portable (Windows x64)",
   "versions": [
     {
+      "version": "3.03",
+      "date": "2026-12-17",
+      "changes": [
+        "Smart semicolon completes standalone %INCLUDE and %INC statements on Enter, including quoted paths, file references, aggregate file lists, and recognized options such as ENCODING and SOURCE2.",
+        "Keep existing semicolons, missing sources, unfinished options, unclosed quotes, and Smart semicolon Off unchanged. Includes regression checks for the editor and portable Windows package."
+      ]
+    },
+    {
       "version": "3.02",
       "date": "2026-12-17",
       "changes": [
