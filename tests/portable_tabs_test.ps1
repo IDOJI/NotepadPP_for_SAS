@@ -167,6 +167,19 @@ public static class WorkspaceProbe {
         if (!PostMessage(panel, 0x007B, list, (IntPtr)position))
             throw new Exception("Could not request the list context menu.");
     }
+    public static IntPtr FindButton(IntPtr dialog, string caption) {
+        IntPtr button = IntPtr.Zero;
+        EnumChildWindows(dialog, (child, unused) => {
+            var name = new StringBuilder(64);
+            var label = new StringBuilder(128);
+            GetClassName(child, name, name.Capacity);
+            ReadText(child, 0x000D, (IntPtr)label.Capacity, label);
+            if (!IsWindowVisible(child) || label.ToString().Replace("&", "") != caption) return true;
+            button = child;
+            return false;
+        }, IntPtr.Zero);
+        return button;
+    }
     public static string DialogContents(IntPtr dialog) {
         var contents = new StringBuilder();
         EnumChildWindows(dialog, (child, unused) => {
@@ -1013,7 +1026,7 @@ function Assert-FileNavigation([IntPtr]$Window) {
     $deadline = [DateTime]::UtcNow.AddSeconds(5)
     do {
         $contents = [WorkspaceProbe]::DialogContents($d)
-        $ok = [WorkspaceProbe]::GetDlgItem($d,1)
+        $ok = [WorkspaceProbe]::FindButton($d, "OK")
         if ($ok.ToInt64() -and [WorkspaceProbe]::IsWindowVisible($ok) -and
             $contents.IndexOf($oldPath, [StringComparison]::OrdinalIgnoreCase) -ge 0) { break }
         Start-Sleep -Milliseconds 30
