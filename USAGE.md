@@ -69,6 +69,12 @@ Levels 4–6 follow the same rule. Use a heading's arrow to expand or collapse j
 
 ### Editing aids and shortcuts
 
+### File navigation (Windows portable)
+
+The top of the outline contains **Pinned SAS files** and **Open files**. Click **+**, paste the full drive path of an existing `.sas` file, and choose **Register**. Each of the five local shortcuts opens the original file in the editor on a single click (or Enter). Right-click a shortcut to change its path, show its full path, or unpin it; unpinning never deletes the file. Duplicate paths and invalid or non-SAS files are rejected. A missing file remains registered so its path can be corrected. Shortcuts are retained in the local SASOutline settings across sessions and portable upgrades.
+
+The **Open files** list shows the current number of tabs and highlights the active file; click a row to activate that tab. Long file names and paths are horizontally scrollable, with the file name first. If both editor views are open, L/R identifies the view. Click either section header to collapse its list and reclaim outline space. The normal horizontal tab strip remains available.
+
 In the portable app, **Ctrl+Tab** selects the next tab in tab-bar order and **Ctrl+Shift+Tab** selects the previous tab. In a single editor view, the last tab wraps to the first and the first wraps to the last. In an existing Notepad++ installation, open **Settings > Preferences > MISC.** and clear **Enable** under **Document Switcher (Ctrl+TAB)** to use the same behavior.
 
 Press **Ctrl+Shift+O** to show or hide the SAS Outline panel. The same shortcut reopens a hidden or closed panel and keeps its docked or floating placement. Change the **Show/hide SAS Outline** entry in **Shortcuts** to assign another key. The command is also available under **Plugins > SAS Outline > Show/hide SAS Outline**.

@@ -15,6 +15,7 @@
 #include "sas_scintilla.h"
 #include "sas_shortcuts.h"
 #include "sas_workspace.h"
+#include "sas_files.h"
 #include "sas_templates.h"
 
 #define REFRESH_TIMER 1
@@ -202,6 +203,7 @@ static void paint_panel_button(const DRAWITEMSTRUCT *item) {
     wchar_t caption[128];
     int pressed = (item->itemState & ODS_SELECTED) != 0;
     int focused = (item->itemState & ODS_FOCUS) != 0;
+    int disabled = (item->itemState & ODS_DISABLED) != 0;
     HBRUSH brush;
     HPEN pen;
     HGDIOBJ old_brush, old_pen, old_font;
@@ -210,7 +212,7 @@ static void paint_panel_button(const DRAWITEMSTRUCT *item) {
     if (item->CtlID == COMPACT_MENU_ID) lstrcpyW(caption, L"⋯");
     else if (item->CtlID == COMPACT_DEPTH_ID && lstrlenW(caption) < 126) lstrcatW(caption, L" ▾");
     if (high_contrast) {
-        DrawFrameControl(dc, &bounds, DFC_BUTTON, DFCS_BUTTONPUSH | (pressed ? DFCS_PUSHED : 0));
+        DrawFrameControl(dc, &bounds, DFC_BUTTON, DFCS_BUTTONPUSH | (pressed ? DFCS_PUSHED : 0) | (disabled ? DFCS_INACTIVE : 0));
     } else {
         brush = CreateSolidBrush(pressed ? mix_color(surface_color, accent_color, 18) : surface_color);
         pen = CreatePen(PS_SOLID, 1, focused ? accent_color : edge_color);
@@ -227,7 +229,8 @@ static void paint_panel_button(const DRAWITEMSTRUCT *item) {
         DrawFocusRect(dc, &bounds);
     }
     SetBkMode(dc, TRANSPARENT);
-    SetTextColor(dc, high_contrast ? GetSysColor(COLOR_BTNTEXT) : text_color);
+    SetTextColor(dc, disabled ? (high_contrast ? GetSysColor(COLOR_GRAYTEXT) : mix_color(surface_color, text_color, 55)) :
+        high_contrast ? GetSysColor(COLOR_BTNTEXT) : text_color);
     old_font = SelectObject(dc, ui_font ? ui_font : GetStockObject(DEFAULT_GUI_FONT));
     DrawTextW(dc, caption, -1, &bounds, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
     SelectObject(dc, old_font);
@@ -601,7 +604,8 @@ static void layout_panel(HWND hwnd) {
         int options_width = MulDiv(34, dpi, 96);
         int theme_width = MulDiv(57, dpi, 96);
         int template_width = MulDiv(74, dpi, 96);
-        int header_top = margin;
+        int file_top = sas_files_layout(width, height, margin, gap, row);
+        int header_top = file_top;
         int footer = has_notice ? row + gap + margin : margin;
         int button_width = theme_width + template_width + options_width + 2 * gap;
         int search_width = content - button_width - gap;
@@ -609,7 +613,7 @@ static void layout_panel(HWND hwnd) {
             search_width = content;
             header_top += row + gap;
         }
-        MoveWindow(search_box, margin, margin, search_width, row, TRUE);
+        MoveWindow(search_box, margin, file_top, search_width, row, TRUE);
         if (content >= button_width) {
             int x = margin + content - button_width;
             MoveWindow(theme_button, x, header_top, theme_width, row, TRUE);
@@ -655,7 +659,7 @@ static void layout_panel(HWND hwnd) {
         return;
     }
     label_width = MulDiv(52, dpi, 96); combo_width = MulDiv(52, dpi, 96);
-    top = margin;
+    top = sas_files_layout(width, height, margin, gap, row);
     MoveWindow(status_label, margin, top, content, row + gap, TRUE);
     top += row + gap;
     MoveWindow(read_only_check, margin, top, content, row, TRUE);
@@ -1698,6 +1702,7 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         marker_class.hCursor=LoadCursor(NULL,IDC_ARROW);RegisterClassW(&marker_class);
         marker_column=CreateWindowExW(0,marker_class.lpszClassName,L"",WS_CHILD|WS_VISIBLE,0,0,18,100,hwnd,(HMENU)111,instance,NULL);
         ui_font = make_font(hwnd, 10);
+        if (sas_workspace_mode() != SAS_WORKSPACE_HOST) sas_files_create(npp, instance, hwnd, ui_font, settings_path);
         status_label = CreateWindowExW(0, L"STATIC", L"SAS Outline", WS_CHILD | WS_VISIBLE,
             8, 6, 230, 38, hwnd, NULL, instance, NULL);
         /* Owner-draw routes focus, press and repaint through the same renderer. */
@@ -1804,7 +1809,12 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case REVEAL_MESSAGE:
         if((LRESULT)lp==SendMessageW(npp.npp,NPPM_GETCURRENTBUFFERID,0,0)) reveal_current_section();
         return TRUE;
+    case SA_FILES_REFRESH:
+        sas_files_refresh();
+        layout_panel(hwnd);
+        return TRUE;
     case WM_CONTEXTMENU:
+        if (sas_files_context((HWND)wp, lp)) return TRUE;
         if((HWND)wp==tree) { section_context_menu(lp); return TRUE; }
         break;
     case CLICK_JUMP_MESSAGE:
@@ -1894,6 +1904,7 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return FALSE;
     }
     case WM_COMMAND:
+        if (sas_files_command(wp)) return TRUE;
         if (LOWORD(wp) == READ_ONLY_ID && HIWORD(wp) == BN_CLICKED) {
             toggle_read_only();
             return TRUE;
@@ -1973,6 +1984,7 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_CLOSE:
         SendMessageW(npp.npp, NPPM_DMMHIDE, 0, (LPARAM)hwnd); return TRUE;
     case WM_DESTROY:
+        sas_files_destroy();
         if(marker_column) {DestroyWindow(marker_column);marker_column=NULL;}
         UnregisterClassW(L"SASOutlineCurrentColumn",instance);
         KillTimer(hwnd,SEARCH_TIMER); free(pending_folds);pending_folds=NULL;
@@ -2345,9 +2357,14 @@ __declspec(dllexport) LRESULT __cdecl messageProc(UINT msg, WPARAM wp, LPARAM lp
 }
 __declspec(dllexport) void __cdecl beNotified(NotificationPrefix *event) {
     if (!event || shutting_down) return;
-    if(event->header.code==1005) clear_expand_exclusions((LRESULT)event->header.idFrom); /* NPPN_FILECLOSED */
+    if(event->header.code==NPPN_FILECLOSED) clear_expand_exclusions((LRESULT)event->header.idFrom); /* NPPN_FILECLOSED */
     sa_assist_notify(event);
     sa_shortcuts_notify(event);
+    if (panel && sas_workspace_mode() != SAS_WORKSPACE_HOST &&
+        (event->header.code == NPPN_BUFFERACTIVATED || event->header.code == NPPN_FILEOPENED ||
+         event->header.code == NPPN_FILECLOSED || event->header.code == NPPN_FILESAVED ||
+         event->header.code == NPPN_DOCORDERCHANGED || event->header.code == NPPN_FILERENAMED))
+        PostMessageW(panel, SA_FILES_REFRESH, 0, 0);
     if (panel && (event->header.code == NPPN_BUFFERACTIVATED || event->header.code == NPPN_READONLYCHANGED ||
         event->header.code == SCN_FOCUSIN)) {
         /* Re-query the active buffer after Notepad++ finishes updating its views and menus. */

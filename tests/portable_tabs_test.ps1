@@ -778,6 +778,112 @@ function Assert-TemplateTabs([IntPtr]$Window) {
         (Get-FileHash -LiteralPath $path).Hash -ne $originalHash) { throw 'Template use changed the source file or original tab.' }
 }
 
+# The real outline controls must list open tabs and store only local paths.
+function Assert-FileNavigation([IntPtr]$Window) {
+    $panel = [WorkspaceProbe]::FindOutline($Window)
+    $plus = [WorkspaceProbe]::GetDlgItem($panel, 176)
+    $pins = [WorkspaceProbe]::GetDlgItem($panel, 177)
+    $open = [WorkspaceProbe]::GetDlgItem($panel, 179)
+    if (!$plus.ToInt64() -or !$pins.ToInt64() -or !$open.ToInt64()) { throw 'File navigation controls are missing.' }
+    function Count-Rows([IntPtr]$list) { [WorkspaceProbe]::SendMessage($list, 0x018B, 0, 0).ToInt32() }
+    function Row-Text([IntPtr]$list, [int]$row) {
+        $length = [WorkspaceProbe]::SendMessage($list, 0x018A, $row, 0).ToInt32()
+        if ($length -lt 0) { return '' }
+        $text = [Text.StringBuilder]::new($length + 1)
+        [WorkspaceProbe]::ReadText($list, 0x0189, $row, $text) | Out-Null
+        $text.ToString()
+    }
+    function Wait-Rows([IntPtr]$list, [int]$count) {
+        $deadline = [DateTime]::UtcNow.AddSeconds(5)
+        while ((Count-Rows $list) -ne $count) {
+            if ([DateTime]::UtcNow -ge $deadline) { throw "Expected $count rows but saw $(Count-Rows $list)." }
+            Start-Sleep -Milliseconds 20
+        }
+    }
+    function Click-Row([IntPtr]$list, [int]$row) {
+        [WorkspaceProbe]::SendMessage($list, 0x0197, $row, 0) | Out-Null # LB_SETTOPINDEX
+        $h = [WorkspaceProbe]::SendMessage($list, 0x01A1, 0, 0).ToInt32()
+        $topIndex = [WorkspaceProbe]::SendMessage($list, 0x018E, 0, 0).ToInt32()
+        $point = 5 -bor (([Math]::Max(1, ($row - $topIndex)*$h + [int]($h/2))) -shl 16)
+        [WorkspaceProbe]::SendMessage($list, 0x0201, 1, $point) | Out-Null
+        [WorkspaceProbe]::SendMessage($list, 0x0202, 0, $point) | Out-Null
+    }
+    function Open-PinDialog {
+        if (![WorkspaceProbe]::PostMessage($plus, 0x00F5, 0, 0)) { throw 'Could not click the + button.' }
+        $deadline = [DateTime]::UtcNow.AddSeconds(5)
+        do {
+            $dialog = [WorkspaceProbe]::FindDialog($Window, 'Pin a SAS file')
+            if ($dialog.ToInt64()) { return $dialog }
+            Start-Sleep -Milliseconds 20
+        } while ([DateTime]::UtcNow -lt $deadline)
+        throw 'The + button did not open a path entry dialog.'
+    }
+    function Enter-Pin([IntPtr]$dialog, [string]$path) {
+        $field = [WorkspaceProbe]::GetDlgItem($dialog, 180)
+        if (!$field.ToInt64()) { throw 'The pin path field is missing.' }
+        [WorkspaceProbe]::SendText($field, 0x000C, 0, $path) | Out-Null
+        [WorkspaceProbe]::SendMessage($dialog, 0x0111, 1, 0) | Out-Null
+    }
+    Wait-Rows $pins 0
+    # Register a real local Unicode filename, reject invalid and duplicate paths.
+    $d = Open-PinDialog
+    Enter-Pin $d (Join-Path $fixture.FullName 'missing.sas')
+    if ([WorkspaceProbe]::FindDialog($Window, 'Pin a SAS file') -ne $d) { throw 'An invalid path was silently accepted.' }
+    Enter-Pin $d $second
+    Wait-Rows $pins 1
+    if ((Row-Text $pins 0) -notlike "*$second*") { throw 'The Unicode pin path was not retained.' }
+    $d = Open-PinDialog
+    Enter-Pin $d $second
+    if ([WorkspaceProbe]::FindDialog($Window, 'Pin a SAS file') -ne $d) { throw 'A duplicate path was accepted.' }
+    [WorkspaceProbe]::SendMessage($d, 0x0111, 2, 0) | Out-Null
+    Wait-Rows $pins 1
+    foreach ($number in 2..5) {
+        $path = Join-Path $fixture.FullName "Pinned $number.sas"
+        [IO.File]::WriteAllText($path, "/* # Test */", [Text.UTF8Encoding]::new($false))
+        $d = Open-PinDialog
+        Enter-Pin $d $path
+        Wait-Rows $pins $number
+    }
+    if ([WorkspaceProbe]::IsWindowEnabled($plus)) { throw 'The sixth pin was not prevented.' }
+    $hash = (Get-FileHash -LiteralPath $second).Hash
+    Click-Row $pins 0
+    if ((Wait-ForDocument $second).MainWindowHandle -ne $Window) { throw 'Pinned file did not open in the current editor.' }
+    $deadline = [DateTime]::UtcNow.AddSeconds(5)
+    do {
+        $rows = for ($r=0; $r -lt (Count-Rows $open); $r++) { Row-Text $open $r }
+        $firstRow = -1
+        for ($r=0; $r -lt $rows.Count; $r++) {
+            if ($rows[$r].Contains($first)) { $firstRow = $r; break }
+        }
+        if ($firstRow -ge 0 -and ($rows -join "\n").Contains($second)) { break }
+        Start-Sleep -Milliseconds 20
+    } while ([DateTime]::UtcNow -lt $deadline)
+    if ($firstRow -lt 0 -or !($rows -join "\n").Contains($second)) { throw 'Open files did not list both documents.' }
+    $active = [WorkspaceProbe]::SendMessage($open, 0x0188, 0, 0).ToInt32()
+    if ($active -lt 0 -or !(Row-Text $open $active).Contains($second)) { throw 'The active tab is not selected in Open files.' }
+    Click-Row $open $firstRow
+    if ((Wait-ForDocument $first).MainWindowHandle -ne $Window -or (Get-FileHash -LiteralPath $second).Hash -ne $hash) {
+        throw 'The open-file list failed to activate the original file without modifying the pinned source.'
+    }
+    # Read the local settings independently. ASCII UTF-16 code units also protect
+    # the Korean path when the Windows system code page cannot represent it.
+    $ini = Get-Content -LiteralPath (Join-Path $CacheDirectory 'plugins/config/SASOutline.ini') -Raw
+    $expected = -join ($second.ToCharArray() | ForEach-Object { '{0:X4}' -f [int]$_ })
+    if ($ini -notmatch [regex]::Escape("File1=$expected")) { throw 'The shortcut did not persist in the local settings.' }
+    [WorkspaceProbe]::SendMessage([WorkspaceProbe]::GetDlgItem($panel,175), 0x00F5, 0, 0) | Out-Null
+    [WorkspaceProbe]::SendMessage([WorkspaceProbe]::GetDlgItem($panel,178), 0x00F5, 0, 0) | Out-Null
+    Write-Host 'File navigation passed: local Unicode path, invalid/duplicate rejection, five-pin limit, one-click open, active tab switch and local persistence.'
+}
+function Assert-PinsRestored([IntPtr]$Window) {
+    $panel = [WorkspaceProbe]::FindOutline($Window)
+    $pins = [WorkspaceProbe]::GetDlgItem($panel,177)
+    $count = [WorkspaceProbe]::SendMessage($pins, 0x018B, 0, 0).ToInt32()
+    $text = [Text.StringBuilder]::new(8192)
+    [WorkspaceProbe]::ReadText($pins, 0x0189, 0, $text) | Out-Null
+    if ($count -ne 5 -or !$text.ToString().Contains($second)) { throw 'The pinned paths did not survive restart.' }
+    Write-Host 'Five local SAS paths restored after a normal restart.'
+}
+
 Start-Process -FilePath $Launcher -ArgumentList ('"' + $first + '"')
 $original = Wait-ForDocument $first
 $window = $original.MainWindowHandle
@@ -789,6 +895,15 @@ try {
         Assert-SectionTyping $view -FirstLine
         Assert-SectionTyping $view
         Assert-LargeSectionTyping $window $view
+        Assert-FileNavigation $window
+        $original.CloseMainWindow() | Out-Null
+        if (!$original.WaitForExit(15000)) { throw 'The file navigation editor could not close normally.' }
+        Start-Process -FilePath $Launcher -ArgumentList ('"' + $first + '"')
+        $reopened = Wait-ForDocument $first
+        try { Assert-PinsRestored $reopened.MainWindowHandle } finally {
+            $reopened.CloseMainWindow() | Out-Null
+            if (!$reopened.WaitForExit(15000)) { throw 'The reopened editor did not close normally.' }
+        }
         return
     }
     $deepBlack = $true
@@ -860,8 +975,11 @@ try {
     Assert-MarkdownTab $original $markdown
     Start-Process -FilePath $Launcher -ArgumentList ('"' + $longExtension + '"')
     Assert-MarkdownTab $original $longExtension
+    Start-Process -FilePath $Launcher -ArgumentList ('"' + $first + '"')
+    [void](Wait-ForDocument $first)
+    Assert-FileNavigation $window
 } finally {
-    $original.CloseMainWindow() | Out-Null
+    if (!$original.HasExited) { $original.CloseMainWindow() | Out-Null }
 }
 if (!$original.WaitForExit(15000)) { throw 'The test editor did not finish saving its session.' }
 $session = [xml](Get-Content -LiteralPath (Join-Path $CacheDirectory 'session.xml') -Raw -Encoding UTF8)

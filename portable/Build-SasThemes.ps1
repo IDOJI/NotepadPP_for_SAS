@@ -24,6 +24,7 @@ $sas.SelectSingleNode('WordsStyle[@styleID="7"]').SetAttribute('fgColor', 'FFE2A
 $blackDefault = $black.SelectSingleNode('/NotepadPlus/GlobalStyles/WidgetStyle[@name="Default Style"]')
 $blackDefault.SetAttribute('fontName', 'D2Coding')
 $blackDefault.SetAttribute('fontSize', '12')
+Set-WidgetStyle $black 'Inactive tabs' ($blackDefault.GetAttribute('fgColor')) ''
 $black.Save($blackPath)
 
 foreach ($theme in (Get-Content -LiteralPath $PaletteFile -Raw -Encoding UTF8 | ConvertFrom-Json)) {
@@ -53,7 +54,7 @@ foreach ($theme in (Get-Content -LiteralPath $PaletteFile -Raw -Encoding UTF8 | 
     Set-WidgetStyle $document 'White space symbol' $theme.muted ''
     Set-WidgetStyle $document 'Active tab text' $theme.text ''
     Set-WidgetStyle $document 'Active tab focused indicator' $theme.accent ''
-    Set-WidgetStyle $document 'Inactive tabs' $theme.muted $theme.sidebar
+    Set-WidgetStyle $document 'Inactive tabs' $theme.text $theme.sidebar
 
     $colors = @{
         0 = $theme.text; 1 = $theme.comment; 2 = $theme.comment; 3 = $theme.comment
