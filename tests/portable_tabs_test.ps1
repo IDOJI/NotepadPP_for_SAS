@@ -167,16 +167,15 @@ public static class WorkspaceProbe {
         if (!PostMessage(panel, 0x007B, list, (IntPtr)position))
             throw new Exception("Could not request the list context menu.");
     }
-    public static bool DialogHasText(IntPtr dialog, string expected) {
-        bool found = false;
+    public static string DialogContents(IntPtr dialog) {
+        var contents = new StringBuilder();
         EnumChildWindows(dialog, (child, unused) => {
             var label = new StringBuilder(8192);
             ReadText(child, 0x000D, (IntPtr)label.Capacity, label);
-            if (!label.ToString().Contains(expected)) return true;
-            found = true;
-            return false;
+            contents.Append("[").Append(label).Append("] ");
+            return true;
         }, IntPtr.Zero);
-        return found;
+        return contents.ToString();
     }
     public static string VisibleWindows(IntPtr editor) {
         uint editorPid;
@@ -210,6 +209,17 @@ public static class WorkspaceProbe {
             return false;
         }, IntPtr.Zero);
         return menu;
+    }
+    public static void ClickControl(IntPtr control) {
+        Rect bounds;
+        if (!IsWindowVisible(control) || !IsWindowEnabled(control) ||
+            !GetWindowRect(control, out bounds) || bounds.Right <= bounds.Left || bounds.Bottom <= bounds.Top)
+            throw new Exception("The dialog button is not ready.");
+        if (!SetCursorPos((bounds.Left + bounds.Right) / 2, (bounds.Top + bounds.Bottom) / 2))
+            throw new Exception("Could not target the dialog button.");
+        System.Threading.Thread.Sleep(100);
+        mouse_event(2, 0, 0, 0, UIntPtr.Zero);
+        mouse_event(4, 0, 0, 0, UIntPtr.Zero);
     }
     public static void ChoosePopupRow(IntPtr menu, int row, int count) {
         Rect bounds;
@@ -1000,9 +1010,18 @@ function Assert-FileNavigation([IntPtr]$Window) {
     $newHash = (Get-FileHash -LiteralPath $newPath).Hash
     Choose-Context 1 0
     $d = Wait-Dialog 'Pinned SAS file'
-    if (![WorkspaceProbe]::DialogHasText($d, $oldPath)) { throw 'Show full path displayed an incorrect path.' }
-    $ok = [WorkspaceProbe]::GetDlgItem($d,1)
-    if (!$ok.ToInt64() -or ![WorkspaceProbe]::PostMessage($ok, 0x00F5, 0, 0)) { throw 'Could not click the native message box OK button.' }
+    $deadline = [DateTime]::UtcNow.AddSeconds(5)
+    do {
+        $contents = [WorkspaceProbe]::DialogContents($d)
+        $ok = [WorkspaceProbe]::GetDlgItem($d,1)
+        if ($ok.ToInt64() -and [WorkspaceProbe]::IsWindowVisible($ok) -and
+            $contents.IndexOf($oldPath, [StringComparison]::OrdinalIgnoreCase) -ge 0) { break }
+        Start-Sleep -Milliseconds 30
+    } while ([DateTime]::UtcNow -lt $deadline)
+    if (!$ok.ToInt64() -or $contents.IndexOf($oldPath, [StringComparison]::OrdinalIgnoreCase) -lt 0) {
+        throw "Show full path did not show the expected path and OK button: $contents (expected $oldPath)."
+    }
+    [WorkspaceProbe]::ClickControl($ok)
     $deadline = [DateTime]::UtcNow.AddSeconds(5)
     while ([WorkspaceProbe]::IsWindowVisible($d) -or ![WorkspaceProbe]::IsWindowEnabled($Window)) {
         if ([DateTime]::UtcNow -ge $deadline) { throw "Show full path did not dismiss: $([WorkspaceProbe]::VisibleWindows($Window))" }
@@ -1208,6 +1227,9 @@ try {
         if ($mode.darkTabUseTheme -ne 'yes') { throw 'Fresh dark themes do not enable their tab colors.' }
         Assert-NavigationTheme $window 'Deep Black'
     }
+} catch {
+    Write-Host "::error::Original editor test failure: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)"
+    throw
 } finally {
     if (!$original.HasExited) { Close-NavigationEditor $original $window }
 }
