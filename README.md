@@ -10,7 +10,9 @@ Run the EXE and open a `.sas` file, or choose **SAS > Open Example** to try the 
 
 ## macOS
 
-SAS Editor runs on Intel and Apple silicon Macs with macOS 13 or later. [Download the macOS app](https://github.com/IDOJI/NotepadPP_for_SAS/releases/latest/download/SASEditor-macOS.zip)
+SAS Editor runs on Intel and Apple silicon Macs with macOS 13 or later. [Download the latest published macOS app](https://github.com/IDOJI/NotepadPP_for_SAS/releases/latest/download/SASEditor-macOS.zip)
+
+The macOS source version **1.0.1** adds [Korean CP949 and EUC-KR support](USAGE.md#macos).
 
 ## Build from source
 

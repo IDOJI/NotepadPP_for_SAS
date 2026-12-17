@@ -172,7 +172,11 @@ See [README.md](README.md) for building and installing the plugin.
 
 ## macOS
 
-Open one or more `.sas` files with **File > Open**. macOS can group document windows into tabs using the **Window** menu and your tab preferences. The editor reads UTF-8 and BOM-marked UTF-16 and retains the opened file’s byte-order mark when saving.
+Open one or more `.sas` files with **File > Open**. macOS can group document windows into tabs using the **Window** menu and your tab preferences.
+
+SAS Editor 1.0.1 opens UTF-8 and UTF-16 files with a byte-order mark. For files without a mark, it tries UTF-8 first, then Korean Windows CP949, which includes common EUC-KR text. New documents use UTF-8.
+
+Save and autosave keep the detected encoding, byte-order mark and line endings. If you add a character that CP949 cannot represent, the editor stops the save and identifies the character and line. Replace the character and save again. Your changes stay in the editor until you save or discard them.
 
 - **View > Appearance** switches between SAS Light, Dark, Dawn, Sand, and Forest and remembers the choice.
 - **Outline** uses comments such as `/* # Section */` and `/* ## Subsection */`. The filter matches titles and shows each matching item’s ancestry. Clear the filter before dragging headings to reorder sections, or drop a hash heading on another hash heading to nest it. Right-click a heading to copy its code.

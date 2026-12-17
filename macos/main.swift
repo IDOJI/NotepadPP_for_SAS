@@ -87,7 +87,57 @@ final class SASAppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
+private func verifySourceFiles() throws {
+    @discardableResult
+    func roundTrip(_ bytes: Data, _ expected: String) throws -> SASSourceFile {
+        let file = try SASSourceFile(data: bytes)
+        precondition(file.text.utf8.elementsEqual(expected.utf8))
+        let saved = try file.data(for: file.text)
+        precondition(saved == bytes)
+        return file
+    }
+
+    let unicode = "/* 한글🙂 */\r\n"
+    let utf8 = Data(unicode.utf8)
+    let newFile = try SASSourceFile().data(for: unicode)
+    precondition(newFile == utf8)
+    try roundTrip(Data(), "")
+    let ascii = try roundTrip(Data("run;\n".utf8), "run;\n")
+    let asUTF8 = try ascii.data(for: "/* 한글 */\n")
+    precondition(asUTF8 == Data("/* 한글 */\n".utf8))
+    try roundTrip(Data([0xC2, 0xA9]), "©") // Also a valid CP949 pair, but UTF-8 takes priority.
+    try roundTrip(utf8, unicode)
+    try roundTrip(Data([0xEF, 0xBB, 0xBF]) + utf8, unicode)
+    try roundTrip(Data([0xFF, 0xFE]) + unicode.data(using: .utf16LittleEndian)!, unicode)
+    try roundTrip(Data([0xFE, 0xFF]) + unicode.data(using: .utf16BigEndian)!, unicode)
+
+    let hangul = Data([0xC7, 0xD1, 0xB1, 0xDB]) // 한글 in EUC-KR and CP949
+    let bytes = Data("/* # ".utf8) + hangul + Data(" */\r\n".utf8)
+    let korean = try roundTrip(bytes, "/* # 한글 */\r\n")
+    precondition(Analysis.parse(korean.text).sections.first?.title == "한글")
+    let mixed = try roundTrip(bytes + Data("run;\n".utf8), korean.text + "run;\n")
+    let mixedEdit = try mixed.data(for: mixed.text + "quit;")
+    precondition(mixedEdit == bytes + Data("run;\nquit;".utf8))
+    let edited = try korean.data(for: korean.text + "/* 갂 */\n")
+    precondition(edited == bytes + Data("/* ".utf8) + Data([0x81, 0x41]) + Data(" */\r\n".utf8))
+    try roundTrip(edited, korean.text + "/* 갂 */\r\n")
+    do {
+        _ = try korean.data(for: korean.text + "🙂")
+        preconditionFailure("Unsupported characters must prevent a CP949 save")
+    } catch let error as CocoaError where error.code == .fileWriteInapplicableStringEncoding {
+        precondition(error.localizedDescription.contains("U+1F642") && error.localizedDescription.contains("line 2"))
+    }
+
+    for bad in [Data([0x81]), Data([0x41, 0]), Data([0xEF, 0xBB, 0xBF]) + hangul, Data([0xFF, 0xFE, 0x41])] {
+        do {
+            _ = try SASSourceFile(data: bad)
+            preconditionFailure("Accepted malformed source")
+        } catch let error as CocoaError where error.code == .fileReadInapplicableStringEncoding {}
+    }
+}
+
 func runSelfTest() throws {
+    try verifySourceFiles()
     precondition(Theme.all.map(\.id) == ["light", "dark", "dawn", "sand", "forest"])
     guard let fixture = Bundle.main.url(forResource: "macOS Example", withExtension: "sas") else {
         preconditionFailure("Example source is missing")
@@ -110,7 +160,7 @@ func runSelfTest() throws {
     }
     precondition(tableKeywords.map(\.range.location) == [sql.range(of: "TABLE TABLE.out").location])
     precondition(Analysis.parse("/* # First */\n/* ## Child */\n/* # Last */").sections.first?.children.count == 1)
-    print("SAS Editor verified five bundled themes, outline hierarchy, contextual syntax and Unicode offsets.")
+    print("SAS Editor verified file encodings, five bundled themes, outline hierarchy, contextual syntax and Unicode offsets.")
 }
 
 if CommandLine.arguments.contains("--self-test") {
