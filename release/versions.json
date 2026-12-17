@@ -2,6 +2,14 @@
   "product": "Notepad++ for SAS Portable (Windows x64)",
   "versions": [
     {
+      "version": "3.02",
+      "date": "2026-12-17",
+      "changes": [
+        "Smart semicolon completes a standalone SAS macro invocation when Enter is pressed after its closing parenthesis, including multiline calls.",
+        "Preserve existing semicolons, incomplete argument lists, expressions, macro functions, comments and strings. Smart semicolon Off still disables automatic terminators."
+      ]
+    },
+    {
       "version": "3.01",
       "date": "2026-12-14",
       "changes": [
