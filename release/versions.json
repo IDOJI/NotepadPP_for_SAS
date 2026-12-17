@@ -2,6 +2,16 @@
   "product": "Notepad++ for SAS Portable (Windows x64)",
   "versions": [
     {
+      "version": "3.04",
+      "date": "2026-12-17",
+      "changes": [
+        "Add an Open files list to the SAS outline showing all open tabs and the active document. Click a file to switch to its tab; collapse either file section to reclaim space.",
+        "Pin up to five existing local SAS files through the + path-entry dialog. Open them with a single click, show or change their path, or unpin without deleting the file. Shortcuts persist locally, including Unicode paths.",
+        "Improve default horizontal tab size, active-tab indication, and inactive-tab color contrast in the bundled themes; preserve migrated personal theme settings.",
+        "Add native Windows checks for path validation, context-menu actions, original-file integrity, restart persistence, and themed file navigation. Retain the Smart semicolon and existing editor regression checks."
+      ]
+    },
+    {
       "version": "3.03",
       "date": "2026-12-17",
       "changes": [
