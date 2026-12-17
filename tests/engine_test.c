@@ -130,7 +130,39 @@ static void statement_enter(void) {
         {"/*\n%put OK", "", NULL, 1},
         {"data x; datalines;\n%put OK", "", NULL, 1},
         {"set work.source", "", "\r\n", 1},
-        {"set work.source", "", ";\r\n", 2}
+        {"set work.source", "", ";\r\n", 2},
+        {"%TFL_SECTION(TYPE=TABLE, LEVEL=1, START=1)", "", ";\r\n", 1},
+        {"\t%tfl_section(TYPE=TABLE, LEVEL=1, START=1)", "", ";\r\n\t", 1},
+        {"%DO_MOCK_UP()", "", ";\r\n", 1},
+        {"%CAT(x)", "", ";\r\n", 2},
+        {"%CAT(x)", "", "\r\n", 0},
+        {"%CAT(x);", "", "\r\n", 1},
+        {"%CAT(x)", " ;", "\r\n", 1},
+        {"%CAT(x)", "\r\n;", "\r\n", 1},
+        {"%CAT(x)  ", "", ";\r\n", 1},
+        {"%CAT(x)", " more", "\r\n", 1},
+        {"%CAT(x)", "\r\nproc print; run;", ";\r\n", 1},
+        {"%CAT(x)\r\n%CAT(y)", "", ";\r\n", 1},
+        {"  %CAT(\r\n    x=1,\r\n    y=2\r\n  )", "", ";\r\n  ", 1},
+        {"%CAT(nested=%inner(1), label='a)b', masked=%str(a;b))", "", ";\r\n", 1},
+        {"%CAT(x /* ) */)", "", ";\r\n", 1},
+        {"%CAT(x", "", "\r\n", 1},
+        {"%CAT(\r\n    %inner(x)", "", "\r\n    ", 1},
+        {"%CAT(x)", ")", "\r\n", 1},
+        {"%CAT(x))", "", "\r\n", 1},
+        {"%CAT(x); %CAT(y)", "", "\r\n", 1},
+        {"x=%CAT(x)", "", "\r\n", 1},
+        {"x=\r\n    %CAT(x)", "", "\r\n    ", 1},
+        {"x=(1;\r\n    %CAT(x)", "", "\r\n    ", 1},
+        {"%let result=\r\n    %CAT(x)", "", "\r\n    ", 1},
+        {"%if &x. %then %CAT(x)", "", "\r\n", 1},
+        {"%macro cat(x)", "", "\r\n", 1},
+        {"%sysfunc(today())", "", "\r\n", 1},
+        {"%qscan(a b, 1)", "", "\r\n", 1},
+        {"%str(%CAT(x))", "", "\r\n", 1},
+        {"/* %CAT(x)", "", NULL, 1},
+        {"x='%CAT(x)", "", NULL, 1},
+        {"data x; datalines;\r\n%CAT(x)", "", NULL, 1}
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
         char source[256];
@@ -418,7 +450,7 @@ int main(void) {
     d = parse("proc means data=test"); check(sa_enter(&d, d.length, "\n", spaces4, 1, 1, &e) && !strcmp(e.text, "\n"), "multiline PROC never terminated automatically"); sa_edit_free(&e); sa_free(&d);
     d = parse("set first"); check(sa_enter(&d, d.length, "\n", spaces4, 1, 1, &e) && !strcmp(e.text, "\n"), "safe mode preserves multiline SET"); sa_edit_free(&e);
     check(sa_enter(&d, d.length, "\n", spaces4, 1, 2, &e) && !strcmp(e.text, ";\n"), "aggressive mode is opt-in"); sa_edit_free(&e); sa_free(&d);
-    d = parse("%CAT(x)"); check(sa_enter(&d, d.length, "\n", spaces4, 1, 2, &e) && !strcmp(e.text, "\n"), "macro invocation has no automatic semicolon"); sa_edit_free(&e); sa_free(&d);
+    d = parse("%CAT(x)"); check(sa_enter(&d, d.length, "\n", spaces4, 1, 1, &e) && !strcmp(e.text, ";\n"), "standalone macro invocation receives a semicolon in Safe mode"); sa_edit_free(&e); sa_free(&d);
     d = parse("  %macro test;"); check(sa_enter(&d, d.length, "\n", spaces4, 1, 1, &e) && !strcmp(e.text, "\n    \n  %MEND test;") && e.caret == 5, "macro closer is uppercase and preserves name indent and cursor"); sa_edit_free(&e); sa_free(&d);
     d = parse("do;\nend;"); check(sa_enter(&d, 3, "\n", spaces4, 1, 1, &e) && !strstr(e.text, "END;"), "existing matching closer not duplicated"); sa_edit_free(&e); sa_free(&d);
     d = parse("%if x %then %do;"); check(sa_enter(&d, d.length, "\r", spaces2, 1, 1, &e) && !strcmp(e.text, "\r  \r%END;"), "conditional macro DO completion"); sa_edit_free(&e); sa_free(&d);

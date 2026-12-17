@@ -83,6 +83,8 @@ The plugin also offers optional editing aids. Select text and press **Ctrl+Shift
 
 On Windows, the default **Smart semicolon** setting adds `;` when you press **Enter** at the end of a complete single-line `%PUT`, `%LET`, `LIBNAME libref "path"`, `FILENAME fileref "path"`, or `ODS RTF CLOSE` statement. For `FILENAME`, the optional `DISK` keyword can precede the quoted path. Select **Off** in **Settings** to disable automatic semicolons.
 
+The same setting completes standalone macro calls, for example `%TFL_SECTION(TYPE=TABLE, LEVEL=1, START=1)` becomes `%TFL_SECTION(TYPE=TABLE, LEVEL=1, START=1);` when you press **Enter** after the closing parenthesis. Multiline calls are completed only after the outer closing parenthesis. Existing semicolons, macro functions such as `%SYSFUNC`, calls inside expressions, and unfinished argument lists are not changed. One Undo removes the inserted semicolon and newline together.
+
 In a call such as `%CHECK_SUBJID(BASE=TEMP.ADSL_CT, DATA=RAW.PM, VISIT=1)`, all three argument names use the theme’s identifier style. The dataset names and numeric value keep their own colors.
 
 In a SAS file, type `%ma` and select **%MACRO** using the arrow keys and **Tab / Enter**, or click the candidate. On an otherwise empty line this inserts:

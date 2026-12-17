@@ -732,6 +732,33 @@ static size_t copy_line_indent(const SaDoc *d, size_t pos, char *indent, size_t 
     span(d->text, line, first, indent, capacity);
     return first;
 }
+/* Match the final ')' to its own macro call, even across argument lines.
+   Reuse the lexer's distinction between invocation and macro expressions. */
+static int macro_call_needs_semicolon(const SaDoc *d, size_t end, size_t pos) {
+    int last, caller, depth = 0;
+    char indent[201];
+    if (!end || d->incomplete || !at_line_end(d, pos)) return 0;
+    last = token_starting_at_or_before(d, end - 1);
+    if (!sa_token_is(d, last, ")") || d->tokens[last].end != end ||
+        sa_token_is(d, next_code(d, last), ";")) return 0;
+    for (int t = last; t >= 0; --t) {
+        if (!d->tokens[t].closed || d->tokens[t].kind == SA_DATA || sa_token_is(d, t, ";")) return 0;
+        if (sa_token_is(d, t, ")")) ++depth;
+        else if (sa_token_is(d, t, "(") && --depth == 0) {
+            caller = previous_code(d, t);
+            if (caller < 0 || d->tokens[caller].kind != SA_MACWORD ||
+                !d->tokens[caller].statement_entry || !macro_parameter_list(d, caller) ||
+                copy_line_indent(d, d->tokens[caller].start, indent, sizeof(indent)) != d->tokens[caller].start) return 0;
+            /* A semicolon inside an unfinished expression must not make a
+               nested call look like the beginning of a standalone statement. */
+            for (int b = 0; b < d->nb; ++b)
+                if (d->blocks[b].kind == SA_PAREN && d->blocks[b].open < caller &&
+                    (d->blocks[b].close < 0 || d->blocks[b].close >= caller)) return 0;
+            return 1;
+        }
+    }
+    return 0;
+}
 int sa_enter(const SaDoc *d, size_t pos, const char *eol, SaIndent settings, int structure, int semicolon, SaEdit *out) {
     size_t end = pos, i; char indent[201], close[180] = "", *s; int t = -1, b = -1, semi = 0, extra = 0, j;
     memset(out, 0, sizeof(*out)); if (pos > d->length) return 0;
@@ -741,6 +768,7 @@ int sa_enter(const SaDoc *d, size_t pos, const char *eol, SaIndent settings, int
     if (sa_context(d, pos) && !semi) return 0;
     while (end > i && white(d->text[end - 1])) --end;
     if (semicolon && !semi) semi = statement_needs_semicolon(d, i, end, pos, semicolon == 2);
+    if (semicolon && !semi && end > i) semi = macro_call_needs_semicolon(d, end, pos);
     for (j = 0; j < d->nt; ++j) if (d->tokens[j].end <= end && d->tokens[j].start >= i && d->tokens[j].kind < SA_STRING) t = j;
     if (structure && t > 0 && d->tokens[t].end == end && d->tokens[t].kind == SA_WORD &&
         d->tokens[t - 1].start == i && d->tokens[t - 1].statement_entry && sa_token_is(d, t - 1, "PROC") &&

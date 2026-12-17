@@ -278,6 +278,17 @@ int main(void) {
     buffer_text("x='it''s';"); caret = anchor = 5; type("'"); check(!strcmp(text, "x='it'''s';"), "manual quote in existing string is not swallowed");
     buffer_text("/* comment "); type("("); check(!strcmp(text, "/* comment ("), "no pair inserted inside block comment");
     buffer_text("run"); type("\r"); check(!strcmp(text, "run;\n"), "Enter inserts safe semicolon");
+    buffer_text(""); type("%TFL_SECTION(TYPE=TABLE, LEVEL=1, START=1)"); baseline = groups;
+    type("\r"); check(!strcmp(text, "%TFL_SECTION(TYPE=TABLE, LEVEL=1, START=1);\n") && caret == strlen(text),
+        "Enter terminates a manually typed standalone macro invocation");
+    check(groups == baseline + 1 && !depth && !strcmp(undo_text, "%TFL_SECTION(TYPE=TABLE, LEVEL=1, START=1)"),
+        "macro terminator and newline are one undo action");
+    type("\r"); check(!strcmp(text, "%TFL_SECTION(TYPE=TABLE, LEVEL=1, START=1);\n\n"), "second Enter never duplicates the terminator");
+    buffer_text("%CAT(\n    x=1\n)"); type("\r"); check(!strcmp(text, "%CAT(\n    x=1\n);\n"), "multiline macro receives a terminator only after the closing parenthesis");
+    buffer_text("%CAT(x);"); type("\r"); check(!strcmp(text, "%CAT(x);\n"), "existing macro semicolon is preserved");
+    buffer_text("x=%CAT(x)"); type("\r"); check(!strcmp(text, "x=%CAT(x)\n"), "a macro in a SAS expression is not terminated");
+    buffer_text("%SYSFUNC(today())"); type("\r"); check(!strcmp(text, "%SYSFUNC(today())\n"), "a macro function is not terminated");
+    buffer_text("%CAT(x)"); caret = anchor = strlen(text) - 1; type("\r"); check(!strchr(text, ';'), "Enter inside a macro's parentheses does not insert a terminator");
     buffer_text("");
     type("%PUT NOTE: [RTF RAW] &FILE_RTF_RAW.\r"
          "%LET FILE_RTF_RAW = &PATH_PROJECT.&FILE_STEM.&RTF_OUTPUT_SUFFIX.\\_RAW\\.rtf\r"
@@ -415,7 +426,10 @@ int main(void) {
           SendDlgItemMessageW(settings, 302, BM_SETCHECK, BST_CHECKED, 0); SendMessageW(settings, WM_COMMAND, 332, 0);
           SendDlgItemMessageW(settings, 304, BM_SETCHECK, BST_UNCHECKED, 0); SendMessageW(settings, WM_COMMAND, 332, 0);
           buffer_text(""); type("%ma"); check(!popup, "disabling keyword completion also suppresses immediate builtin macro suggestions");
-          SendDlgItemMessageW(settings, 304, BM_SETCHECK, BST_CHECKED, 0); SendMessageW(settings, WM_COMMAND, 332, 0); }
+          SendDlgItemMessageW(settings, 304, BM_SETCHECK, BST_CHECKED, 0); SendMessageW(settings, WM_COMMAND, 332, 0);
+          SendDlgItemMessageW(settings, 330, CB_SETCURSEL, 0, 0); SendMessageW(settings, WM_COMMAND, 332, 0);
+          buffer_text("%CAT(x)"); type("\r"); check(!strcmp(text, "%CAT(x)\n"), "Smart semicolon Off disables macro terminators");
+          SendDlgItemMessageW(settings, 330, CB_SETCURSEL, 1, 0); SendMessageW(settings, WM_COMMAND, 332, 0); }
     }
     buffer_text("%let output=abc;\n%put &output;"); caret = anchor = strlen(text) - 2; sa_assist_definition(); check(jump_line == 0, "macro variable definition navigation"); sa_assist_references(); check(SendDlgItemMessageW(panel, 203, LB_GETCOUNT, 0, 0) == 2, "definition and reference results");
     buffer_text("%macro X; data a; run; proc print; run; %mend;"); sa_assist_structure(); check(SendDlgItemMessageW(panel, 203, LB_GETCOUNT, 0, 0) == 3, "DATA PROC macro structure index");
