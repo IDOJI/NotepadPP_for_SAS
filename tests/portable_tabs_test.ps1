@@ -167,6 +167,23 @@ public static class WorkspaceProbe {
         if (!PostMessage(panel, 0x007B, list, (IntPtr)position))
             throw new Exception("Could not request the list context menu.");
     }
+    public static string VisibleWindows(IntPtr editor) {
+        uint editorPid;
+        GetWindowThreadProcessId(editor, out editorPid);
+        var info = new StringBuilder();
+        EnumWindows((window, unused) => {
+            uint pid;
+            GetWindowThreadProcessId(window, out pid);
+            if (pid != editorPid || !IsWindowVisible(window)) return true;
+            var title = new StringBuilder(256);
+            var name = new StringBuilder(64);
+            GetWindowText(window, title, title.Capacity);
+            GetClassName(window, name, name.Capacity);
+            info.AppendFormat("[{0}: {1}: enabled={2}] ", name, title, IsWindowEnabled(window));
+            return true;
+        }, IntPtr.Zero);
+        return info.ToString();
+    }
     public static IntPtr FindPopupMenu(IntPtr editor) {
         uint editorPid;
         GetWindowThreadProcessId(editor, out editorPid);
@@ -1046,6 +1063,21 @@ function Assert-NavigationTheme([IntPtr]$Window, [string]$Name) {
     if ($contrast -lt 4.5) { throw "$Name inactive tab contrast was $contrast." }
     Write-Host "$Name navigation rendered with themed surfaces, non-overlapping lists, and inactive tab palette contrast $([Math]::Round($contrast,2)):1."
 }
+function Close-NavigationEditor($Editor, [IntPtr]$Window) {
+    # The process object may still cache a modal dialog as its main window.
+    # Close the known main editor HWND using the normal WM_CLOSE path.
+    $deadline = [DateTime]::UtcNow.AddSeconds(5)
+    while (![WorkspaceProbe]::IsWindowEnabled($Window)) {
+        if ([DateTime]::UtcNow -ge $deadline) {
+            throw "Editor remained disabled: $([WorkspaceProbe]::VisibleWindows($Window))"
+        }
+        Start-Sleep -Milliseconds 20
+    }
+    if (![WorkspaceProbe]::PostMessage($Window, 0x0010, 0, 0)) { throw 'Could not send the editor its normal Close message.' }
+    if (!$Editor.WaitForExit(15000)) {
+        throw "Editor did not close normally: $([WorkspaceProbe]::VisibleWindows($Window))"
+    }
+}
 function Assert-PinsRestored([IntPtr]$Window) {
     $panel = [WorkspaceProbe]::FindOutline($Window)
     $pins = [WorkspaceProbe]::GetDlgItem($panel,177)
@@ -1071,8 +1103,7 @@ try {
         Assert-SectionTyping $view
         Assert-LargeSectionTyping $window $view
         Assert-FileNavigation $window
-        $original.CloseMainWindow() | Out-Null
-        if (!$original.WaitForExit(15000)) { throw 'The file navigation editor could not close normally.' }
+        Close-NavigationEditor $original $window
         Start-Process -FilePath $Launcher -ArgumentList ('"' + $first + '"')
         $reopened = Wait-ForDocument $first
         try { Assert-PinsRestored $reopened.MainWindowHandle } finally {
@@ -1160,7 +1191,7 @@ try {
         Assert-NavigationTheme $window 'Deep Black'
     }
 } finally {
-    if (!$original.HasExited) { $original.CloseMainWindow() | Out-Null }
+    if (!$original.HasExited) { Close-NavigationEditor $original $window }
 }
 if (!$original.WaitForExit(15000)) { throw 'The test editor did not finish saving its session.' }
 $session = [xml](Get-Content -LiteralPath (Join-Path $CacheDirectory 'session.xml') -Raw -Encoding UTF8)
