@@ -167,6 +167,17 @@ public static class WorkspaceProbe {
         if (!PostMessage(panel, 0x007B, list, (IntPtr)position))
             throw new Exception("Could not request the list context menu.");
     }
+    public static bool DialogHasText(IntPtr dialog, string expected) {
+        bool found = false;
+        EnumChildWindows(dialog, (child, unused) => {
+            var label = new StringBuilder(8192);
+            ReadText(child, 0x000D, (IntPtr)label.Capacity, label);
+            if (!label.ToString().Contains(expected)) return true;
+            found = true;
+            return false;
+        }, IntPtr.Zero);
+        return found;
+    }
     public static string VisibleWindows(IntPtr editor) {
         uint editorPid;
         GetWindowThreadProcessId(editor, out editorPid);
@@ -989,7 +1000,14 @@ function Assert-FileNavigation([IntPtr]$Window) {
     $newHash = (Get-FileHash -LiteralPath $newPath).Hash
     Choose-Context 1 0
     $d = Wait-Dialog 'Pinned SAS file'
-    [WorkspaceProbe]::SendMessage($d, 0x0111, 1, 0) | Out-Null
+    if (![WorkspaceProbe]::DialogHasText($d, $oldPath)) { throw 'Show full path displayed an incorrect path.' }
+    $ok = [WorkspaceProbe]::GetDlgItem($d,1)
+    if (!$ok.ToInt64() -or ![WorkspaceProbe]::PostMessage($ok, 0x00F5, 0, 0)) { throw 'Could not click the native message box OK button.' }
+    $deadline = [DateTime]::UtcNow.AddSeconds(5)
+    while ([WorkspaceProbe]::IsWindowVisible($d) -or ![WorkspaceProbe]::IsWindowEnabled($Window)) {
+        if ([DateTime]::UtcNow -ge $deadline) { throw "Show full path did not dismiss: $([WorkspaceProbe]::VisibleWindows($Window))" }
+        Start-Sleep -Milliseconds 20
+    }
     Choose-Context 1 1
     $d = Wait-Dialog 'Pin a SAS file'
     $field = [WorkspaceProbe]::GetDlgItem($d, 180)
