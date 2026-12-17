@@ -93,7 +93,7 @@ $config=@'
   <History nbMaxFile="10" inSubMenu="no" customLength="-1" />
   <GUIConfigs>
     <GUIConfig name="globalOverride" fg="no" bg="no" font="yes" fontSize="yes" bold="no" italic="no" underline="no" sasFontName="D2Coding" sasFontSize="12" />
-    <GUIConfig name="DarkMode" enable="yes" enableWindowsMode="no" darkThemeName="Deep Black.xml" lightThemeName="SAS Light.xml" />
+    <GUIConfig name="DarkMode" enable="yes" enableWindowsMode="no" darkThemeName="Deep Black.xml" lightThemeName="SAS Light.xml" darkTabUseTheme="yes" lightTabUseTheme="yes" />
     <GUIConfig name="TabBar" dragAndDrop="yes" drawTopBar="yes" drawInactiveTab="yes" reduce="no" closeButton="yes" vertical="no" multiLine="no" hide="no" quitOnEmpty="no" tabCompactLabelLen="0" />
     <GUIConfig name="TaskList">no</GUIConfig>
     <GUIConfig name="MRU">no</GUIConfig>

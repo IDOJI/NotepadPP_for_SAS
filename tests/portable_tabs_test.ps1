@@ -30,6 +30,13 @@ using System.Text;
 public static class WorkspaceProbe {
     [StructLayout(LayoutKind.Sequential)]
     private struct Rect { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Point { public int X, Y; }
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out Rect bounds);
+    [DllImport("user32.dll")] private static extern bool ClientToScreen(IntPtr window, ref Point point);
+    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")] private static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] private static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
     [DllImport("user32.dll")] private static extern bool GetClientRect(IntPtr window, out Rect bounds);
     [DllImport("user32.dll")] private static extern IntPtr GetDC(IntPtr window);
     [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr window, IntPtr dc);
@@ -145,6 +152,76 @@ public static class WorkspaceProbe {
             return false;
         }, IntPtr.Zero);
         return panel;
+    }
+    public static void OpenListMenu(IntPtr editor, IntPtr panel, IntPtr list, int row) {
+        SetForegroundWindow(editor);
+        SendMessage(list, 0x0197, (IntPtr)row, IntPtr.Zero);
+        int top = SendMessage(list, 0x018E, IntPtr.Zero, IntPtr.Zero).ToInt32();
+        int h = SendMessage(list, 0x01A1, IntPtr.Zero, IntPtr.Zero).ToInt32();
+        Point p = new Point { X = 5, Y = (row - top) * h + h / 2 };
+        Rect bounds;
+        if (!GetClientRect(list, out bounds) || h <= 0 || p.Y < 0 || p.Y >= bounds.Bottom)
+            throw new Exception("The context menu target is outside the list.");
+        if (!ClientToScreen(list, ref p)) throw new Exception("Could not locate the context menu target.");
+        int position = (p.X & 65535) | ((p.Y & 65535) << 16);
+        if (!PostMessage(panel, 0x007B, list, (IntPtr)position))
+            throw new Exception("Could not request the list context menu.");
+    }
+    public static IntPtr FindPopupMenu(IntPtr editor) {
+        uint editorPid;
+        GetWindowThreadProcessId(editor, out editorPid);
+        IntPtr menu = IntPtr.Zero;
+        EnumWindows((window, unused) => {
+            uint pid;
+            GetWindowThreadProcessId(window, out pid);
+            if (pid != editorPid || !IsWindowVisible(window)) return true;
+            var name = new StringBuilder(64);
+            GetClassName(window, name, name.Capacity);
+            if (name.ToString() != "#32768") return true;
+            menu = window;
+            return false;
+        }, IntPtr.Zero);
+        return menu;
+    }
+    public static void ChoosePopupRow(IntPtr menu, int row, int count) {
+        Rect bounds;
+        if (!IsWindowVisible(menu) || !GetWindowRect(menu, out bounds) ||
+            bounds.Right <= bounds.Left || bounds.Bottom <= bounds.Top || row < 0 || row >= count)
+            throw new Exception("The visible context menu could not be selected.");
+        int x = (bounds.Left + bounds.Right) / 2;
+        int y = bounds.Top + (bounds.Bottom - bounds.Top) * (2 * row + 1) / (2 * count);
+        if (!SetCursorPos(x, y)) throw new Exception("Could not target the visible menu item.");
+        System.Threading.Thread.Sleep(100);
+        mouse_event(2, 0, 0, 0, UIntPtr.Zero);
+        mouse_event(4, 0, 0, 0, UIntPtr.Zero);
+    }
+    public static bool NavigationLayout(IntPtr panel) {
+        // The two lists need room without obscuring the outline search or tree.
+        int[] ids = { 175, 177, 178, 179, 108, 100 };
+        Rect previous = new Rect();
+        for (int i = 0; i < ids.Length; i++) {
+            IntPtr control = GetDlgItem(panel, ids[i]);
+            Rect current;
+            if (!IsWindowVisible(control) || !GetWindowRect(control, out current) ||
+                current.Right <= current.Left || current.Bottom <= current.Top ||
+                (i > 0 && current.Top < previous.Bottom)) return false;
+            previous = current;
+        }
+        return true;
+    }
+    public static bool HasSurface(IntPtr control, int color) {
+        Rect bounds;
+        if (!IsWindowVisible(control) || !GetClientRect(control, out bounds) ||
+            bounds.Right < 12 || bounds.Bottom < 12) return false;
+        IntPtr dc = GetDC(control);
+        if (dc == IntPtr.Zero) return false;
+        try {
+            int matching = 0;
+            for (int y = 1; y < 6; y++)
+                for (int x = 1; x < 8; x++)
+                    if (GetPixel(dc, bounds.Right * x / 8, bounds.Bottom * y / 6) == color) matching++;
+            return matching >= 5;
+        } finally { ReleaseDC(control, dc); }
     }
     private static double LinearChannel(int value) {
         double channel = (value & 255) / 255.0;
@@ -818,6 +895,28 @@ function Assert-FileNavigation([IntPtr]$Window) {
         } while ([DateTime]::UtcNow -lt $deadline)
         throw 'The + button did not open a path entry dialog.'
     }
+    function Choose-Context([int]$row, [int]$command) {
+        [WorkspaceProbe]::OpenListMenu($Window, $panel, $pins, $row)
+        $deadline = [DateTime]::UtcNow.AddSeconds(5)
+        do {
+            $menu = [WorkspaceProbe]::FindPopupMenu($Window)
+            if ($menu.ToInt64()) {
+                [WorkspaceProbe]::ChoosePopupRow($menu, $command, 3)
+                return
+            }
+            Start-Sleep -Milliseconds 20
+        } while ([DateTime]::UtcNow -lt $deadline)
+        throw 'The pinned-file context menu did not open.'
+    }
+    function Wait-Dialog([string]$caption) {
+        $deadline = [DateTime]::UtcNow.AddSeconds(5)
+        do {
+            $dialog = [WorkspaceProbe]::FindDialog($Window, $caption)
+            if ($dialog.ToInt64()) { return $dialog }
+            Start-Sleep -Milliseconds 20
+        } while ([DateTime]::UtcNow -lt $deadline)
+        throw "Expected context-menu dialog: $caption"
+    }
     function Enter-Pin([IntPtr]$dialog, [string]$path) {
         $field = [WorkspaceProbe]::GetDlgItem($dialog, 180)
         if (!$field.ToInt64()) { throw 'The pin path field is missing.' }
@@ -865,14 +964,87 @@ function Assert-FileNavigation([IntPtr]$Window) {
     if ((Wait-ForDocument $first).MainWindowHandle -ne $Window -or (Get-FileHash -LiteralPath $second).Hash -ne $hash) {
         throw 'The open-file list failed to activate the original file without modifying the pinned source.'
     }
+    # Exercise the native context menu itself, not only the storage helpers.
+    $oldPath = Join-Path $fixture.FullName 'Pinned 2.sas'
+    $oldHash = (Get-FileHash -LiteralPath $oldPath).Hash
+    $newPath = Join-Path $fixture.FullName '변경한 SAS 파일.sas'
+    [IO.File]::WriteAllText($newPath, '/* # Changed shortcut */', [Text.UTF8Encoding]::new($false))
+    $newHash = (Get-FileHash -LiteralPath $newPath).Hash
+    Choose-Context 1 0
+    $d = Wait-Dialog 'Pinned SAS file'
+    [WorkspaceProbe]::SendMessage($d, 0x0111, 1, 0) | Out-Null
+    Choose-Context 1 1
+    $d = Wait-Dialog 'Pin a SAS file'
+    $field = [WorkspaceProbe]::GetDlgItem($d, 180)
+    $pathText = [Text.StringBuilder]::new(8192)
+    [WorkspaceProbe]::ReadText($field, 0x000D, $pathText.Capacity, $pathText) | Out-Null
+    if ($pathText.ToString() -cne $oldPath) { throw 'Change path did not prefill the existing shortcut.' }
+    [WorkspaceProbe]::SendText($field, 0x000C, 0, $newPath) | Out-Null
+    [WorkspaceProbe]::SendMessage($d, 0x0111, 2, 0) | Out-Null
+    if (!(Row-Text $pins 1).Contains($oldPath)) { throw 'Cancel changed the registered path.' }
+    Choose-Context 1 1
+    $d = Wait-Dialog 'Pin a SAS file'
+    Enter-Pin $d $newPath
+    Wait-Rows $pins 5
+    $deadline = [DateTime]::UtcNow.AddSeconds(5)
+    while (!(Row-Text $pins 1).Contains($newPath)) {
+        if ([DateTime]::UtcNow -ge $deadline) { throw 'The path was not updated.' }
+        Start-Sleep -Milliseconds 20
+    }
+    Choose-Context 1 2
+    Wait-Rows $pins 4
+    if ((Get-FileHash -LiteralPath $oldPath).Hash -ne $oldHash -or
+        (Get-FileHash -LiteralPath $newPath).Hash -ne $newHash -or
+        ![WorkspaceProbe]::IsWindowEnabled($plus)) { throw 'Unpin changed a source file or did not free a slot.' }
+    $d = Open-PinDialog
+    Enter-Pin $d $newPath
+    Wait-Rows $pins 5
+    Write-Host 'Native context menu passed: show path, change path, cancel, unpin without deleting, and reuse the freed slot.'
     # Read the local settings independently. ASCII UTF-16 code units also protect
     # the Korean path when the Windows system code page cannot represent it.
     $ini = Get-Content -LiteralPath (Join-Path $CacheDirectory 'plugins/config/SASOutline.ini') -Raw
     $expected = -join ($second.ToCharArray() | ForEach-Object { '{0:X4}' -f [int]$_ })
     if ($ini -notmatch [regex]::Escape("File1=$expected")) { throw 'The shortcut did not persist in the local settings.' }
-    [WorkspaceProbe]::SendMessage([WorkspaceProbe]::GetDlgItem($panel,175), 0x00F5, 0, 0) | Out-Null
-    [WorkspaceProbe]::SendMessage([WorkspaceProbe]::GetDlgItem($panel,178), 0x00F5, 0, 0) | Out-Null
+    $pinHeader = [WorkspaceProbe]::GetDlgItem($panel,175)
+    $openHeader = [WorkspaceProbe]::GetDlgItem($panel,178)
+    [WorkspaceProbe]::SendMessage($pinHeader, 0x00F5, 0, 0) | Out-Null
+    [WorkspaceProbe]::SendMessage($openHeader, 0x00F5, 0, 0) | Out-Null
+    $deadline = [DateTime]::UtcNow.AddSeconds(3)
+    while ([WorkspaceProbe]::IsWindowVisible($pins) -or [WorkspaceProbe]::IsWindowVisible($open)) {
+        if ([DateTime]::UtcNow -ge $deadline) { throw 'The file lists did not collapse.' }
+        Start-Sleep -Milliseconds 20
+    }
+    [WorkspaceProbe]::SendMessage($pinHeader, 0x00F5, 0, 0) | Out-Null
+    [WorkspaceProbe]::SendMessage($openHeader, 0x00F5, 0, 0) | Out-Null
     Write-Host 'File navigation passed: local Unicode path, invalid/duplicate rejection, five-pin limit, one-click open, active tab switch and local persistence.'
+}
+function Assert-NavigationTheme([IntPtr]$Window, [string]$Name) {
+    $panel = [WorkspaceProbe]::FindOutline($Window)
+    $view = [WorkspaceProbe]::FindWindowEx($Window, [IntPtr]::Zero, 'Scintilla', [IntPtr]::Zero)
+    $surface = [WorkspaceProbe]::SendMessage($view, 2482, 32, 0).ToInt32() # SCI_STYLEGETBACK
+    $deadline = [DateTime]::UtcNow.AddSeconds(5)
+    do {
+        $valid = [WorkspaceProbe]::NavigationLayout($panel)
+        foreach ($id in 175, 177, 178, 179) {
+            $valid = $valid -and [WorkspaceProbe]::HasSurface([WorkspaceProbe]::GetDlgItem($panel, $id), $surface)
+        }
+        if ($valid) { break }
+        Start-Sleep -Milliseconds 50
+    } while ([DateTime]::UtcNow -lt $deadline)
+    if (!$valid) { throw "$Name file navigation lists did not render with the editor palette and unobstructed layout." }
+    $styles = [xml](Get-Content -LiteralPath (Join-Path $CacheDirectory "themes/$Name.xml") -Raw)
+    $tab = $styles.SelectSingleNode('//GlobalStyles/WidgetStyle[@name="Inactive tabs"]')
+    function ColorRef([string]$rgb) {
+        $r = [Convert]::ToInt32($rgb.Substring(0,2), 16)
+        $g = [Convert]::ToInt32($rgb.Substring(2,2), 16)
+        $b = [Convert]::ToInt32($rgb.Substring(4,2), 16)
+        return $r -bor ($g -shl 8) -bor ($b -shl 16)
+    }
+    $fg = [WorkspaceProbe]::Luminance((ColorRef $tab.fgColor)) + 0.05
+    $bg = [WorkspaceProbe]::Luminance((ColorRef $tab.bgColor)) + 0.05
+    $contrast = [Math]::Max($fg,$bg) / [Math]::Min($fg,$bg)
+    if ($contrast -lt 4.5) { throw "$Name inactive tab contrast was $contrast." }
+    Write-Host "$Name navigation rendered with themed surfaces, non-overlapping lists, and inactive tab palette contrast $([Math]::Round($contrast,2)):1."
 }
 function Assert-PinsRestored([IntPtr]$Window) {
     $panel = [WorkspaceProbe]::FindOutline($Window)
@@ -881,6 +1053,9 @@ function Assert-PinsRestored([IntPtr]$Window) {
     $text = [Text.StringBuilder]::new(8192)
     [WorkspaceProbe]::ReadText($pins, 0x0189, 0, $text) | Out-Null
     if ($count -ne 5 -or !$text.ToString().Contains($second)) { throw 'The pinned paths did not survive restart.' }
+    $text.Clear() | Out-Null
+    [WorkspaceProbe]::ReadText($pins, 0x0189, 1, $text) | Out-Null
+    if (!$text.ToString().Contains('변경한 SAS 파일.sas')) { throw 'The changed shortcut did not survive restart.' }
     Write-Host 'Five local SAS paths restored after a normal restart.'
 }
 
@@ -978,6 +1153,12 @@ try {
     Start-Process -FilePath $Launcher -ArgumentList ('"' + $first + '"')
     [void](Wait-ForDocument $first)
     Assert-FileNavigation $window
+    if (!(Test-Path -LiteralPath (Join-Path $CacheDirectory '.migrated-from'))) {
+        $freshConfig = [xml](Get-Content -LiteralPath (Join-Path $CacheDirectory 'config.xml') -Raw)
+        $mode = $freshConfig.SelectSingleNode('/NotepadPlus/GUIConfigs/GUIConfig[@name="DarkMode"]')
+        if ($mode.darkTabUseTheme -ne 'yes') { throw 'Fresh dark themes do not enable their tab colors.' }
+        Assert-NavigationTheme $window 'Deep Black'
+    }
 } finally {
     if (!$original.HasExited) { $original.CloseMainWindow() | Out-Null }
 }
@@ -1050,6 +1231,7 @@ try {
         try {
             & $styleCheck -EditorWindow $editor.MainWindowHandle -Document $first -EditorBackground $palette.editor -DeepBlack:($palette.name -eq 'Deep Black')
             Assert-OutlineGuides $editor.MainWindowHandle
+            Assert-NavigationTheme $editor.MainWindowHandle $palette.name
             Assert-EditorFont $editor.MainWindowHandle 'D2Coding' 12
         } finally {
             $editor.CloseMainWindow() | Out-Null
