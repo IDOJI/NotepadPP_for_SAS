@@ -75,7 +75,7 @@ static int macro_parameter_list(const SaDoc *d, int caller) {
        positional built-in function can contain an equality comparison. */
     static const char *const reserved[] = {
         "%ABORT", "%BY", "%COPY", "%DISPLAY", "%DO", "%ELSE", "%END", "%GLOBAL",
-        "%GOTO", "%IF", "%INCLUDE", "%INPUT", "%LET", "%LOCAL", "%MACRO", "%MEND",
+        "%GOTO", "%IF", "%INC", "%INCLUDE", "%INPUT", "%LET", "%LOCAL", "%MACRO", "%MEND",
         "%PUT", "%RETURN", "%SYMDEL", "%SYSCALL", "%SYSEXEC", "%SYSLPUT", "%SYSMACDELETE",
         "%SYSMSTORECLEAR", "%SYSRPUT", "%THEN", "%TO", "%UNTIL", "%WHILE", "%WINDOW",
         "%BQUOTE", "%KCMPRES", "%KINDEX", "%KLEFT", "%KLENGTH", "%KSCAN", "%KSUBSTR",
@@ -732,11 +732,97 @@ static size_t copy_line_indent(const SaDoc *d, size_t pos, char *indent, size_t 
     span(d->text, line, first, indent, capacity);
     return first;
 }
+static int standalone_statement_start(const SaDoc *d, int first) {
+    char indent[201];
+    if (first < 0 || !d->tokens[first].statement_entry ||
+        copy_line_indent(d, d->tokens[first].start, indent, sizeof(indent)) != d->tokens[first].start) return 0;
+    /* A semicolon inside an unfinished expression must not make a nested
+       statement look like a new standalone statement. */
+    for (int b = 0; b < d->nb; ++b)
+        if (d->blocks[b].kind == SA_PAREN && d->blocks[b].open < first &&
+            (d->blocks[b].close < 0 || d->blocks[b].close >= first)) return 0;
+    return 1;
+}
+static int include_quoted_value(const SaDoc *d, int t) {
+    return t >= 0 && t < d->nt && d->tokens[t].kind == SA_STRING && d->tokens[t].closed &&
+        d->tokens[t].end - d->tokens[t].start > 2 &&
+        (d->text[d->tokens[t].start] == '"' || d->text[d->tokens[t].start] == '\'');
+}
+static int include_file_atom(const SaDoc *d, int t) {
+    return name_word(d, t) || include_quoted_value(d, t);
+}
+enum { INC_FLAG = 1, INC_ENCODING, INC_LENGTH, INC_FORMAT };
+static int include_option_kind(const SaDoc *d, int t) {
+    static const char *const flags[] = {"SOURCE2", "BLOCK", "NOBLOCK", "BYTE", "MESSAGE", "EOFCONNECT", "IGNOREDOSEOF", "NOTAB"};
+    for (size_t i = 0; i < sizeof(flags) / sizeof(flags[0]); ++i)
+        if (sa_token_is(d, t, flags[i])) return INC_FLAG;
+    if (sa_token_is(d, t, "ENCODING")) return INC_ENCODING;
+    if (sa_token_is(d, t, "S2") || sa_token_is(d, t, "LRECL") ||
+        sa_token_is(d, t, "BLKSIZE") || sa_token_is(d, t, "BLK")) return INC_LENGTH;
+    if (sa_token_is(d, t, "RECFM")) return INC_FORMAT;
+    return 0;
+}
+/* %INCLUDE / %INC take external file sources, not a macro argument list.
+   Complete recognizable file and option forms, including a continued line. */
+static int include_needs_semicolon(const SaDoc *d, size_t end, size_t pos) {
+    int last, first, t, next, sources = 0, options = 0;
+    if (!end || d->incomplete || !at_line_end(d, pos)) return 0;
+    last = token_starting_at_or_before(d, end - 1);
+    if (last < 0 || d->tokens[last].end != end || d->tokens[last].kind >= SA_COMMENT ||
+        sa_token_is(d, last, ";")) return 0;
+    next = next_code(d, last);
+    if (sa_token_is(d, next, ";") || sa_token_is(d, next, "/") || sa_token_is(d, next, "(") ||
+        sa_token_is(d, next, ",") || include_quoted_value(d, next)) return 0;
+    for (first = last; first >= 0 && !d->tokens[first].statement_entry; --first)
+        if (sa_token_is(d, first, ";")) return 0;
+    if ((!sa_token_is(d, first, "%include") && !sa_token_is(d, first, "%inc")) ||
+        !standalone_statement_start(d, first)) return 0;
+    t = next_code(d, first);
+    while (t <= last && !sa_token_is(d, t, "/")) {
+        int fileref = name_word(d, t);
+        if (!include_file_atom(d, t)) return 0;
+        ++sources;
+        t = next_code(d, t);
+        if (fileref && sa_token_is(d, t, "(")) {
+            t = next_code(d, t);
+            if (!include_file_atom(d, t)) return 0;
+            while (t <= last && include_file_atom(d, t)) {
+                t = next_code(d, t);
+                if (sa_token_is(d, t, ",")) {
+                    t = next_code(d, t);
+                    if (!include_file_atom(d, t)) return 0;
+                }
+            }
+            if (t > last || !sa_token_is(d, t, ")")) return 0;
+            t = next_code(d, t);
+        }
+    }
+    if (!sources) return 0;
+    if (t <= last) {
+        t = next_code(d, t); /* Skip '/'. */
+        while (t <= last) {
+            int option = include_option_kind(d, t);
+            if (!option) return 0;
+            ++options;
+            t = next_code(d, t);
+            if (option == INC_FLAG) continue;
+            if (!sa_token_is(d, t, "=")) return 0;
+            t = next_code(d, t);
+            if (t > last) return 0;
+            if (option == INC_ENCODING && !include_quoted_value(d, t)) return 0;
+            if (option == INC_LENGTH && (d->tokens[t].kind != SA_WORD ||
+                !isdigit((unsigned char)d->text[d->tokens[t].start]))) return 0;
+            if (option == INC_FORMAT && !name_word(d, t)) return 0;
+            t = next_code(d, t);
+        }
+        if (!options || include_option_kind(d, next)) return 0;
+    }
+    return 1;
+}
 /* Match the final ')' to its own macro call, even across argument lines.
    Reuse the lexer's distinction between invocation and macro expressions. */
 static int macro_call_needs_semicolon(const SaDoc *d, size_t end, size_t pos) {
     int last, caller, depth = 0;
-    char indent[201];
     if (!end || d->incomplete || !at_line_end(d, pos)) return 0;
     last = token_starting_at_or_before(d, end - 1);
     if (!sa_token_is(d, last, ")") || d->tokens[last].end != end ||
@@ -747,13 +833,7 @@ static int macro_call_needs_semicolon(const SaDoc *d, size_t end, size_t pos) {
         else if (sa_token_is(d, t, "(") && --depth == 0) {
             caller = previous_code(d, t);
             if (caller < 0 || d->tokens[caller].kind != SA_MACWORD ||
-                !d->tokens[caller].statement_entry || !macro_parameter_list(d, caller) ||
-                copy_line_indent(d, d->tokens[caller].start, indent, sizeof(indent)) != d->tokens[caller].start) return 0;
-            /* A semicolon inside an unfinished expression must not make a
-               nested call look like the beginning of a standalone statement. */
-            for (int b = 0; b < d->nb; ++b)
-                if (d->blocks[b].kind == SA_PAREN && d->blocks[b].open < caller &&
-                    (d->blocks[b].close < 0 || d->blocks[b].close >= caller)) return 0;
+                !macro_parameter_list(d, caller) || !standalone_statement_start(d, caller)) return 0;
             return 1;
         }
     }
@@ -768,6 +848,7 @@ int sa_enter(const SaDoc *d, size_t pos, const char *eol, SaIndent settings, int
     if (sa_context(d, pos) && !semi) return 0;
     while (end > i && white(d->text[end - 1])) --end;
     if (semicolon && !semi) semi = statement_needs_semicolon(d, i, end, pos, semicolon == 2);
+    if (semicolon && !semi && end > i) semi = include_needs_semicolon(d, end, pos);
     if (semicolon && !semi && end > i) semi = macro_call_needs_semicolon(d, end, pos);
     for (j = 0; j < d->nt; ++j) if (d->tokens[j].end <= end && d->tokens[j].start >= i && d->tokens[j].kind < SA_STRING) t = j;
     if (structure && t > 0 && d->tokens[t].end == end && d->tokens[t].kind == SA_WORD &&

@@ -330,6 +330,17 @@ function Assert-SectionTyping([IntPtr]$View, [switch]$FirstLine) {
             Press-Key 13 0x1c
             $expectedLines += $comment + ';'
         }
+        # Exercise the real Enter path in an ordinary saved SAS buffer;
+        # the full lexical analysis is intentionally bounded to 4 MB.
+        if (!$FirstLine -and $length -lt 4MB) {
+            foreach ($statement in @('%INCLUDE FMTREF / ENCODING="&FORMAT_ENCODING."', '%inc "formats.sas"',
+                    '%INCLUDE FMTREF / SOURCE2;', '%TFL_SECTION(TYPE=TABLE, LEVEL=1, START=1)')) {
+                foreach ($ch in $statement.ToCharArray()) { Sci 0x0102 ([int]$ch) | Out-Null }
+                Sci 2101 | Out-Null
+                Press-Key 13 0x1c
+                $expectedLines += if ($statement.EndsWith(';')) { $statement } else { $statement + ';' }
+            }
+        }
         foreach ($level in 2..6) {
             $lineStart = Sci 2008
             for ($i = 0; $i -lt $level; $i++) { Sci 0x0102 35 | Out-Null } # '#'

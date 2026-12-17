@@ -85,6 +85,8 @@ On Windows, the default **Smart semicolon** setting adds `;` when you press **En
 
 The same setting completes standalone macro calls, for example `%TFL_SECTION(TYPE=TABLE, LEVEL=1, START=1)` becomes `%TFL_SECTION(TYPE=TABLE, LEVEL=1, START=1);` when you press **Enter** after the closing parenthesis. Multiline calls are completed only after the outer closing parenthesis. Existing semicolons, macro functions such as `%SYSFUNC`, calls inside expressions, and unfinished argument lists are not changed. One Undo removes the inserted semicolon and newline together.
 
+It also completes `%INCLUDE` (or `%INC`) statements with quoted paths, file references, or aggregate file lists, including supported options such as `/ ENCODING="&FORMAT_ENCODING."` and `/ SOURCE2`. A continued `%INCLUDE` can be completed at the end of its last option. A missing source, unfinished option, unclosed quote, or existing semicolon is left unchanged.
+
 In a call such as `%CHECK_SUBJID(BASE=TEMP.ADSL_CT, DATA=RAW.PM, VISIT=1)`, all three argument names use the theme’s identifier style. The dataset names and numeric value keep their own colors.
 
 In a SAS file, type `%ma` and select **%MACRO** using the arrow keys and **Tab / Enter**, or click the candidate. On an otherwise empty line this inserts:

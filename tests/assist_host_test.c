@@ -289,6 +289,14 @@ int main(void) {
     buffer_text("x=%CAT(x)"); type("\r"); check(!strcmp(text, "x=%CAT(x)\n"), "a macro in a SAS expression is not terminated");
     buffer_text("%SYSFUNC(today())"); type("\r"); check(!strcmp(text, "%SYSFUNC(today())\n"), "a macro function is not terminated");
     buffer_text("%CAT(x)"); caret = anchor = strlen(text) - 1; type("\r"); check(!strchr(text, ';'), "Enter inside a macro's parentheses does not insert a terminator");
+    buffer_text(""); type("%INCLUDE FMTREF / ENCODING=\"&FORMAT_ENCODING.\""); baseline = groups;
+    type("\r"); check(!strcmp(text, "%INCLUDE FMTREF / ENCODING=\"&FORMAT_ENCODING.\";\n") && caret == strlen(text),
+        "Enter completes an INCLUDE fileref with quoted macro-variable encoding");
+    check(groups == baseline + 1 && !depth && !strcmp(undo_text, "%INCLUDE FMTREF / ENCODING=\"&FORMAT_ENCODING.\""),
+        "INCLUDE terminator and newline are one undo action");
+    buffer_text("%inc 'formats.sas';"); type("\r"); check(!strcmp(text, "%inc 'formats.sas';\n"), "INCLUDE alias does not duplicate an existing terminator");
+    buffer_text("%include fmtref / encoding="); type("\r"); check(!strchr(text, ';'), "unfinished INCLUDE option is not terminated");
+    buffer_text("%include fmtref /\n    encoding='utf-8'"); type("\r"); check(!strcmp(text, "%include fmtref /\n    encoding='utf-8';\n    "), "continued INCLUDE statement is terminated after its option value");
     buffer_text("");
     type("%PUT NOTE: [RTF RAW] &FILE_RTF_RAW.\r"
          "%LET FILE_RTF_RAW = &PATH_PROJECT.&FILE_STEM.&RTF_OUTPUT_SUFFIX.\\_RAW\\.rtf\r"
@@ -429,6 +437,7 @@ int main(void) {
           SendDlgItemMessageW(settings, 304, BM_SETCHECK, BST_CHECKED, 0); SendMessageW(settings, WM_COMMAND, 332, 0);
           SendDlgItemMessageW(settings, 330, CB_SETCURSEL, 0, 0); SendMessageW(settings, WM_COMMAND, 332, 0);
           buffer_text("%CAT(x)"); type("\r"); check(!strcmp(text, "%CAT(x)\n"), "Smart semicolon Off disables macro terminators");
+          buffer_text("%include fmtref / encoding='utf-8'"); type("\r"); check(!strcmp(text, "%include fmtref / encoding='utf-8'\n"), "Smart semicolon Off also disables INCLUDE terminators");
           SendDlgItemMessageW(settings, 330, CB_SETCURSEL, 1, 0); SendMessageW(settings, WM_COMMAND, 332, 0); }
     }
     buffer_text("%let output=abc;\n%put &output;"); caret = anchor = strlen(text) - 2; sa_assist_definition(); check(jump_line == 0, "macro variable definition navigation"); sa_assist_references(); check(SendDlgItemMessageW(panel, 203, LB_GETCOUNT, 0, 0) == 2, "definition and reference results");
