@@ -110,9 +110,10 @@ $heading = Get-TokenPosition '/* # Fold test */'
 $headingLine = [SasStyleProbe]::SendMessage($view, 2166, $heading, 0).ToInt32() # SCI_LINEFROMPOSITION
 $top = [SasStyleProbe]::SendMessage($view, 2167, ($headingLine - 1), 0).ToInt32() # SCI_POSITIONFROMLINE
 $bottom = [SasStyleProbe]::SendMessage($view, 2167, ($headingLine + 1), 0).ToInt32()
-function Assert-BannerBorders([int]$Expected) {
+function Assert-BannerBorders([int]$Expected, [int]$BottomLength = $border.Length) {
     foreach ($start in $top, $bottom) {
-        foreach ($offset in 0..($border.Length - 1)) {
+        $length = if ($start -eq $bottom) { $BottomLength } else { $border.Length }
+        foreach ($offset in 0..($length - 1)) {
             if ([SasStyleProbe]::SendMessage($view, 2010, ($start + $offset), 0).ToInt32() -ne $Expected) {
                 throw "Expected banner border style $Expected at byte $($start + $offset)."
             }
@@ -120,14 +121,13 @@ function Assert-BannerBorders([int]$Expected) {
     }
 }
 Assert-BannerBorders 17
-$changed = $bottom + 3
+$shortBorder = '/* == */'
+$changed = $bottom + 5 # Keep two equals signs, below the heading-border minimum.
 [SasStyleProbe]::SendMessage($view, 2078, 0, 0) | Out-Null # SCI_BEGINUNDOACTION
 try {
-    [SasStyleProbe]::SendMessage($view, 2645, $changed, 1) | Out-Null # SCI_DELETERANGE
-    [SasStyleProbe]::SendMessage($view, 2160, $changed, $changed) | Out-Null # SCI_SETSEL
-    [SasStyleProbe]::SendMessage($view, 0x0102, 120, 0) | Out-Null # WM_CHAR 'x'
+    [SasStyleProbe]::SendMessage($view, 2645, $changed, ($border.Length - $shortBorder.Length)) | Out-Null # SCI_DELETERANGE
     [SasStyleProbe]::SendMessage($view, 4003, $changed, ($changed + 1)) | Out-Null
-    Assert-BannerBorders 3
+    Assert-BannerBorders 3 $shortBorder.Length
     Assert-TokenStyle 17 @('/* # Fold test */')
 } finally {
     [SasStyleProbe]::SendMessage($view, 2079, 0, 0) | Out-Null # SCI_ENDUNDOACTION
