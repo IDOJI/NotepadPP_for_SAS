@@ -2,6 +2,17 @@
   "product": "Notepad++ for SAS Portable (Windows x64)",
   "versions": [
     {
+      "version": "3.06",
+      "date": "2026-12-18",
+      "changes": [
+        "Align the assignment signs in selected groups of %LET statements with Ctrl+Alt+Shift+A or SAS > Format and Sections. Keep indentation and assigned values intact.",
+        "Drag an open .sas file onto the Pinned SAS files heading or list to save a shortcut without switching editor tabs.",
+        "Apply Bold from the Windows Theme dialog to SAS code, with support for both the global override and individual syntax styles.",
+        "Restore the original magenta for %LET and other macro commands in Deep Black. Highlight each hash heading and its two adjoining equals-sign borders in the same blue shade, lightening the background as the heading level deepens.",
+        "Give the Expand all button a theme accent so it stands out below section search."
+      ]
+    },
+    {
       "version": "3.05",
       "date": "2026-12-18",
       "changes": [
