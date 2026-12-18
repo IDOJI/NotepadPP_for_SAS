@@ -908,17 +908,36 @@ static size_t leading_start(const SaDoc *d, size_t pos) {
 }
 
 typedef struct {
-    size_t name_end, after_value_space;
-    int line, parameter_list, column, padding, space_after;
+    size_t name_start, name_end, after_value_space;
+    size_t split_start, indent_start, indent_length;
+    int line, separator_line, parameter_list, indent_column, indent_step;
+    int column, padding, space_after, indent_from;
 } SaAssignmentAlignment;
 
-char *sa_align_assignments(const SaDoc *d, size_t start, size_t end, int tab_width) {
+static int inline_call_is_value(const SaDoc *d, int opening, size_t selection_start) {
+    int caller = previous_code(d, opening);
+    if (d->tokens[caller].start <= selection_start) return 0;
+    if (sa_token_is(d, previous_code(d, caller), "=")) return 1;
+    int low = 0, high = d->nb;
+    while (low < high) {
+        int middle = low + (high - low) / 2;
+        if (d->blocks[middle].open < opening) low = middle + 1;
+        else high = middle;
+    }
+    if (low >= d->nb || d->blocks[low].open != opening) return 0;
+    for (int parent = d->blocks[low].parent; parent >= 0; parent = d->blocks[parent].parent)
+        if (d->blocks[parent].kind == SA_PAREN) return 1;
+    return 0;
+}
+
+char *sa_align_assignments(const SaDoc *d, size_t start, size_t end, const char *eol, SaIndent settings) {
     SaAssignmentAlignment *items = NULL;
     char *out = NULL;
-    int count = 0, capacity = 0;
-    size_t length, cursor, written = 0;
+    int count = 0, capacity = 0, line = -1, indent_column = 0;
+    size_t length, cursor, written = 0, indent_start = 0, indent_end = 0;
+    size_t eol_length = strlen(eol);
 
-    if (start >= end || end > d->length || tab_width < 1 || tab_width > 240) return NULL;
+    if (start >= end || end > d->length || !valid_indent(settings)) return NULL;
     int t = token_starting_at_or_before(d, start);
     if (t < 0 || d->tokens[t].start < start) ++t;
     for (; t + 1 < d->nt && d->tokens[t].start < end; ++t) {
@@ -935,8 +954,34 @@ char *sa_align_assignments(const SaDoc *d, size_t start, size_t end, int tab_wid
         if (!name_word(d, name_index) || !sa_token_is(d, name_index + 1, "=")) continue;
         const SaToken *name = &d->tokens[name_index], *equals = name + 1;
         if (equals->line != first->line || equals->end > end) continue;
-        size_t line_start = leading_start(d, first->start);
-        if (line_start == (size_t)-1) continue;
+
+        if (first->line != line) {
+            line = first->line;
+            indent_start = first->start;
+            while (indent_start && d->text[indent_start - 1] != '\r' && d->text[indent_start - 1] != '\n')
+                --indent_start;
+            if (!indent_start && d->length >= 3 && !memcmp(d->text, "\xef\xbb\xbf", 3)) indent_start = 3;
+            indent_column = 0;
+            for (indent_end = indent_start; d->text[indent_end] == ' ' || d->text[indent_end] == '\t'; ++indent_end)
+                indent_column = advance_column(indent_column, d->text[indent_end], settings.tab_width);
+        }
+        size_t split_start = (size_t)-1;
+        int separator_line = -1, indent_step = 0;
+        if (first->parameter_list > 0) {
+            int opening = first->parameter_list - 1;
+            separator_line = d->tokens[previous_code(d, t)].line;
+            if (first->start != indent_end) {
+                if (d->tokens[opening].line == line) {
+                    /* Keep inline calls that form part of a selected value together. */
+                    if (inline_call_is_value(d, opening, start)) continue;
+                    indent_step = settings.width;
+                }
+                split_start = first->start;
+                while (split_start > start && (d->text[split_start - 1] == ' ' || d->text[split_start - 1] == '\t'))
+                    --split_start;
+            }
+        } else if (first->start != indent_end) continue;
+
         size_t p = name->start;
         while (p < name->end && (unsigned char)d->text[p] < 128) ++p;
         if (p != name->end) continue;
@@ -944,29 +989,47 @@ char *sa_align_assignments(const SaDoc *d, size_t start, size_t end, int tab_wid
         while (value_start < d->length && (d->text[value_start] == ' ' || d->text[value_start] == '\t')) ++value_start;
         int space_after = value_start < d->length && !white(d->text[value_start]);
         if (space_after && value_start > end) continue;
-        int column = 0;
-        for (p = line_start; p < name->end; ++p) column = advance_column(column, d->text[p], tab_width);
+        int column = indent_column;
+        for (p = split_start == (size_t)-1 ? indent_end : name->start; p < name->end; ++p)
+            column = advance_column(column, d->text[p], settings.tab_width);
         if (!grow((void **)&items, &capacity, count, sizeof(*items))) goto done;
         items[count++] = (SaAssignmentAlignment){
-            name->end, space_after ? value_start : equals->end, first->line, first->parameter_list,
-            column, 0, space_after
+            .name_start = name->start, .name_end = name->end,
+            .after_value_space = space_after ? value_start : equals->end,
+            .split_start = split_start, .indent_start = indent_start, .indent_length = indent_end - indent_start,
+            .line = line, .separator_line = separator_line, .parameter_list = first->parameter_list,
+            .indent_column = indent_column, .indent_step = indent_step, .column = column, .space_after = space_after
         };
         t = name_index + 1;
     }
 
     length = end - start;
     for (int first = 0; first < count;) {
-        int next = first + 1, target = items[first].column;
-        while (next < count && items[next].parameter_list == items[first].parameter_list &&
-            items[next].line == items[next - 1].line + 1) {
-            if (items[next].column > target) target = items[next].column;
-            ++next;
+        const SaAssignmentAlignment *base = &items[first];
+        int next = first + 1;
+        while (next < count && items[next].parameter_list == base->parameter_list &&
+            (items[next].line <= items[next - 1].line + 1 || items[next].line <= items[next].separator_line + 1)) ++next;
+        if (next - first < 2) { first = next; continue; }
+
+        int continuation = base->indent_column + base->indent_step;
+        char step[240];
+        size_t step_length = write_indent(step, base->indent_column, continuation, settings);
+        int target = 0;
+        for (int i = first; i < next; ++i) {
+            SaAssignmentAlignment *item = &items[i];
+            if (item->split_start != (size_t)-1) item->column += continuation - item->indent_column;
+            if (item->column > target) target = item->column;
         }
-        if (next - first > 1) for (int i = first; i < next; ++i) {
+        for (int i = first; i < next; ++i) {
             SaAssignmentAlignment *item = &items[i];
             item->padding = target - item->column + 1;
             length -= item->after_value_space - item->name_end;
             size_t inserted = (size_t)item->padding + 1 + item->space_after;
+            if (item->split_start != (size_t)-1) {
+                item->indent_from = first;
+                length -= item->name_start - item->split_start;
+                inserted += eol_length + base->indent_length + step_length;
+            }
             if (inserted > SA_MAX_BYTES || length > SA_MAX_BYTES - inserted) goto done;
             length += inserted;
         }
@@ -979,6 +1042,17 @@ char *sa_align_assignments(const SaDoc *d, size_t start, size_t end, int tab_wid
     for (int i = 0; i < count; ++i) {
         const SaAssignmentAlignment *item = &items[i];
         if (!item->padding) continue;
+        if (item->split_start != (size_t)-1) {
+            const SaAssignmentAlignment *base = &items[item->indent_from];
+            memcpy(out + written, d->text + cursor, item->split_start - cursor);
+            written += item->split_start - cursor;
+            memcpy(out + written, eol, eol_length);
+            written += eol_length;
+            memcpy(out + written, d->text + base->indent_start, base->indent_length);
+            written += base->indent_length;
+            written += write_indent(out + written, base->indent_column, base->indent_column + base->indent_step, settings);
+            cursor = item->name_start;
+        }
         memcpy(out + written, d->text + cursor, item->name_end - cursor);
         written += item->name_end - cursor;
         memset(out + written, ' ', item->padding);

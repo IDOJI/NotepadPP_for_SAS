@@ -786,7 +786,7 @@ void __cdecl sa_assist_align_assignments(void) {
     size_t start = caret < anchor ? caret : anchor;
     size_t end = caret > anchor ? caret : anchor;
     if (start == end || !analyze()) return;
-    char *text = sa_align_assignments(&doc, start, end, indent_settings(v).tab_width);
+    char *text = sa_align_assignments(&doc, start, end, eol(v), indent_settings(v));
     if (!text) return;
     size_t new_end = start + strlen(text);
     stop_count = 0;

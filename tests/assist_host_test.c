@@ -459,7 +459,7 @@ int main(void) {
         check(!strcmp(text, input) && groups == baseline, "LET alignment skips read-only and multi-selection editing");
     }
     {
-        const char *input = "%PAGE_HEADER(\n    TITLE=%SUPERQ(TITLE),\n    DATE=&REPORT_DATE.\n);\n";
+        const char *input = "%PAGE_HEADER(\n    TITLE=%SUPERQ(TITLE), DATE=&REPORT_DATE.\n);\n";
         const char *expected = "%PAGE_HEADER(\n    TITLE = %SUPERQ(TITLE),\n    DATE  = &REPORT_DATE.\n);\n";
         const size_t first = (size_t)(strstr(input, "TITLE") - input);
         buffer_text(input);
@@ -467,7 +467,7 @@ int main(void) {
         sa_assist_align_assignments();
         check(!strcmp(text, expected) && !strcmp(undo_text, input) && groups == baseline + 1 && !depth &&
             caret == first && anchor == (size_t)(strstr(expected, "\n);") - expected),
-            "macro argument alignment edits just the selected range and uses one Undo step");
+            "wrapping and aligning inline macro arguments edits just the selection in one Undo step");
     }
     buffer_text(""); readonly = 1; type("("); check(!*text, "read-only guard"); readonly = 0;
     language = 0; buffer_text(""); type("("); check(!strcmp(text, "("), "non-SAS input remains native"); language = SAS_LANGUAGE_ID;

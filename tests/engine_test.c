@@ -235,18 +235,18 @@ static void let_alignment(void) {
         "%lEt Z        = %LOOKUP(KEY=2); /* Keep = */\r\n\r\n"
         "%LET B  = 3;\r\n%LET ZZ = ;\r\n";
     SaDoc d = parse(input);
-    char *formatted = sa_align_assignments(&d, 0, d.length, 4);
+    char *formatted = sa_align_assignments(&d, 0, d.length, "\r\n", spaces4);
     check(formatted && !strcmp(formatted, expected),
           "LET alignment uses visual tab columns, groups across adjacent lines, and preserves values, CRLF and indentation");
     free(formatted);
     size_t after_group = (size_t)(strstr(input, "%lEt Z") - input);
     const char *expected_prefix = strstr(expected, "%lEt Z");
-    formatted = sa_align_assignments(&d, 0, after_group, 4);
+    formatted = sa_align_assignments(&d, 0, after_group, "\r\n", spaces4);
     check(formatted && strlen(formatted) == (size_t)(expected_prefix - expected) &&
           !memcmp(formatted, expected, strlen(formatted)), "LET alignment stays inside the selection");
     free(formatted); sa_free(&d);
     d = parse(expected);
-    formatted = sa_align_assignments(&d, 0, d.length, 4);
+    formatted = sa_align_assignments(&d, 0, d.length, "\r\n", spaces4);
     check(!formatted, "already aligned LET statements require no edit");
     free(formatted); sa_free(&d);
 
@@ -255,7 +255,7 @@ static void let_alignment(void) {
               "datalines;\n%let X=1;\n%let YYY=2;\n;\n"
               "%let A=1;\n/* split */\n%let LONG=2;\n\n"
               "%let MASK=%nrstr(\n%let X=1;\n%let YYY=2;\n);\n");
-    formatted = sa_align_assignments(&d, 0, d.length, 4);
+    formatted = sa_align_assignments(&d, 0, d.length, "\n", spaces4);
     check(!formatted, "comments, strings, inline data, quoted macro text and isolated assignments are skipped");
     free(formatted); sa_free(&d);
 }
@@ -268,7 +268,7 @@ static void macro_argument_alignment(void) {
     SaDoc d = parse(input);
     const size_t start = (size_t)(strstr(input, "REPORT_TITLE") - input);
     const size_t end = (size_t)(strstr(input, "\r\n);") - input);
-    char *formatted = sa_align_assignments(&d, start, end, 4);
+    char *formatted = sa_align_assignments(&d, start, end, "\r\n", spaces4);
     check(formatted && !strcmp(formatted, expected),
         "selected macro arguments align using physical indentation, even if the call and the first indentation are outside the selection");
     free(formatted); sa_free(&d);
@@ -278,7 +278,7 @@ static void macro_argument_alignment(void) {
     expected = "%OUTER(\n    P=%INNER(\n        FIRST       = x=y,\n        SECOND_LONG = 'a=b'\n    ),\n"
         "    A     = 1,\n    VALUE = %LOOKUP(NAME=2),\n\n    GAP=3\n);\n";
     d = parse(input);
-    formatted = sa_align_assignments(&d, 0, d.length, 4);
+    formatted = sa_align_assignments(&d, 0, d.length, "\n", spaces4);
     check(formatted && !strcmp(formatted, expected),
         "nested calls align their own consecutive arguments and keep embedded equals and isolated arguments intact");
     free(formatted); sa_free(&d);
@@ -287,8 +287,59 @@ static void macro_argument_alignment(void) {
         "x=1;\nlonger=2;\n"
         "%PUT %EVAL(\n    X=1,\n    LONGER=2\n);\n"
         "%DOIT(%NRSTR(\n    X=1,\n    LONGER=2\n));\n");
-    formatted = sa_align_assignments(&d, 0, d.length, 4);
+    formatted = sa_align_assignments(&d, 0, d.length, "\n", spaces4);
     check(!formatted, "ordinary assignments, macro definitions, built-in expressions and macro-quoted text are skipped");
+    free(formatted); sa_free(&d);
+}
+
+static void inline_macro_argument_alignment(void) {
+    const char *input = "%CAT(\r\n\t\tNAME=(\"&TITLE., n(%)\"), DAT_TOTAL=TEMPDAT.&TABLE_ID._INPUT,\r\n"
+        "\t\tOX=WHERE PPROTFN=1, DAT=TEMPDAT.&TABLE_ID._INPUT,\r\n"
+        "\t\tDAT_OUTPUT=TEMPDAT.&TABLE_ID._&VAR.,\r\n"
+        "\t\tGRP=GRPNUM, GRP_CONDITION=WHERE GRPNUM IN(1,2),\r\n"
+        "\t\tVAR=&VAR., VAR_FORMAT=&FMT., PCT_CONDITION=TOP\r\n);\r\n";
+    const char *expected = "NAME          = (\"&TITLE., n(%)\"),\r\n"
+        "\t\tDAT_TOTAL     = TEMPDAT.&TABLE_ID._INPUT,\r\n"
+        "\t\tOX            = WHERE PPROTFN=1,\r\n"
+        "\t\tDAT           = TEMPDAT.&TABLE_ID._INPUT,\r\n"
+        "\t\tDAT_OUTPUT    = TEMPDAT.&TABLE_ID._&VAR.,\r\n"
+        "\t\tGRP           = GRPNUM,\r\n"
+        "\t\tGRP_CONDITION = WHERE GRPNUM IN(1,2),\r\n"
+        "\t\tVAR           = &VAR.,\r\n"
+        "\t\tVAR_FORMAT    = &FMT.,\r\n"
+        "\t\tPCT_CONDITION = TOP";
+    SaDoc d = parse(input);
+    size_t start = (size_t)(strstr(input, "NAME") - input);
+    size_t end = (size_t)(strstr(input, "\r\n);") - input);
+    char *formatted = sa_align_assignments(&d, start, end, "\r\n", spaces4);
+    check(formatted && !strcmp(formatted, expected),
+        "packed named arguments are split and aligned with their original tabs, quoted commas, and value comparisons");
+    free(formatted); sa_free(&d);
+
+    input = "%CONT_P(ONE=%LOOKUP(X=1, Y=2), MORE=%STR(A, B), LAST='x,y');\n";
+    expected = "\r\n\tONE  = %LOOKUP(X=1, Y=2),\r\n\tMORE = %STR(A, B),\r\n\tLAST = 'x,y'";
+    d = parse(input);
+    start = (size_t)(strstr(input, "ONE=") - input);
+    end = (size_t)(strrchr(input, ')') - input);
+    formatted = sa_align_assignments(&d, start, end, "\r\n", (SaIndent){4, 4, 1});
+    check(formatted && !strcmp(formatted, expected),
+        "a one-line call adopts the editor indentation and EOL without wrapping a nested or quoted value");
+    free(formatted); sa_free(&d);
+
+    input = "%CONT_P(\n    A=1, B=2, LONGER=3, KEEP=4\n);\n";
+    d = parse(input);
+    start = (size_t)(strstr(input, "B=2") - input);
+    end = (size_t)(strstr(input, ", KEEP") - input);
+    formatted = sa_align_assignments(&d, start, end, "\n", spaces4);
+    check(formatted && !strcmp(formatted, "\n    B      = 2,\n    LONGER = 3"),
+        "wrapping a partial argument selection keeps both boundaries and the adjacent arguments intact");
+    free(formatted); sa_free(&d);
+
+    input = "%LET A=%LOOKUP(X=1, Y=2);\n%LET LONG=3;\n";
+    d = parse(input);
+    formatted = sa_align_assignments(&d, 0, d.length, "\n", spaces4);
+    check(formatted && !strcmp(formatted, "%LET A    = %LOOKUP(X=1, Y=2);\n%LET LONG = 3;\n"),
+        "LET alignment preserves a call used as the assigned value");
     free(formatted); sa_free(&d);
 }
 
@@ -461,6 +512,7 @@ int main(void) {
     enter_templates();
     let_alignment();
     macro_argument_alignment();
+    inline_macro_argument_alignment();
     tab_alignment();
     macro_templates();
     comment_enter();
