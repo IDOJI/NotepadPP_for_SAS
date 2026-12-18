@@ -59,6 +59,9 @@ do {
 $expected = [Convert]::ToInt32($EditorBackground.Substring(4, 2) + $EditorBackground.Substring(2, 2) + $EditorBackground.Substring(0, 2), 16)
 $background = [SasStyleProbe]::SendMessage($view, 2482, 32, 0).ToInt32() # SCI_STYLEGETBACK
 if ($background -ne $expected) { throw "Expected editor background $EditorBackground, got COLORREF $background." }
+if ([SasStyleProbe]::SendMessage($view, 2133, 0, 0).ToInt32() -ne 4) { # SCI_GETINDENTATIONGUIDES
+    throw 'SAS should show a guide for every indentation step when guides are enabled.'
+}
 
 function Get-TokenPosition([string]$context) {
     $index = $source.IndexOf($context, [StringComparison]::Ordinal)

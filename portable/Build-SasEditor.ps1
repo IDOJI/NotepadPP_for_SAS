@@ -129,6 +129,61 @@ if (!::IsWindowVisible(_hSelf))
 $parametersHeader = Join-Path $editorSource 'Parameters.h'
 $parametersSource = Join-Path $editorSource 'Parameters.cpp'
 $viewSource = Join-Path $editorSource 'ScintillaComponent/ScintillaEditView.cpp'
+
+# Give SAS one guide for each full indentation step, including the one next to the text.
+$scintilla = Join-Path $upstream 'scintilla'
+Update-EditorSource (Join-Path $scintilla 'include/Scintilla.iface') 'val SC_IV_LOOKBOTH=3' @'
+val SC_IV_LOOKBOTH=3
+val SC_IV_LOOKBOTHCOMPLETE=4
+'@
+Update-EditorSource (Join-Path $scintilla 'include/Scintilla.h') '#define SC_IV_LOOKBOTH 3' @'
+#define SC_IV_LOOKBOTH 3
+#define SC_IV_LOOKBOTHCOMPLETE 4
+'@
+Update-EditorSource (Join-Path $scintilla 'include/ScintillaTypes.h') @'
+	LookForward = 2,
+	LookBoth = 3,
+'@ @'
+	LookForward = 2,
+	LookBoth = 3,
+	LookBothComplete = 4,
+'@
+$editView = Join-Path $scintilla 'src/EditView.cxx'
+Update-EditorSource $editView @'
+	if (AnyOf(vsDraw.viewIndentationGuides, IndentView::LookForward, IndentView::LookBoth)
+'@ @'
+	const bool complete = vsDraw.viewIndentationGuides == IndentView::LookBothComplete;
+	if ((complete || AnyOf(vsDraw.viewIndentationGuides, IndentView::LookForward, IndentView::LookBoth))
+'@
+Update-EditorSource $editView @'
+		for (int indentPos = model.pdoc->IndentSize(); indentPos < indentSpace; indentPos += model.pdoc->IndentSize()) {
+			const XYPOSITION xIndent = std::floor(indentPos * vsDraw.spaceWidth);
+			if (xIndent < xStartText) {
+				DrawIndentGuide(surface, xIndent + xStart, rcLine,	ll->xHighlightGuide == xIndent, offsetGuide);
+'@ @'
+		const int lastIndent = complete ? indentSpace : indentSpace - 1;
+		for (int indentPos = model.pdoc->IndentSize(); indentPos <= lastIndent; indentPos += model.pdoc->IndentSize()) {
+			const XYPOSITION xIndent = std::floor(indentPos * vsDraw.spaceWidth);
+			// DrawIndentGuide paints one pixel to the right of its origin.
+			const XYPOSITION guideOrigin = xIndent - (complete ? 2 : 0);
+			if (guideOrigin < xStartText) {
+				DrawIndentGuide(surface, guideOrigin + xStart, rcLine,	ll->xHighlightGuide == xIndent, offsetGuide);
+'@
+Update-EditorSource $viewSource @'
+		const int docIndentMode = isPythonStyleIndentation(typeDoc) ? SC_IV_LOOKFORWARD : SC_IV_LOOKBOTH;
+'@ @'
+		const int docIndentMode = typeDoc == L_SAS ? SC_IV_LOOKBOTHCOMPLETE :
+			(isPythonStyleIndentation(typeDoc) ? SC_IV_LOOKFORWARD : SC_IV_LOOKBOTH);
+'@
+Update-EditorSource $viewSource @'
+	const int docIndentMode = isPythonStyleIndentation(typeDoc) ? SC_IV_LOOKFORWARD : SC_IV_LOOKBOTH;
+	execute(SCI_SETINDENTATIONGUIDES, willBeShown ? docIndentMode : SC_IV_NONE);
+'@ @'
+	const int docIndentMode = typeDoc == L_SAS ? SC_IV_LOOKBOTHCOMPLETE :
+		(isPythonStyleIndentation(typeDoc) ? SC_IV_LOOKFORWARD : SC_IV_LOOKBOTH);
+	execute(SCI_SETINDENTATIONGUIDES, willBeShown ? docIndentMode : SC_IV_NONE);
+'@
+
 Update-EditorSource $viewSource @'
 	makeStyle(langType, pKwArray);
 
