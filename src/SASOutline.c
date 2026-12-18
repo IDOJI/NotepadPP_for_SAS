@@ -140,10 +140,10 @@ static double relative_luminance(COLORREF color) {
            0.0722 * linear_channel(GetBValue(color));
 }
 
-static COLORREF insert_mark_color(COLORREF background, COLORREF accent) {
+static COLORREF contrasting_color(COLORREF background, COLORREF preferred) {
     double bg = relative_luminance(background) + 0.05;
-    double ink = relative_luminance(accent) + 0.05;
-    if (ink >= 4.5 * bg || bg >= 4.5 * ink) return accent;
+    double ink = relative_luminance(preferred) + 0.05;
+    if (ink >= 4.5 * bg || bg >= 4.5 * ink) return preferred;
     return 1.05 / bg >= bg / 0.05 ? RGB(255,255,255) : RGB(0,0,0);
 }
 
@@ -193,7 +193,7 @@ static void apply_panel_colors(HWND hwnd) {
     SendMessageW(tree, TVM_SETLINECOLOR, 0,
         high_contrast ? GetSysColor(COLOR_BTNTEXT) : mix_color(background, foreground, 45));
     SendMessageW(tree, TVM_SETINSERTMARKCOLOR, 0,
-        high_contrast ? GetSysColor(COLOR_BTNTEXT) : insert_mark_color(background, accent_color));
+        high_contrast ? GetSysColor(COLOR_BTNTEXT) : contrasting_color(background, accent_color));
     RedrawWindow(hwnd, NULL, NULL, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
 }
 
@@ -205,6 +205,7 @@ static void paint_panel_button(const DRAWITEMSTRUCT *item) {
     int pressed = (item->itemState & ODS_SELECTED) != 0 || accepting_drop;
     int focused = (item->itemState & ODS_FOCUS) != 0 || accepting_drop;
     int disabled = (item->itemState & ODS_DISABLED) != 0;
+    COLORREF foreground = disabled ? mix_color(surface_color, text_color, 55) : text_color;
     HBRUSH brush;
     HPEN pen;
     HGDIOBJ old_brush, old_pen, old_font;
@@ -214,9 +215,18 @@ static void paint_panel_button(const DRAWITEMSTRUCT *item) {
     else if (item->CtlID == COMPACT_DEPTH_ID && lstrlenW(caption) < 126) lstrcatW(caption, L" ▾");
     if (high_contrast) {
         DrawFrameControl(dc, &bounds, DFC_BUTTON, DFCS_BUTTONPUSH | (pressed ? DFCS_PUSHED : 0) | (disabled ? DFCS_INACTIVE : 0));
+        foreground = GetSysColor(disabled ? COLOR_GRAYTEXT : COLOR_BTNTEXT);
     } else {
-        brush = CreateSolidBrush(pressed ? mix_color(surface_color, accent_color, 18) : surface_color);
-        pen = CreatePen(PS_SOLID, 1, focused ? accent_color : edge_color);
+        COLORREF fill = pressed ? mix_color(surface_color, accent_color, 18) : surface_color;
+        COLORREF border = edge_color;
+        if (item->CtlID == EXPAND_ID && !disabled) {
+            const int tint = dark_background(surface_color) ? 32 : 16;
+            fill = mix_color(surface_color, accent_color, pressed ? tint + 12 : tint);
+            border = mix_color(fill, accent_color, 64);
+            foreground = contrasting_color(fill, accent_color);
+        }
+        brush = CreateSolidBrush(fill);
+        pen = CreatePen(PS_SOLID, 1, focused ? accent_color : border);
         old_brush = SelectObject(dc, brush);
         old_pen = SelectObject(dc, pen);
         RoundRect(dc, bounds.left, bounds.top, bounds.right, bounds.bottom, 9, 9);
@@ -230,8 +240,7 @@ static void paint_panel_button(const DRAWITEMSTRUCT *item) {
         DrawFocusRect(dc, &bounds);
     }
     SetBkMode(dc, TRANSPARENT);
-    SetTextColor(dc, disabled ? (high_contrast ? GetSysColor(COLOR_GRAYTEXT) : mix_color(surface_color, text_color, 55)) :
-        high_contrast ? GetSysColor(COLOR_BTNTEXT) : text_color);
+    SetTextColor(dc, foreground);
     old_font = SelectObject(dc, ui_font ? ui_font : GetStockObject(DEFAULT_GUI_FONT));
     DrawTextW(dc, caption, -1, &bounds, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
     SelectObject(dc, old_font);
