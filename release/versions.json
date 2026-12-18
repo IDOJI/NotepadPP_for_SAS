@@ -2,6 +2,15 @@
   "product": "Notepad++ for SAS Portable (Windows x64)",
   "versions": [
     {
+      "version": "3.07",
+      "date": "2026-12-18",
+      "changes": [
+        "Extend hash heading and border highlights to the right edge of the editor, including wrapped lines. Use amber shades that lighten from # through ######.",
+        "Use Shift+Alt+A as the default shortcut for aligning the assignment signs in selected %LET statements.",
+        "Highlight the Find a section field with a themed background and a stronger border on focus. Use the regular button style for Expand all."
+      ]
+    },
+    {
       "version": "3.06",
       "date": "2026-12-18",
       "changes": [
