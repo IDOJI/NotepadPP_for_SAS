@@ -2,6 +2,13 @@
   "product": "Notepad++ for SAS Portable (Windows x64)",
   "versions": [
     {
+      "version": "3.08",
+      "date": "2026-12-18",
+      "changes": [
+        "Use Shift+Alt+A to align the equals signs in selected named arguments of a SAS macro call. The command preserves indentation and argument values and also supports %LET assignments."
+      ]
+    },
+    {
       "version": "3.07",
       "date": "2026-12-18",
       "changes": [
