@@ -211,16 +211,16 @@ Update-EditorSource $viewSource @'
 			style._styleID = id;
 			style._bgColor = bg;
 			style._fgColor = foreground;
+			style._fontStyle = FONTSTYLE_NONE;
 			setStyle(style);
 		};
 		setMissingStyle(SCE_SAS_MACRO_REFERENCE, dark ? RGB(101, 224, 209) : RGB(0, 91, 84));
 		setMissingStyle(SCE_SAS_SECTION_HEADING, dark ? RGB(244, 166, 200) : RGB(138, 47, 91));
-		// Enforce the SAS font styles even when a saved palette used bold or italic code.
+		// Keep italics on comments while honoring the palette and global override for bold.
 		for (int style = SCE_SAS_DEFAULT; style <= SCE_SAS_SECTION_HEADING; ++style)
 		{
 			const bool comment = style == SCE_SAS_COMMENT || style == SCE_SAS_COMMENTLINE ||
 				style == SCE_SAS_COMMENTBLOCK || style == SCE_SAS_SECTION_HEADING;
-			execute(SCI_STYLESETBOLD, style, false);
 			execute(SCI_STYLESETITALIC, style, comment);
 		}
 	}
@@ -332,6 +332,21 @@ Update-EditorSource $styleSource @'
 							// Reload the original palette with the saved font, not the preview.
 							restoreGlobalOverrideValues();
 							if (_restoreInvalid)
+'@
+Update-EditorSource $styleSource @'
+					case IDC_BOLD_CHECK :
+						updateFontStyleStatus(BOLD_STATUS);
+						notifyDataModified();
+'@ @'
+					case IDC_BOLD_CHECK :
+						updateFontStyleStatus(BOLD_STATUS);
+						if (_currentLexerIndex == 0 && getCurrentStyler()._styleDesc == L"Global override" &&
+							::SendMessage(_hCheckBold, BM_GETCHECK, 0, 0) == BST_CHECKED)
+						{
+							NppParameters::getInstance().getGlobalOverrideStyle().enableBold = true;
+							::SendDlgItemMessage(_hSelf, IDC_GLOBAL_BOLD_CHECK, BM_SETCHECK, BST_CHECKED, 0);
+						}
+						notifyDataModified();
 '@
 Update-EditorSource $styleSource @'
 									case IDC_FONT_COMBO :

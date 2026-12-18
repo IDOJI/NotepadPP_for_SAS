@@ -1323,6 +1323,40 @@ function Select-ThemeCombo([IntPtr]$Dialog, [int]$Id, [string]$Value) {
     [WorkspaceProbe]::SendMessage($Dialog, 0x111, ($Id -bor (1 -shl 16)), $combo) | Out-Null
 }
 
+function Assert-BoldPreview([IntPtr]$Window) {
+    $view = [WorkspaceProbe]::FindWindowEx($Window, [IntPtr]::Zero, 'Scintilla', [IntPtr]::Zero)
+    function Assert-Bold([bool]$Expected, [int[]]$Styles) {
+        foreach ($style in $Styles) {
+            $bold = [WorkspaceProbe]::SendMessage($view, 2483, $style, 0) -ne [IntPtr]::Zero # SCI_STYLEGETBOLD
+            if ($bold -ne $Expected) { throw "SAS style $style expected bold=$Expected, got $bold." }
+        }
+    }
+
+    $dialog = Open-EditorTheme $Window
+    try {
+        $bold = [WorkspaceProbe]::GetDlgItem($dialog, 2204)
+        $force = [WorkspaceProbe]::GetDlgItem($dialog, 2230)
+        [WorkspaceProbe]::SendMessage($bold, 0x00F5, 0, 0) | Out-Null # BM_CLICK
+        if ([WorkspaceProbe]::SendMessage($force, 0x00F0, 0, 0).ToInt32() -ne 1) {
+            throw 'Global Bold did not enable the bold override.'
+        }
+        Assert-Bold $true @(0, 3, 6, 11, 12, 14, 15, 16, 17, 32)
+        [WorkspaceProbe]::SendMessage($force, 0x00F5, 0, 0) | Out-Null
+        Select-ThemeCombo $dialog 2304 'SAS'
+        $styles = [WorkspaceProbe]::GetDlgItem($dialog, 2305)
+        $index = [WorkspaceProbe]::SendText($styles, 0x01A2, -1, 'IDENTIFIER') # LB_FINDSTRINGEXACT
+        if ($index.ToInt32() -lt 0) { throw 'The SAS identifier style is missing.' }
+        [WorkspaceProbe]::SendMessage($styles, 0x0186, $index, 0) | Out-Null # LB_SETCURSEL
+        [WorkspaceProbe]::SendMessage($dialog, 0x111, (2305 -bor (1 -shl 16)), $styles) | Out-Null # LBN_SELCHANGE
+        [WorkspaceProbe]::SendMessage($bold, 0x00F5, 0, 0) | Out-Null
+        Assert-Bold $true @(6)
+        Assert-Bold $false @(0, 3, 11, 12, 14, 15, 16, 17, 32)
+    } finally {
+        [WorkspaceProbe]::SendMessage($dialog, 0x111, 2, 0) | Out-Null # IDCANCEL
+    }
+    Assert-Bold $false @(0, 3, 6, 11, 12, 14, 15, 16, 17, 32)
+}
+
 try {
     foreach ($file in 'D2Coding-Regular.ttf', 'D2Coding-Bold.ttf', 'OFL.txt') {
         if (!(Test-Path -LiteralPath (Join-Path $CacheDirectory "fonts/$file") -PathType Leaf)) {
@@ -1366,7 +1400,9 @@ try {
     $editor = Wait-ForDocument $first
     try {
         $window = $editor.MainWindowHandle
+        Assert-BoldPreview $window
         $dialog = Open-EditorTheme $window
+        Select-ThemeCombo $dialog 2304 'Global Styles'
         Select-ThemeCombo $dialog 2202 'Consolas'
         Select-ThemeCombo $dialog 2203 '14'
         Assert-EditorFont $window 'Consolas' 14
