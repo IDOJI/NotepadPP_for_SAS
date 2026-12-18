@@ -125,3 +125,13 @@ data work.let_followup; z = 987 + 4; if a & b then z = 5; run;
     (masked &no_expand. %) literal); 3.Mask
 );
 %let cfg_after_mask = %eval(47+6) &after_mask.;
+
+%MACRO RUN_INIT;
+%MEND RUN_INIT;
+%RUN_INIT;
+%NEXT_TFL(LEVEL=2);
+%LET SYSCC=%SYSFUNC(MAX(&SYSCC.,8));
+%IF &SYSCC.>4 %THEN %DO;
+    %CHECK_DATASETS;
+%END;
+%INCLUDE "init.sas";

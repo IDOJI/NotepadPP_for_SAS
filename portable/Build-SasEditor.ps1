@@ -134,16 +134,32 @@ Update-EditorSource $viewSource @'
 	if (langType == L_SAS)
 	{
 		auto* sas = NppParameters::getInstance().getLStylerArray().getLexerStylerByName(L"sas");
+		const auto bg = static_cast<COLORREF>(execute(SCI_STYLEGETBACK, SCE_SAS_IDENTIFIER));
+		const bool dark = 299 * GetRValue(bg) + 587 * GetGValue(bg) + 114 * GetBValue(bg) < 128000;
+		const auto* callStyle = sas ? sas->findByID(SCE_SAS_MACRO) : nullptr;
+		// Older saved palettes used the generic MACRO style for calls.
+		if (!callStyle || callStyle->_styleDesc != L"MACRO CALL")
+		{
+			execute(SCI_STYLESETFORE, SCE_SAS_MACRO, dark ? RGB(128, 174, 255) : RGB(25, 93, 181));
+			execute(SCI_STYLESETFORE, SCE_SAS_MACRO_KEYWORD, dark ? RGB(216, 174, 255) : RGB(113, 53, 162));
+			execute(SCI_STYLESETFORE, SCE_SAS_MACRO_FUNCTION, dark ? RGB(249, 228, 139) : RGB(121, 91, 0));
+		}
 		// Older and custom palettes may not define the macro reference style.
 		if (!sas || !sas->findByID(SCE_SAS_MACRO_REFERENCE))
 		{
 			Style reference;
 			reference._styleID = SCE_SAS_MACRO_REFERENCE;
-			reference._bgColor = static_cast<COLORREF>(execute(SCI_STYLEGETBACK, SCE_SAS_IDENTIFIER));
-			const auto bg = reference._bgColor;
-			const bool dark = 299 * GetRValue(bg) + 587 * GetGValue(bg) + 114 * GetBValue(bg) < 128000;
+			reference._bgColor = bg;
 			reference._fgColor = dark ? RGB(101, 224, 209) : RGB(0, 91, 84);
 			setStyle(reference);
+		}
+		// Enforce the SAS font styles even when a saved palette used bold or italic code.
+		for (int style = SCE_SAS_DEFAULT; style <= SCE_SAS_MACRO_REFERENCE; ++style)
+		{
+			const bool comment = style == SCE_SAS_COMMENT || style == SCE_SAS_COMMENTLINE ||
+				style == SCE_SAS_COMMENTBLOCK;
+			execute(SCI_STYLESETBOLD, style, false);
+			execute(SCI_STYLESETITALIC, style, comment);
 		}
 	}
 

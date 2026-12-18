@@ -11,15 +11,24 @@ function Set-WidgetStyle($Document, [string]$Name, [string]$Foreground, [string]
     if ($Background) { $widget.SetAttribute('bgColor', $Background) }
 }
 
-function Add-SasMacroReferenceStyle($Document, [string]$Foreground, [string]$Background) {
+function Set-SasMacroStyles($Document, [bool]$Dark, [string]$Background) {
     $lexer = $Document.SelectSingleNode('/NotepadPlus/LexerStyles/LexerType[@name="sas"]')
+    $colors = if ($Dark) {
+        @{ 11 = '80AEFF'; 12 = 'D8AEFF'; 14 = 'F9E48B'; 16 = '65E0D1' }
+    } else {
+        @{ 11 = '195DB5'; 12 = '7135A2'; 14 = '795B00'; 16 = '005B54' }
+    }
     $style = $lexer.SelectSingleNode('WordsStyle[@styleID="16"]')
     if (!$style) { $style = $lexer.AppendChild($Document.CreateElement('WordsStyle')) }
     $style.SetAttribute('name', 'MACRO REFERENCE')
     $style.SetAttribute('styleID', '16')
-    $style.SetAttribute('fgColor', $Foreground)
     $style.SetAttribute('bgColor', $Background)
-    $style.SetAttribute('fontStyle', '0')
+    $lexer.SelectSingleNode('WordsStyle[@styleID="11"]').SetAttribute('name', 'MACRO CALL')
+    foreach ($style in $lexer.SelectNodes('WordsStyle')) {
+        $id = [int]$style.GetAttribute('styleID')
+        if ($colors.ContainsKey($id)) { $style.SetAttribute('fgColor', $colors[$id]) }
+        $style.SetAttribute('fontStyle', $(if ($id -in 1, 2, 3) { '2' } else { '0' }))
+    }
 }
 
 $lightPath = Join-Path $StageDirectory 'stylers.model.xml'
@@ -32,11 +41,9 @@ $black.Load($blackPath)
 $sas = $black.SelectSingleNode('/NotepadPlus/LexerStyles/LexerType[@name="sas"]')
 $sas.SelectSingleNode('WordsStyle[@styleID="4"]').SetAttribute('fgColor', 'B8E994')
 $sas.SelectSingleNode('WordsStyle[@styleID="5"]').SetAttribute('fgColor', 'FFB874')
-$sas.SelectSingleNode('WordsStyle[@styleID="12"]').SetAttribute('fgColor', 'D8AEFF')
 $sas.SelectSingleNode('WordsStyle[@styleID="13"]').SetAttribute('fgColor', 'CDB2FF')
-$sas.SelectSingleNode('WordsStyle[@styleID="14"]').SetAttribute('fgColor', 'F9E48B')
 $sas.SelectSingleNode('WordsStyle[@styleID="7"]').SetAttribute('fgColor', 'FFE2A8')
-Add-SasMacroReferenceStyle $black '65E0D1' '000000'
+Set-SasMacroStyles $black $true '000000'
 $blackDefault = $black.SelectSingleNode('/NotepadPlus/GlobalStyles/WidgetStyle[@name="Default Style"]')
 $blackDefault.SetAttribute('fontName', 'D2Coding')
 $blackDefault.SetAttribute('fontSize', '12')
@@ -76,8 +83,7 @@ foreach ($theme in (Get-Content -LiteralPath $PaletteFile -Raw -Encoding UTF8 | 
     $colors = @{
         0 = $theme.text; 1 = $theme.comment; 2 = $theme.comment; 3 = $theme.comment
         4 = $theme.number; 5 = $theme.muted; 6 = $theme.text; 7 = $theme.string
-        11 = $theme.macro; 12 = $theme.macro; 13 = $theme.function
-        14 = $(if ($theme.dark) { 'F9E48B' } else { '795B00' }); 15 = $theme.keyword
+        13 = $theme.function; 15 = $theme.keyword
     }
     $sasStyles = $document.SelectNodes('/NotepadPlus/LexerStyles/LexerType[@name="sas"]/WordsStyle')
     if (!$sasStyles.Count) { throw "SAS lexer styles are missing for $($theme.name)." }
@@ -85,10 +91,8 @@ foreach ($theme in (Get-Content -LiteralPath $PaletteFile -Raw -Encoding UTF8 | 
         $color = $colors[[int]$style.GetAttribute('styleID')]
         if ($color) { $style.SetAttribute('fgColor', $color) }
         $style.SetAttribute('bgColor', $theme.editor)
-        $style.SetAttribute('fontStyle', '0')
     }
-    $macroReference = if ($theme.dark) { '65E0D1' } else { '005B54' }
-    Add-SasMacroReferenceStyle $document $macroReference $theme.editor
+    Set-SasMacroStyles $document $theme.dark $theme.editor
     $document.Save((Join-Path $themeDirectory "$($theme.name).xml"))
     if ($theme.id -eq 'light') { $document.Save($lightPath) }
     if ($theme.id -eq 'dark') {

@@ -114,7 +114,6 @@ static void ColouriseSASDoc(Sci_PositionU startPos, Sci_Position length, int ini
     WordList &statements = *keywordlists[3];
 
     CharacterSet setCouldBePostOp(CharacterSet::setNone, "+-");
-    CharacterSet setMacroStart(CharacterSet::setNone, "%");
     CharacterSet setWordStart(CharacterSet::setAlpha, "_", 0x80, true);
     CharacterSet setWord(CharacterSet::setAlphaNum, "._", 0x80, true);
 
@@ -193,14 +192,14 @@ static void ColouriseSASDoc(Sci_PositionU startPos, Sci_Position length, int ini
                 } else if (letContext == LetContext::Value && !letCallDepth) {
                     letCallPending = FunctionCallFollows(styler, sc.currentPos);
                 }
-                if (keywords.InList(s)) {
+                if (keywords.InList(s) || statements.InList(s) || word == "%inc") {
                   sc.ChangeState(SCE_SAS_MACRO_KEYWORD);
-                }
-                else if (blockKeywords.InList(s)) {
-                  sc.ChangeState(SCE_SAS_BLOCK_KEYWORD);
                 }
                 else if (functionKeywords.InList(s)) {
                   sc.ChangeState(SCE_SAS_MACRO_FUNCTION);
+                }
+                else if (blockKeywords.InList(s)) {
+                  sc.ChangeState(SCE_SAS_BLOCK_KEYWORD);
                 }
                 sc.SetState(SCE_SAS_DEFAULT);
               }
@@ -323,7 +322,7 @@ static void ColouriseSASDoc(Sci_PositionU startPos, Sci_Position length, int ini
                 sc.SetState(SCE_SAS_OPERATOR);
                 sc.Forward();
             }
-            else if (setMacroStart.Contains(sc.ch) && (!plainLet || MacroNameStart(sc.chNext))) {
+            else if (sc.ch == '%' && (plainLet ? MacroNameStart(sc.chNext) : setWordStart.Contains(sc.chNext))) {
               lineHasNonCommentChar = true;
               sc.SetState(SCE_SAS_MACRO);
             }

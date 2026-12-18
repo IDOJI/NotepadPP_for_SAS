@@ -108,8 +108,11 @@ Assert-ContextStyle 'Sets & 2.Demographics' 1 6 5
 Assert-ContextStyle 'continued & 3.Followup' 1 6 10
 Assert-TokenStyle 16 @('&cfg_title.', '&&cfg_indirect.', '&_TFL_PUBLISHED.', '&SYSCC.', '&ready',
     '&&quoted_indirect.', '&quoted_ref.', '&SYSERR.', '&_TFL_CLOSE_RC.')
-Assert-TokenStyle 12 @('%IF', '%THEN', '%DO', '%PUT', '%LET')
+Assert-TokenStyle 12 @('%IF', '%THEN', '%DO', '%PUT', '%LET', '%MACRO', '%MEND', '%INCLUDE')
 Assert-TokenStyle 14 @('%SYSFUNC', '%SUPERQ')
+Assert-ContextStyle '%eval(47+6)' 5 14
+Assert-TokenStyle 11 @('%RUN_INIT', '%NEXT_TFL', '%CHECK_DATASETS')
+Assert-ContextStyle '%MACRO RUN_INIT' 8 6 7
 Assert-ContextStyle 'NOT &_TFL_PUBLISHED.' 3 5
 Assert-ContextStyle 'OR &SYSCC.>4' 2 5
 Assert-ContextStyle 'AND &ready' 3 5
@@ -150,6 +153,17 @@ $referenceColor = [SasStyleProbe]::SendMessage($view, 2481, 16, 0).ToInt32()
 if ($referenceColor -eq [SasStyleProbe]::SendMessage($view, 2481, 6, 0).ToInt32() -or
     $referenceColor -eq $background) {
     throw 'Macro references must stand out from text and the editor background.'
+}
+$macroColors = @(11, 12, 14, 16 | ForEach-Object {
+    [SasStyleProbe]::SendMessage($view, 2481, $_, 0).ToInt32()
+} | Sort-Object -Unique)
+if ($macroColors.Count -ne 4) { throw 'Macro calls, commands, functions and references need distinct colors.' }
+foreach ($style in 0..16) {
+    $italic = [SasStyleProbe]::SendMessage($view, 2484, $style, 0) -ne [IntPtr]::Zero # SCI_STYLEGETITALIC
+    $bold = [SasStyleProbe]::SendMessage($view, 2483, $style, 0) -ne [IntPtr]::Zero # SCI_STYLEGETBOLD
+    if ($bold -or $italic -ne ($style -in 1, 2, 3)) {
+        throw "Expected regular SAS code and italic comments. Unexpected font style for SAS style $style."
+    }
 }
 # Replay the continuation of a macro condition after starting inside its reference.
 $condition = Get-TokenPosition 'OR &SYSCC.>4'
@@ -221,13 +235,6 @@ Assert-ContextStyle 'proc contents data=work.example' 4 15
 Assert-ContextStyle 'LIBNAME TABLE' 7 15
 foreach ($name in 'RAW', 'STAT', 'TEMP', 'TABLE') {
     Assert-ContextStyle "LIBNAME $name" $name.Length 6 8
-    if ($DeepBlack) {
-        $position = (Get-TokenPosition "LIBNAME $name") + 8
-        $style = [SasStyleProbe]::SendMessage($view, 2010, $position, 0)
-        if ([SasStyleProbe]::SendMessage($view, 2483, $style, 0) -eq [IntPtr]::Zero) { # SCI_STYLEGETBOLD
-            throw "Deep Black should display the library name '$name' in bold."
-        }
-    }
 }
 Assert-ContextStyle 'SeLeCt clear' 6 6
 Assert-ContextStyle '"&path_table."' 12 16 1
