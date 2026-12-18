@@ -2,6 +2,13 @@
   "product": "Notepad++ for SAS Portable (Windows x64)",
   "versions": [
     {
+      "version": "3.09",
+      "date": "2026-12-18",
+      "changes": [
+        "Distinguish top-level # sections with indigo in dark themes and periwinkle in light themes. The title and its paired equals-sign borders fill the entire editor row, while ## through ###### use progressively lighter amber shades."
+      ]
+    },
+    {
       "version": "3.08",
       "date": "2026-12-18",
       "changes": [
