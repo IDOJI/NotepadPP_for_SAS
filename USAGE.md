@@ -85,6 +85,8 @@ In leading whitespace, **Tab** moves to the next indent stop and **Shift+Tab** m
 
 The plugin also offers optional editing aids. Select text and press **Ctrl+Shift+C** to comment it; press the same shortcut again with that selection to uncomment it. Open **Settings** in the panel for macro completion, snippets, comment toggling, indentation, structural completion, and related controls. Press **Ctrl+Alt+Shift+S** or click **Shortcuts** to open the shortcut assignment window. Type part of a function name or key combination in **Search** to filter the list. Clear the search to see every command. To change the read-only shortcut, search for **read only**, double-click the shortcut beside **Toggle read only**, then press and release your preferred keys. These are default shortcuts; use the current assignments if you have changed them.
 
+Select adjacent `%LET name = value;` lines and press **Ctrl+Alt+Shift+A** to align the assignment signs. The command preserves existing indentation and values. It uses the active tab width and aligns each group separately when a blank line, comment, or another statement separates the groups. Choose **SAS > Format and Sections > Align %LET Assignments** in the minimal workspace. One Undo restores the original spacing.
+
 ### Macro completion and templates
 
 On Windows, the default **Smart semicolon** setting adds `;` when you press **Enter** at the end of a complete single-line `%PUT`, `%LET`, `LIBNAME libref "path"`, `FILENAME fileref "path"`, or `ODS RTF CLOSE` statement. For `FILENAME`, the optional `DISK` keyword can precede the quoted path. Select **Off** in **Settings** to disable automatic semicolons.

@@ -110,7 +110,8 @@ static HMENU make_workspace_menu(FuncItem *commands) {
     const MenuItem formatting[] = {
         {commands[12].command_id, L"Indent Selection"}, {commands[13].command_id, L"Indent Block"},
         {commands[14].command_id, L"Indent Document"}, {commands[17].command_id, L"Increase Heading Level"},
-        {commands[18].command_id, L"Decrease Heading Level"}, {commands[19].command_id, L"Select Section Code"}
+        {commands[18].command_id, L"Decrease Heading Level"}, {commands[19].command_id, L"Select Section Code"},
+        {commands[24].command_id, L"Align %LET Assignments"}
     };
     const MenuItem library[] = {{SAS_MENU_LIBRARY, L"Open Macro Library"}, {commands[15].command_id, L"Rescan Macro Library"}};
     HMENU bar = CreateMenu(), file, edit, search, view, tools, popup;

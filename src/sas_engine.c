@@ -901,7 +901,92 @@ int sa_enter(const SaDoc *d, size_t pos, const char *eol, SaIndent settings, int
 /* Return the physical line start only when this token follows just indentation. */
 static size_t leading_start(const SaDoc *d, size_t pos) {
     while (pos && (d->text[pos - 1] == ' ' || d->text[pos - 1] == '\t')) --pos;
+    if (pos == 3 && !memcmp(d->text, "\xef\xbb\xbf", 3)) return pos;
     return !pos || d->text[pos - 1] == '\r' || d->text[pos - 1] == '\n' ? pos : (size_t)-1;
+}
+
+typedef struct {
+    size_t name_end, after_value_space;
+    int line, column, padding, space_after;
+} SaLetAlignment;
+
+char *sa_align_let(const SaDoc *d, size_t start, size_t end, int tab_width) {
+    SaLetAlignment *items = NULL;
+    char *out = NULL;
+    int count = 0, capacity = 0;
+    size_t length, cursor, written = 0;
+
+    if (start >= end || end > d->length || tab_width < 1 || tab_width > 240) return NULL;
+    int t = token_starting_at_or_before(d, start);
+    if (t < 0 || d->tokens[t].start < start) ++t;
+    for (; t + 2 < d->nt && d->tokens[t].start < end; ++t) {
+        const SaToken *keyword = &d->tokens[t], *name = keyword + 1, *equals = keyword + 2;
+        if (keyword->kind != SA_MACWORD || keyword->let_text ||
+            !sa_token_is(d, t, "%let") || !name_word(d, t + 1) ||
+            !sa_token_is(d, t + 2, "=") || equals->line != keyword->line || equals->end > end) continue;
+        if (!keyword->statement_entry) {
+            int previous = previous_code(d, t);
+            if (!sa_token_is(d, previous, "%then") && !sa_token_is(d, previous, "%else")) continue;
+        }
+        size_t line_start = leading_start(d, keyword->start);
+        if (line_start == (size_t)-1) continue;
+        size_t p = name->start;
+        while (p < name->end && (unsigned char)d->text[p] < 128) ++p;
+        if (p != name->end) continue;
+        size_t value_start = equals->end;
+        while (value_start < d->length && (d->text[value_start] == ' ' || d->text[value_start] == '\t')) ++value_start;
+        int space_after = value_start < d->length && !white(d->text[value_start]);
+        if (space_after && value_start > end) continue;
+        int column = 0;
+        for (p = line_start; p < name->end; ++p) column = advance_column(column, d->text[p], tab_width);
+        if (!grow((void **)&items, &capacity, count, sizeof(*items))) goto done;
+        items[count++] = (SaLetAlignment){
+            name->end, space_after ? value_start : equals->end, keyword->line, column, 0, space_after
+        };
+        t += 2;
+    }
+
+    length = end - start;
+    for (int first = 0; first < count;) {
+        int next = first + 1, target = items[first].column;
+        while (next < count && items[next].line == items[next - 1].line + 1) {
+            if (items[next].column > target) target = items[next].column;
+            ++next;
+        }
+        if (next - first > 1) for (int i = first; i < next; ++i) {
+            SaLetAlignment *item = &items[i];
+            item->padding = target - item->column + 1;
+            length -= item->after_value_space - item->name_end;
+            size_t inserted = (size_t)item->padding + 1 + item->space_after;
+            if (inserted > SA_MAX_BYTES || length > SA_MAX_BYTES - inserted) goto done;
+            length += inserted;
+        }
+        first = next;
+    }
+    if (count < 2 || length > SA_MAX_BYTES - (d->length - (end - start))) goto done;
+    out = malloc(length + 1);
+    if (!out) goto done;
+    cursor = start;
+    for (int i = 0; i < count; ++i) {
+        const SaLetAlignment *item = &items[i];
+        if (!item->padding) continue;
+        memcpy(out + written, d->text + cursor, item->name_end - cursor);
+        written += item->name_end - cursor;
+        memset(out + written, ' ', item->padding);
+        written += item->padding;
+        out[written++] = '=';
+        if (item->space_after) out[written++] = ' ';
+        cursor = item->after_value_space;
+    }
+    memcpy(out + written, d->text + cursor, end - cursor);
+    out[length] = 0;
+    if (length == end - start && !memcmp(out, d->text + start, length)) {
+        free(out);
+        out = NULL;
+    }
+done:
+    free(items);
+    return out;
 }
 
 static int select_item_column(const SaDoc *d, int select, int item, int base, size_t range_start, SaIndent settings) {

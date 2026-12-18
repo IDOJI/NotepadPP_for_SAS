@@ -777,6 +777,22 @@ static void format_range(int choice) {
 void __cdecl sa_assist_format_selection(void) { format_range(0); }
 void __cdecl sa_assist_format_block(void) { format_range(1); }
 void __cdecl sa_assist_format_document(void) { format_range(2); }
+void __cdecl sa_assist_align_let(void) {
+    HWND v = active();
+    if (!editable(v) || SendMessageW(v, SCI_GETSELECTIONNCARETVIRTUALSPACE, 0, 0) ||
+        SendMessageW(v, SCI_GETSELECTIONNANCHORVIRTUALSPACE, 0, 0)) return;
+    size_t caret = (size_t)SendMessageW(v, SCI_GETCURRENTPOS, 0, 0);
+    size_t anchor = (size_t)SendMessageW(v, SCI_GETANCHOR, 0, 0);
+    size_t start = caret < anchor ? caret : anchor;
+    size_t end = caret > anchor ? caret : anchor;
+    if (start == end || !analyze()) return;
+    char *text = sa_align_let(&doc, start, end, indent_settings(v).tab_width);
+    if (!text) return;
+    size_t new_end = start + strlen(text);
+    stop_count = 0;
+    replace(v, start, end, text, anchor == start ? start : new_end, caret == start ? start : new_end);
+    free(text);
+}
 void __cdecl sa_assist_rescan(void) { if (initialized) sa_library_start(&library, library_paths, path_count, opt[OPT_WATCH]); }
 static int finish_section_comment(HWND v) {
     size_t p, line, first, marker, length, right, indent, n;

@@ -261,7 +261,7 @@ static COLORREF hierarchy_text_color(int level, COLORREF background) {
     if (sidebar_color == RGB(41,33,55) && level == 2) return RGB(255,194,170);
     return dark_background(background) ? dark[level - 1] : light[level - 1];
 }
-#define COMMAND_COUNT 24
+#define COMMAND_COUNT 25
 static FuncItem commands[COMMAND_COUNT];
 static ShortcutKey deeper_shortcut = {1, 0, 1, VK_OEM_PLUS};
 static ShortcutKey shallower_shortcut = {1, 0, 1, VK_OEM_MINUS};
@@ -274,6 +274,7 @@ static ShortcutKey comment_shortcut = {1, 0, 1, 'C'};
 static ShortcutKey complete_shortcut = {1, 1, 0, VK_SPACE};
 static ShortcutKey definition_shortcut = {1, 1, 0, 'D'};
 static ShortcutKey references_shortcut = {1, 1, 0, 'R'};
+static ShortcutKey align_let_shortcut = {1, 1, 1, 'A'};
 static DockData dock_data;
 static HMENU added_view_parent, added_view_popup;
 static HMENU added_file_parent;
@@ -2349,6 +2350,7 @@ __declspec(dllexport) FuncItem *__cdecl getFuncsArray(int *count) {
         lstrcpyW(commands[21].name,L"New SAS file..."); commands[21].function=new_sas_file;
         lstrcpyW(commands[22].name,L"Show/hide SAS Outline"); commands[22].function=toggle_outline; commands[22].shortcut=&toggle_outline_shortcut;
         lstrcpyW(commands[23].name, L"Toggle read only"); commands[23].function = toggle_read_only; commands[23].shortcut = &read_only_shortcut;
+        lstrcpyW(commands[24].name, L"Align %LET assignments"); commands[24].function = sa_assist_align_let; commands[24].shortcut = &align_let_shortcut;
     }
     *count = COMMAND_COUNT; return commands;
 }

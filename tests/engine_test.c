@@ -225,6 +225,39 @@ static void reference_slices(void) {
     }
     sa_free(&full);
 }
+static void let_alignment(void) {
+    const char *input = "%LET A=1;\r\n\t%let LONG\t=   %NRSTR(\"한글=a\");\r\n"
+        "%lEt Z =%LOOKUP(KEY=2); /* Keep = */\r\n\r\n"
+        "%LET B=3;\r\n%LET ZZ =  ;\r\n";
+    const char *expected = "%LET A        = 1;\r\n\t%let LONG = %NRSTR(\"한글=a\");\r\n"
+        "%lEt Z        = %LOOKUP(KEY=2); /* Keep = */\r\n\r\n"
+        "%LET B  = 3;\r\n%LET ZZ = ;\r\n";
+    SaDoc d = parse(input);
+    char *formatted = sa_align_let(&d, 0, d.length, 4);
+    check(formatted && !strcmp(formatted, expected),
+          "LET alignment uses visual tab columns, groups across adjacent lines, and preserves values, CRLF and indentation");
+    free(formatted);
+    size_t after_group = (size_t)(strstr(input, "%lEt Z") - input);
+    const char *expected_prefix = strstr(expected, "%lEt Z");
+    formatted = sa_align_let(&d, 0, after_group, 4);
+    check(formatted && strlen(formatted) == (size_t)(expected_prefix - expected) &&
+          !memcmp(formatted, expected, strlen(formatted)), "LET alignment stays inside the selection");
+    free(formatted); sa_free(&d);
+    d = parse(expected);
+    formatted = sa_align_let(&d, 0, d.length, 4);
+    check(!formatted, "already aligned LET statements require no edit");
+    free(formatted); sa_free(&d);
+
+    d = parse("/*\n%let X=1;\n%let YYY=2;\n*/\n"
+              "title 'text\n%let X=1;\n%let YYY=2;\n';\n"
+              "datalines;\n%let X=1;\n%let YYY=2;\n;\n"
+              "%let A=1;\n/* split */\n%let LONG=2;\n\n"
+              "%let MASK=%nrstr(\n%let X=1;\n%let YYY=2;\n);\n");
+    formatted = sa_align_let(&d, 0, d.length, 4);
+    check(!formatted, "comments, strings, inline data, quoted macro text and isolated assignments are skipped");
+    free(formatted); sa_free(&d);
+}
+
 static void tab_alignment(void) {
     SaIndent tabs = {8, 4, 1}, wide = {12, 12, 0};
     SaEdit e;
@@ -392,6 +425,7 @@ int main(void) {
     }
     procedure_fields();
     enter_templates();
+    let_alignment();
     tab_alignment();
     macro_templates();
     comment_enter();

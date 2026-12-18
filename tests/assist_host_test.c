@@ -444,6 +444,20 @@ int main(void) {
     buffer_text("%macro X; data a; run; proc print; run; %mend;"); sa_assist_structure(); check(SendDlgItemMessageW(panel, 203, LB_GETCOUNT, 0, 0) == 3, "DATA PROC macro structure index");
     buffer_text("%macro X; %mend Y;"); sa_assist_diagnostics(); check(SendDlgItemMessageW(panel, 203, LB_GETCOUNT, 0, 0) >= 1, "diagnostics shown as navigable results");
     buffer_text("data a;\nx=1;\nrun;\n"); sa_assist_format_document(); check(!strcmp(text, "data a;\n    x=1;\nrun;\n") && !strcmp(undo_text, "data a;\nx=1;\nrun;\n"), "formatter changes indentation in one undo group");
+    {
+        const char *input = "%LET A=1;\r\n\t%let B = x=y;\r\n";
+        buffer_text(input); caret = 0; baseline = groups;
+        sa_assist_align_let();
+        check(!strcmp(text, "%LET A     = 1;\r\n\t%let B = x=y;\r\n") &&
+            !strcmp(undo_text, input) && groups == baseline + 1 && !depth &&
+            caret == 0 && anchor == strlen(text), "LET alignment preserves reverse selection and creates one undo step");
+        sa_assist_align_let();
+        check(groups == baseline + 1, "already aligned selection creates no undo step");
+        buffer_text(input); anchor = 0; baseline = groups;
+        readonly = 1; sa_assist_align_let(); readonly = 0;
+        selections = 2; sa_assist_align_let(); selections = 1;
+        check(!strcmp(text, input) && groups == baseline, "LET alignment skips read-only and multi-selection editing");
+    }
     buffer_text(""); readonly = 1; type("("); check(!*text, "read-only guard"); readonly = 0;
     language = 0; buffer_text(""); type("("); check(!strcmp(text, "("), "non-SAS input remains native"); language = SAS_LANGUAGE_ID;
     buffer_text(""); selections = 2; type("("); check(!strcmp(text, "("), "multiple selection bypasses smart edit"); selections = 1;

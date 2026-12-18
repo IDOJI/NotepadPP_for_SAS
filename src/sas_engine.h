@@ -51,5 +51,7 @@ const char *sa_function_template(const char *name);
 int sa_snippet(const char *name, const char *eol, const char *indent, SaIndent settings, SaEdit *out);
 int sa_enter(const SaDoc *d, size_t position, const char *eol, SaIndent settings, int structure, int semicolon, SaEdit *out);
 char *sa_format(const SaDoc *d, size_t start, size_t end, SaIndent settings);
+/* Align adjacent selected %LET headers. Returns owned replacement text or NULL for no edit. */
+char *sa_align_let(const SaDoc *d, size_t start, size_t end, int tab_width);
 void sa_edit_free(SaEdit *edit);
 #endif

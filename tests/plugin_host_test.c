@@ -22,7 +22,7 @@
 #define SUBSECTION_MIN_ID 103
 #define INCREASE_SECTION_LEVEL_ID 116
 #define DECREASE_SECTION_LEVEL_ID 117
-#define TEST_COMMAND_COUNT 24
+#define TEST_COMMAND_COUNT 25
 #ifndef NPPM_GETPLUGINSCONFIGDIR
 #define NPPM_GETPLUGINSCONFIGDIR (NPPMSG + 46)
 #endif
@@ -848,6 +848,10 @@ int main(int argc, char **argv)
         commands[22].shortcut && commands[22].shortcut->ctrl && !commands[22].shortcut->alt &&
         commands[22].shortcut->shift && commands[22].shortcut->key == 'O',
         "appended panel toggle registers Ctrl+Shift+O without changing earlier command indices");
+    check(commands[24].function && !wcscmp(commands[24].name, L"Align %LET assignments") &&
+        commands[24].shortcut && commands[24].shortcut->ctrl && commands[24].shortcut->alt &&
+        commands[24].shortcut->shift && commands[24].shortcut->key == 'A',
+        "assignment alignment registers Ctrl+Alt+Shift+A");
     for (i = 0; i < command_count; ++i) commands[i].command_id = 50000 + i;
     for (i = 0; i < command_count; ++i) if (commands[i].shortcut) mapped_shortcuts[i] = *commands[i].shortcut;
     source = fixture;
