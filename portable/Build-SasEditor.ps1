@@ -270,9 +270,11 @@ Update-EditorSource $viewSource @'
 			RGB(54, 92, 136), RGB(64, 102, 150), RGB(72, 114, 161)};
 		constexpr COLORREF previousLightHeadings[] = {RGB(154, 187, 235), RGB(171, 199, 238), RGB(183, 208, 241),
 			RGB(195, 217, 245), RGB(206, 225, 247), RGB(217, 233, 251)};
-		constexpr COLORREF darkHeadings[] = {RGB(110, 63, 18), RGB(118, 71, 24), RGB(126, 79, 29),
+		constexpr COLORREF darkHeadingText = RGB(255, 249, 237);
+		constexpr COLORREF lightHeadingText = RGB(67, 43, 16);
+		constexpr COLORREF darkHeadings[] = {RGB(67, 54, 119), RGB(118, 71, 24), RGB(126, 79, 29),
 			RGB(134, 88, 35), RGB(141, 96, 40), RGB(148, 104, 45)};
-		constexpr COLORREF lightHeadings[] = {RGB(231, 189, 110), RGB(237, 198, 129), RGB(240, 207, 144),
+		constexpr COLORREF lightHeadings[] = {RGB(182, 180, 236), RGB(237, 198, 129), RGB(240, 207, 144),
 			RGB(243, 216, 159), RGB(245, 221, 174), RGB(247, 227, 187)};
 		for (int id = SCE_SAS_SECTION_HEADING; id <= SCE_SAS_SECTION_HEADING_6; ++id)
 		{
@@ -285,9 +287,12 @@ Update-EditorSource $viewSource @'
 					(style->_fgColor == RGB(244, 166, 200) || style->_fgColor == RGB(138, 47, 91));
 				const bool oldBlue = (style->_fgColor == RGB(243, 250, 255) && style->_bgColor == previousDarkHeadings[level]) ||
 					(style->_fgColor == RGB(16, 45, 80) && style->_bgColor == previousLightHeadings[level]);
-				if (!oldPink && !oldBlue) continue;
+				const bool oldAmber = level == 0 &&
+					((style->_fgColor == darkHeadingText && style->_bgColor == RGB(110, 63, 18)) ||
+						(style->_fgColor == lightHeadingText && style->_bgColor == RGB(231, 189, 110)));
+				if (!oldPink && !oldBlue && !oldAmber) continue;
 			}
-			applySyntaxColors(id, style, dark ? RGB(255, 249, 237) : RGB(67, 43, 16),
+			applySyntaxColors(id, style, dark ? darkHeadingText : lightHeadingText,
 				dark ? darkHeadings[level] : lightHeadings[level]);
 		}
 		// Keep italics on comments while honoring the palette and global override for bold.

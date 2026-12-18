@@ -20,9 +20,9 @@ function Set-SasStyles($Document, [bool]$Dark, [string]$Background, [switch]$Dee
     }
     $headingText = if ($Dark) { 'FFF9ED' } else { '432B10' }
     $headingBackgrounds = if ($Dark) {
-        '6E3F12', '764718', '7E4F1D', '865823', '8D6028', '94682D'
+        '433677', '764718', '7E4F1D', '865823', '8D6028', '94682D'
     } else {
-        'E7BD6E', 'EDC681', 'F0CF90', 'F3D89F', 'F5DDAE', 'F7E3BB'
+        'B6B4EC', 'EDC681', 'F0CF90', 'F3D89F', 'F5DDAE', 'F7E3BB'
     }
     $addedStyles = [ordered]@{ '16' = 'MACRO REFERENCE'; '17' = 'SECTION HEADING' }
     foreach ($level in 2..6) { $addedStyles[[string](16 + $level)] = "SECTION HEADING $level" }

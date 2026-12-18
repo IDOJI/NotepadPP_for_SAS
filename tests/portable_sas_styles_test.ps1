@@ -215,6 +215,12 @@ if ($DeepBlack -and $commentColor -ne 0x00FF00) { throw 'Deep Black block commen
 if ($DeepBlack -and [SasStyleProbe]::SendMessage($view, 2481, 12, 0).ToInt32() -ne 0xCF34CF) {
     throw 'Deep Black macro keywords should use the original magenta.'
 }
+$channels = 0, 2, 4 | ForEach-Object { [Convert]::ToInt32($EditorBackground.Substring($_, 2), 16) }
+$dark = ($channels[0] * 299 + $channels[1] * 587 + $channels[2] * 114) -lt 128000
+$topHeadingFill = if ($dark) { 0x773643 } else { 0xECB4B6 } # BGR COLORREF
+if ([SasStyleProbe]::SendMessage($view, 2482, 17, 0).ToInt32() -ne $topHeadingFill) {
+    throw 'Top-level sections need the indigo or periwinkle background for the active theme.'
+}
 $lastBrightness = -1
 foreach ($style in 17..22) {
     $fill = [SasStyleProbe]::SendMessage($view, 2482, $style, 0).ToInt32() # SCI_STYLEGETBACK
@@ -317,8 +323,6 @@ Assert-ContextStyle 'drop table TABLE' 5 15 5
 Assert-ContextStyle 'TABLE.results' 5 6
 Assert-ContextStyle 'work.TABLE' 5 6 5
 # The two reference colors overlay the active theme's identifier font.
-$channels = 0, 2, 4 | ForEach-Object { [Convert]::ToInt32($EditorBackground.Substring($_, 2), 16) }
-$dark = ($channels[0] * 299 + $channels[1] * 587 + $channels[2] * 114) -lt 128000
 $dataset = 0x1000000 -bor $(if ($dark) { 0xD2DA60 } else { 0x606600 }) # BGR COLORREF
 $column  = 0x1000000 -bor $(if ($dark) { 0xFFA5C1 } else { 0x8B366A })
 $refPos = Get-TokenPosition 'TEMP.ADSL_EN'
