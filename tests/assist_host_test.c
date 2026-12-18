@@ -447,16 +447,27 @@ int main(void) {
     {
         const char *input = "%LET A=1;\r\n\t%let B = x=y;\r\n";
         buffer_text(input); caret = 0; baseline = groups;
-        sa_assist_align_let();
+        sa_assist_align_assignments();
         check(!strcmp(text, "%LET A     = 1;\r\n\t%let B = x=y;\r\n") &&
             !strcmp(undo_text, input) && groups == baseline + 1 && !depth &&
             caret == 0 && anchor == strlen(text), "LET alignment preserves reverse selection and creates one undo step");
-        sa_assist_align_let();
+        sa_assist_align_assignments();
         check(groups == baseline + 1, "already aligned selection creates no undo step");
         buffer_text(input); anchor = 0; baseline = groups;
-        readonly = 1; sa_assist_align_let(); readonly = 0;
-        selections = 2; sa_assist_align_let(); selections = 1;
+        readonly = 1; sa_assist_align_assignments(); readonly = 0;
+        selections = 2; sa_assist_align_assignments(); selections = 1;
         check(!strcmp(text, input) && groups == baseline, "LET alignment skips read-only and multi-selection editing");
+    }
+    {
+        const char *input = "%PAGE_HEADER(\n    TITLE=%SUPERQ(TITLE),\n    DATE=&REPORT_DATE.\n);\n";
+        const char *expected = "%PAGE_HEADER(\n    TITLE = %SUPERQ(TITLE),\n    DATE  = &REPORT_DATE.\n);\n";
+        const size_t first = (size_t)(strstr(input, "TITLE") - input);
+        buffer_text(input);
+        caret = first; anchor = (size_t)(strstr(input, "\n);") - input); baseline = groups;
+        sa_assist_align_assignments();
+        check(!strcmp(text, expected) && !strcmp(undo_text, input) && groups == baseline + 1 && !depth &&
+            caret == first && anchor == (size_t)(strstr(expected, "\n);") - expected),
+            "macro argument alignment edits just the selected range and uses one Undo step");
     }
     buffer_text(""); readonly = 1; type("("); check(!*text, "read-only guard"); readonly = 0;
     language = 0; buffer_text(""); type("("); check(!strcmp(text, "("), "non-SAS input remains native"); language = SAS_LANGUAGE_ID;

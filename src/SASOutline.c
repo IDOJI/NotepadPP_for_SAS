@@ -289,7 +289,7 @@ static ShortcutKey comment_shortcut = {1, 0, 1, 'C'};
 static ShortcutKey complete_shortcut = {1, 1, 0, VK_SPACE};
 static ShortcutKey definition_shortcut = {1, 1, 0, 'D'};
 static ShortcutKey references_shortcut = {1, 1, 0, 'R'};
-static ShortcutKey align_let_shortcut = {0, 1, 1, 'A'};
+static ShortcutKey align_assignments_shortcut = {0, 1, 1, 'A'};
 static DockData dock_data;
 static HMENU added_view_parent, added_view_popup;
 static HMENU added_file_parent;
@@ -2388,7 +2388,7 @@ __declspec(dllexport) FuncItem *__cdecl getFuncsArray(int *count) {
         lstrcpyW(commands[21].name,L"New SAS file..."); commands[21].function=new_sas_file;
         lstrcpyW(commands[22].name,L"Show/hide SAS Outline"); commands[22].function=toggle_outline; commands[22].shortcut=&toggle_outline_shortcut;
         lstrcpyW(commands[23].name, L"Toggle read only"); commands[23].function = toggle_read_only; commands[23].shortcut = &read_only_shortcut;
-        lstrcpyW(commands[24].name, L"Align %LET assignments"); commands[24].function = sa_assist_align_let; commands[24].shortcut = &align_let_shortcut;
+        lstrcpyW(commands[24].name, L"Align macro assignments"); commands[24].function = sa_assist_align_assignments; commands[24].shortcut = &align_assignments_shortcut;
     }
     *count = COMMAND_COUNT; return commands;
 }

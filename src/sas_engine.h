@@ -10,8 +10,9 @@ enum { SA_SYM_MACRO, SA_SYM_VAR, SA_SYM_DATA, SA_SYM_PROC, SA_SYM_WORD };
 typedef struct {
     size_t start, end;
     int line, kind;
-    unsigned char closed, statement_entry, macro_parameter, ends_macro_statement, let_text;
+    unsigned char closed, statement_entry, ends_macro_statement, let_text;
     int reference_style;
+    int parameter_list; /* Opening token + 1 for an argument, -1 for a formal parameter, 0 otherwise. */
 } SaToken;
 typedef struct { int kind, open, close, parent; char name[128]; } SaBlock;
 typedef struct { char name[128], value[512]; int keyword; } SaParam;
@@ -51,7 +52,7 @@ const char *sa_function_template(const char *name);
 int sa_snippet(const char *name, const char *eol, const char *indent, SaIndent settings, SaEdit *out);
 int sa_enter(const SaDoc *d, size_t position, const char *eol, SaIndent settings, int structure, int semicolon, SaEdit *out);
 char *sa_format(const SaDoc *d, size_t start, size_t end, SaIndent settings);
-/* Align adjacent selected %LET headers. Returns owned replacement text or NULL for no edit. */
-char *sa_align_let(const SaDoc *d, size_t start, size_t end, int tab_width);
+/* Align adjacent selected %LET headers or named macro arguments. Returns owned text or NULL for no edit. */
+char *sa_align_assignments(const SaDoc *d, size_t start, size_t end, int tab_width);
 void sa_edit_free(SaEdit *edit);
 #endif

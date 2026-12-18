@@ -848,7 +848,7 @@ int main(int argc, char **argv)
         commands[22].shortcut && commands[22].shortcut->ctrl && !commands[22].shortcut->alt &&
         commands[22].shortcut->shift && commands[22].shortcut->key == 'O',
         "appended panel toggle registers Ctrl+Shift+O without changing earlier command indices");
-    check(commands[24].function && !wcscmp(commands[24].name, L"Align %LET assignments") &&
+    check(commands[24].function && !wcscmp(commands[24].name, L"Align macro assignments") &&
         commands[24].shortcut && !commands[24].shortcut->ctrl && commands[24].shortcut->alt &&
         commands[24].shortcut->shift && commands[24].shortcut->key == 'A',
         "assignment alignment registers Shift+Alt+A");

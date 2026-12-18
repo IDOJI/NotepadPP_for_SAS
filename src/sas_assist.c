@@ -777,7 +777,7 @@ static void format_range(int choice) {
 void __cdecl sa_assist_format_selection(void) { format_range(0); }
 void __cdecl sa_assist_format_block(void) { format_range(1); }
 void __cdecl sa_assist_format_document(void) { format_range(2); }
-void __cdecl sa_assist_align_let(void) {
+void __cdecl sa_assist_align_assignments(void) {
     HWND v = active();
     if (!editable(v) || SendMessageW(v, SCI_GETSELECTIONNCARETVIRTUALSPACE, 0, 0) ||
         SendMessageW(v, SCI_GETSELECTIONNANCHORVIRTUALSPACE, 0, 0)) return;
@@ -786,7 +786,7 @@ void __cdecl sa_assist_align_let(void) {
     size_t start = caret < anchor ? caret : anchor;
     size_t end = caret > anchor ? caret : anchor;
     if (start == end || !analyze()) return;
-    char *text = sa_align_let(&doc, start, end, indent_settings(v).tab_width);
+    char *text = sa_align_assignments(&doc, start, end, indent_settings(v).tab_width);
     if (!text) return;
     size_t new_end = start + strlen(text);
     stop_count = 0;

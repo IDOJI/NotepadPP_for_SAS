@@ -37,6 +37,6 @@ void __cdecl sa_assist_diagnostics(void);
 void __cdecl sa_assist_format_selection(void);
 void __cdecl sa_assist_format_block(void);
 void __cdecl sa_assist_format_document(void);
-void __cdecl sa_assist_align_let(void);
+void __cdecl sa_assist_align_assignments(void);
 void __cdecl sa_assist_rescan(void);
 #endif

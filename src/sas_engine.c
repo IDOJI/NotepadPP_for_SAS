@@ -35,7 +35,7 @@ static int token(SaDoc *d, size_t a, size_t b, int line, int kind, int closed) {
     if (!grow((void **)&d->tokens, &d->ct, d->nt, sizeof(SaToken))) return 0;
     t = &d->tokens[d->nt++];
     t->start = a; t->end = b; t->line = line; t->kind = kind; t->closed = closed;
-    t->reference_style = SA_STYLE_DEFAULT; t->statement_entry = 0; t->macro_parameter = 0;
+    t->reference_style = SA_STYLE_DEFAULT; t->statement_entry = 0; t->parameter_list = 0;
     t->ends_macro_statement = 0; t->let_text = 0;
     return 1;
 }
@@ -98,7 +98,7 @@ static int macro_parameter_list(const SaDoc *d, int caller) {
    library in FROM and a table alias in SELECT. Parenthesized queries have
    their own FROM list; commas in function arguments do not introduce tables. */
 static void classify_references(SaDoc *d, int proc_sql) {
-    struct { unsigned char from_list, macro_parameters; } levels[1025] = {{0}};
+    struct { unsigned char from_list; int parameter_list; } levels[1025] = {{0}};
     const int level_count = (int)(sizeof(levels) / sizeof(levels[0]));
     int statement_start = 1, prev = -1, depth = 0, sql = 0, data_list = 0;
     int standalone_macro = 0, let_statement = 0, let_value = 0, let_depth = 0;
@@ -143,15 +143,15 @@ static void classify_references(SaDoc *d, int proc_sql) {
             }
             if (sa_token_is(d, i, ")")) --let_depth;
         }
-        if (depth < level_count && levels[depth].macro_parameters && name_word(d, i) &&
+        if (depth < level_count && levels[depth].parameter_list && name_word(d, i) &&
             (sa_token_is(d, prev, "(") || sa_token_is(d, prev, ",")) && sa_token_is(d, next_code(d, i), "="))
-            d->tokens[i].macro_parameter = 1;
+            d->tokens[i].parameter_list = levels[depth].parameter_list;
         if (token->kind == SA_WORD && qualified_name(d, i) && !(token->start && d->text[token->start - 1] == '.')) {
             int role = SA_STYLE_DEFAULT;
             int option = sa_token_is(d, prev, "=") ? previous_code(d, prev) : -1;
             int dataset_option = option >= 0 && (sa_token_is(d, option, "DATA") ||
                 sa_token_is(d, option, "OUT") || sa_token_is(d, option, "BASE"));
-            if (dataset_option && (!sql || d->tokens[option].macro_parameter)) {
+            if (dataset_option && (!sql || d->tokens[option].parameter_list)) {
                 role = SA_STYLE_DATASET;
             } else if (sql) {
                 int before = previous_code(d, prev);
@@ -172,10 +172,11 @@ static void classify_references(SaDoc *d, int proc_sql) {
         } else if (sa_token_is(d, i, "(")) {
             if (++depth < level_count) {
                 levels[depth].from_list = 0;
-                levels[depth].macro_parameters = macro_parameter_list(d, prev);
+                levels[depth].parameter_list = 0;
+                if (macro_parameter_list(d, prev))
+                    levels[depth].parameter_list = d->tokens[prev].kind == SA_MACWORD ? i + 1 : -1;
                 if (depth == 1)
-                    standalone_macro = levels[depth].macro_parameters && prev >= 0 &&
-                        d->tokens[prev].kind == SA_MACWORD && d->tokens[prev].statement_entry;
+                    standalone_macro = levels[depth].parameter_list > 0 && d->tokens[prev].statement_entry;
             }
         } else if (sa_token_is(d, i, ")")) {
             /* A standalone macro invocation can end without a semicolon.
@@ -206,7 +207,7 @@ int sa_contextual_style(const SaDoc *d, int t) {
     size_t start, length;
     if (t < 0 || t >= d->nt || d->tokens[t].let_text) return SA_STYLE_DEFAULT;
     if (d->tokens[t].reference_style) return d->tokens[t].reference_style;
-    if (d->tokens[t].macro_parameter) return SA_STYLE_IDENTIFIER;
+    if (d->tokens[t].parameter_list) return SA_STYLE_IDENTIFIER;
     if (d->tokens[t].kind != SA_WORD) return SA_STYLE_DEFAULT;
     start = d->tokens[t].start;
     length = d->tokens[t].end - start;
@@ -907,11 +908,11 @@ static size_t leading_start(const SaDoc *d, size_t pos) {
 
 typedef struct {
     size_t name_end, after_value_space;
-    int line, column, padding, space_after;
-} SaLetAlignment;
+    int line, parameter_list, column, padding, space_after;
+} SaAssignmentAlignment;
 
-char *sa_align_let(const SaDoc *d, size_t start, size_t end, int tab_width) {
-    SaLetAlignment *items = NULL;
+char *sa_align_assignments(const SaDoc *d, size_t start, size_t end, int tab_width) {
+    SaAssignmentAlignment *items = NULL;
     char *out = NULL;
     int count = 0, capacity = 0;
     size_t length, cursor, written = 0;
@@ -919,16 +920,21 @@ char *sa_align_let(const SaDoc *d, size_t start, size_t end, int tab_width) {
     if (start >= end || end > d->length || tab_width < 1 || tab_width > 240) return NULL;
     int t = token_starting_at_or_before(d, start);
     if (t < 0 || d->tokens[t].start < start) ++t;
-    for (; t + 2 < d->nt && d->tokens[t].start < end; ++t) {
-        const SaToken *keyword = &d->tokens[t], *name = keyword + 1, *equals = keyword + 2;
-        if (keyword->kind != SA_MACWORD || keyword->let_text ||
-            !sa_token_is(d, t, "%let") || !name_word(d, t + 1) ||
-            !sa_token_is(d, t + 2, "=") || equals->line != keyword->line || equals->end > end) continue;
-        if (!keyword->statement_entry) {
-            int previous = previous_code(d, t);
-            if (!sa_token_is(d, previous, "%then") && !sa_token_is(d, previous, "%else")) continue;
+    for (; t + 1 < d->nt && d->tokens[t].start < end; ++t) {
+        const SaToken *first = &d->tokens[t];
+        int name_index = t;
+        if (first->parameter_list <= 0) {
+            if (first->kind != SA_MACWORD || first->let_text || !sa_token_is(d, t, "%let")) continue;
+            if (!first->statement_entry) {
+                int previous = previous_code(d, t);
+                if (!sa_token_is(d, previous, "%then") && !sa_token_is(d, previous, "%else")) continue;
+            }
+            ++name_index;
         }
-        size_t line_start = leading_start(d, keyword->start);
+        if (!name_word(d, name_index) || !sa_token_is(d, name_index + 1, "=")) continue;
+        const SaToken *name = &d->tokens[name_index], *equals = name + 1;
+        if (equals->line != first->line || equals->end > end) continue;
+        size_t line_start = leading_start(d, first->start);
         if (line_start == (size_t)-1) continue;
         size_t p = name->start;
         while (p < name->end && (unsigned char)d->text[p] < 128) ++p;
@@ -940,21 +946,23 @@ char *sa_align_let(const SaDoc *d, size_t start, size_t end, int tab_width) {
         int column = 0;
         for (p = line_start; p < name->end; ++p) column = advance_column(column, d->text[p], tab_width);
         if (!grow((void **)&items, &capacity, count, sizeof(*items))) goto done;
-        items[count++] = (SaLetAlignment){
-            name->end, space_after ? value_start : equals->end, keyword->line, column, 0, space_after
+        items[count++] = (SaAssignmentAlignment){
+            name->end, space_after ? value_start : equals->end, first->line, first->parameter_list,
+            column, 0, space_after
         };
-        t += 2;
+        t = name_index + 1;
     }
 
     length = end - start;
     for (int first = 0; first < count;) {
         int next = first + 1, target = items[first].column;
-        while (next < count && items[next].line == items[next - 1].line + 1) {
+        while (next < count && items[next].parameter_list == items[first].parameter_list &&
+            items[next].line == items[next - 1].line + 1) {
             if (items[next].column > target) target = items[next].column;
             ++next;
         }
         if (next - first > 1) for (int i = first; i < next; ++i) {
-            SaLetAlignment *item = &items[i];
+            SaAssignmentAlignment *item = &items[i];
             item->padding = target - item->column + 1;
             length -= item->after_value_space - item->name_end;
             size_t inserted = (size_t)item->padding + 1 + item->space_after;
@@ -968,7 +976,7 @@ char *sa_align_let(const SaDoc *d, size_t start, size_t end, int tab_width) {
     if (!out) goto done;
     cursor = start;
     for (int i = 0; i < count; ++i) {
-        const SaLetAlignment *item = &items[i];
+        const SaAssignmentAlignment *item = &items[i];
         if (!item->padding) continue;
         memcpy(out + written, d->text + cursor, item->name_end - cursor);
         written += item->name_end - cursor;
