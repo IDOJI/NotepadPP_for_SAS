@@ -85,9 +85,7 @@ static bool IsSectionStyle(int style) {
     return style >= SCE_SAS_SECTION_HEADING && style <= SCE_SAS_SECTION_HEADING_6;
 }
 
-static int SectionLevel(const StyleContext &sc, Accessor &styler) {
-    const Sci_Position line = sc.currentLine;
-    if (sc.currentPos != static_cast<Sci_PositionU>(CommentStart(styler, line))) return 0;
+static int SectionLevel(Accessor &styler, Sci_Position line) {
     const int section = SectionComment(styler, line);
     if (section != SectionBorder) return section;
 
@@ -200,6 +198,7 @@ static void ColouriseSASDoc(Sci_PositionU startPos, Sci_Position length, int ini
     for (; sc.More(); sc.Forward()) {
         if (sc.atLineStart) {
             lineHasNonCommentChar = false;
+            if (IsSectionStyle(sc.state)) sc.SetState(SCE_SAS_DEFAULT);
             if (dataDelimiter) {
                 if (EndsInlineData(sc, styler, dataDelimiter)) dataDelimiter = 0;
                 sc.SetState(SCE_SAS_DEFAULT);
@@ -207,6 +206,11 @@ static void ColouriseSASDoc(Sci_PositionU startPos, Sci_Position length, int ini
                 if (sc.atLineEnd) styler.SetLineState(sc.currentLine, dataDelimiter << 8);
                 statementStart = true;
                 continue;
+            }
+            if (sc.state == SCE_SAS_DEFAULT && !nrstrDepth) {
+                // Keep one style through indentation, trailing whitespace and the line ending.
+                const int level = SectionLevel(styler, sc.currentLine);
+                if (level) sc.SetState(SCE_SAS_SECTION_HEADING + level - 1);
             }
         }
 
@@ -296,12 +300,6 @@ static void ColouriseSASDoc(Sci_PositionU startPos, Sci_Position length, int ini
                 }
                 break;
             case SCE_SAS_COMMENTBLOCK:
-            case SCE_SAS_SECTION_HEADING:
-            case SCE_SAS_SECTION_HEADING_2:
-            case SCE_SAS_SECTION_HEADING_3:
-            case SCE_SAS_SECTION_HEADING_4:
-            case SCE_SAS_SECTION_HEADING_5:
-            case SCE_SAS_SECTION_HEADING_6:
                 if (sc.Match('*', '/')) {
                     sc.Forward();
                     sc.ForwardSetState(SCE_SAS_DEFAULT);
@@ -368,8 +366,7 @@ static void ColouriseSASDoc(Sci_PositionU startPos, Sci_Position length, int ini
                 sc.SetState(SCE_SAS_COMMENT);
             }
             else if (sc.Match('/', '*')) {
-                const int level = SectionLevel(sc, styler);
-                sc.SetState(level ? SCE_SAS_SECTION_HEADING + level - 1 : SCE_SAS_COMMENTBLOCK);
+                sc.SetState(SCE_SAS_COMMENTBLOCK);
                 sc.Forward();	// Eat the * so it isn't used for the end of the comment
             }
             else if (!plainLet && sc.Match('/', '/')) {
@@ -400,8 +397,7 @@ static void ColouriseSASDoc(Sci_PositionU startPos, Sci_Position length, int ini
                 sc.SetState(SCE_SAS_OPERATOR);
             }
             if (sc.state != SCE_SAS_DEFAULT && sc.state != SCE_SAS_COMMENT &&
-                sc.state != SCE_SAS_COMMENTLINE && sc.state != SCE_SAS_COMMENTBLOCK &&
-                !IsSectionStyle(sc.state)) {
+                sc.state != SCE_SAS_COMMENTLINE && sc.state != SCE_SAS_COMMENTBLOCK) {
                 if (formatContext == FormatContext::AfterProc && sc.state != SCE_SAS_IDENTIFIER)
                     formatContext = FormatContext::Other;
                 statementStart = sc.state == SCE_SAS_OPERATOR && sc.ch == ';' &&

@@ -154,6 +154,45 @@ Update-EditorSource (Join-Path $scintilla 'include/ScintillaTypes.h') @'
 	LookBothComplete = 4,
 '@
 $editView = Join-Path $scintilla 'src/EditView.cxx'
+Update-EditorSource (Join-Path $scintilla 'src/Document.h') @'
+	[[nodiscard]] bool UseContainerLexing() const noexcept;
+'@ @'
+	[[nodiscard]] bool UseContainerLexing() const noexcept;
+	[[nodiscard]] std::string_view LexerName() const {
+		const char *name = instance ? instance->GetName() : nullptr;
+		return name ? name : "";
+	}
+'@
+Update-EditorSource $editView @'
+void FillLineRemainder(Surface *surface, const EditModel &model, const ViewStyle &vsDraw, const LineLayout *ll,
+'@ @'
+static ColourOptional LineBackground(const EditModel &model, const ViewStyle &vsDraw, const LineLayout *ll, Sci::Line line) {
+	const Style &style = vsDraw.styles[ll->LastStyle()];
+	if (style.eolFilled) {
+		const auto* lexer = model.pdoc->GetLexInterface();
+		// Preserve the SAS heading color under the caret and in wrapped indentation.
+		if (lexer && lexer->LexerName() == "sas")
+			return vsDraw.Background(model.GetMark(line), model.caret.active, false).value_or(style.back);
+	}
+	return vsDraw.Background(model.GetMark(line), model.caret.active, ll->containsCaret);
+}
+
+void FillLineRemainder(Surface *surface, const EditModel &model, const ViewStyle &vsDraw, const LineLayout *ll,
+'@
+Update-EditorSource $editView @'
+		const ColourOptional background = vsDraw.Background(model.GetMark(line), model.caret.active, ll->containsCaret);
+		if (background) {
+'@ @'
+		const ColourOptional background = LineBackground(model, vsDraw, ll, line);
+		if (background) {
+'@
+Update-EditorSource $editView @'
+	// See if something overrides the line background colour.
+	const ColourOptional background = vsDraw.Background(model.GetMark(line), model.caret.active, ll->containsCaret);
+'@ @'
+	// See if something overrides the line background colour.
+	const ColourOptional background = LineBackground(model, vsDraw, ll, line);
+'@
 Update-EditorSource $editView @'
 	if (AnyOf(vsDraw.viewIndentationGuides, IndentView::LookForward, IndentView::LookBoth)
 '@ @'
@@ -227,17 +266,28 @@ Update-EditorSource $viewSource @'
 		}
 		if (!sas || !sas->findByID(SCE_SAS_MACRO_REFERENCE))
 			applySyntaxColors(SCE_SAS_MACRO_REFERENCE, nullptr, dark ? RGB(101, 224, 209) : RGB(0, 91, 84), bg);
-		constexpr COLORREF darkHeadings[] = {RGB(29, 56, 94), RGB(36, 68, 108), RGB(45, 80, 122),
+		constexpr COLORREF previousDarkHeadings[] = {RGB(29, 56, 94), RGB(36, 68, 108), RGB(45, 80, 122),
 			RGB(54, 92, 136), RGB(64, 102, 150), RGB(72, 114, 161)};
-		constexpr COLORREF lightHeadings[] = {RGB(154, 187, 235), RGB(171, 199, 238), RGB(183, 208, 241),
+		constexpr COLORREF previousLightHeadings[] = {RGB(154, 187, 235), RGB(171, 199, 238), RGB(183, 208, 241),
 			RGB(195, 217, 245), RGB(206, 225, 247), RGB(217, 233, 251)};
+		constexpr COLORREF darkHeadings[] = {RGB(110, 63, 18), RGB(118, 71, 24), RGB(126, 79, 29),
+			RGB(134, 88, 35), RGB(141, 96, 40), RGB(148, 104, 45)};
+		constexpr COLORREF lightHeadings[] = {RGB(231, 189, 110), RGB(237, 198, 129), RGB(240, 207, 144),
+			RGB(243, 216, 159), RGB(245, 221, 174), RGB(247, 227, 187)};
 		for (int id = SCE_SAS_SECTION_HEADING; id <= SCE_SAS_SECTION_HEADING_6; ++id)
 		{
-			const auto* style = sas ? sas->findByID(id) : nullptr;
-			if (style && (!legacy || style->_bgColor != bg ||
-				(style->_fgColor != RGB(244, 166, 200) && style->_fgColor != RGB(138, 47, 91)))) continue;
+			execute(SCI_STYLESETEOLFILLED, id, true);
 			const int level = id - SCE_SAS_SECTION_HEADING;
-			applySyntaxColors(id, style, dark ? RGB(243, 250, 255) : RGB(16, 45, 80),
+			const auto* style = sas ? sas->findByID(id) : nullptr;
+			if (style)
+			{
+				const bool oldPink = legacy && style->_bgColor == bg &&
+					(style->_fgColor == RGB(244, 166, 200) || style->_fgColor == RGB(138, 47, 91));
+				const bool oldBlue = (style->_fgColor == RGB(243, 250, 255) && style->_bgColor == previousDarkHeadings[level]) ||
+					(style->_fgColor == RGB(16, 45, 80) && style->_bgColor == previousLightHeadings[level]);
+				if (!oldPink && !oldBlue) continue;
+			}
+			applySyntaxColors(id, style, dark ? RGB(255, 249, 237) : RGB(67, 43, 16),
 				dark ? darkHeadings[level] : lightHeadings[level]);
 		}
 		// Keep italics on comments while honoring the palette and global override for bold.

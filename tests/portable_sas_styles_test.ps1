@@ -135,6 +135,18 @@ try {
 }
 [SasStyleProbe]::SendMessage($view, 4003, $changed, ($changed + 1)) | Out-Null
 Assert-BannerBorders 17
+function Assert-HeadingLineStyle([int]$Line, [int]$Expected) {
+    $start = [SasStyleProbe]::SendMessage($view, 2167, $Line, 0).ToInt32() # SCI_POSITIONFROMLINE
+    $end = [SasStyleProbe]::SendMessage($view, 2167, ($Line + 1), 0).ToInt32()
+    for ($pos = $start; $pos -lt $end; $pos++) {
+        if ([SasStyleProbe]::SendMessage($view, 2010, $pos, 0).ToInt32() -ne $Expected) {
+            throw "Expected heading style $Expected across line $Line, including whitespace at byte $pos."
+        }
+    }
+}
+foreach ($line in ($headingLine - 1)..($headingLine + 1)) { Assert-HeadingLineStyle $line 17 }
+Assert-HeadingLineStyle ($headingLine + 2) 18
+Assert-HeadingLineStyle ($headingLine + 3) 19
 Assert-TokenStyle 7 @('"방문 일자"')
 Assert-TokenStyle 4 @('0')
 Assert-TokenStyle 13 @('abs')
@@ -206,11 +218,17 @@ if ($DeepBlack -and [SasStyleProbe]::SendMessage($view, 2481, 12, 0).ToInt32() -
 $lastBrightness = -1
 foreach ($style in 17..22) {
     $fill = [SasStyleProbe]::SendMessage($view, 2482, $style, 0).ToInt32() # SCI_STYLEGETBACK
+    if ([SasStyleProbe]::SendMessage($view, 2487, $style, 0) -eq [IntPtr]::Zero) { # SCI_STYLEGETEOLFILLED
+        throw "Section heading style $style must fill the line past the text."
+    }
     $brightness = 299 * ($fill -band 255) + 587 * (($fill -shr 8) -band 255) + 114 * ($fill -shr 16)
     if ($fill -eq $background -or $brightness -le $lastBrightness) {
         throw "Section heading background must become lighter at each level. Style $style failed."
     }
     $lastBrightness = $brightness
+}
+if ([SasStyleProbe]::SendMessage($view, 2487, 3, 0) -ne [IntPtr]::Zero) {
+    throw 'Ordinary block comments must not fill the full line.'
 }
 foreach ($style in 0..22) {
     $italic = [SasStyleProbe]::SendMessage($view, 2484, $style, 0) -ne [IntPtr]::Zero # SCI_STYLEGETITALIC

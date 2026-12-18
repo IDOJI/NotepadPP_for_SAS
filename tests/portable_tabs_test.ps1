@@ -19,7 +19,7 @@ $longExtension = Join-Path $fixture.FullName 'Meeting notes.markdown'
 [IO.File]::WriteAllText($longExtension, "# Meeting notes`r`n- Second note`r`n", [Text.UTF8Encoding]::new($false))
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'proc_sql_styles.sas') -Destination $first
 $border = '/* ' + ('=' * 90) + ' */'
-Add-Content -LiteralPath $first -Value "`n$border`n/* # Fold test */`n$border`n/* ## Child */`n/* ### Grandchild */" -Encoding UTF8
+Add-Content -LiteralPath $first -Value "`n$border`n/* # Fold test */ `t`n$border`n`t/* ## Child */  `n/* ### Grandchild */" -Encoding UTF8
 $secondProgram = "proc sql;`n" + ("select A.id from work.example as A;`n" * 4000) + 'quit;'
 [IO.File]::WriteAllText($second, $secondProgram, [Text.UTF8Encoding]::new($false))
 

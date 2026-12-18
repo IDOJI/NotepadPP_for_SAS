@@ -18,11 +18,11 @@ function Set-SasStyles($Document, [bool]$Dark, [string]$Background, [switch]$Dee
     } else {
         @{ 11 = '195DB5'; 12 = '8A147F'; 14 = '795B00'; 16 = '005B54' }
     }
-    $headingText = if ($Dark) { 'F3FAFF' } else { '102D50' }
+    $headingText = if ($Dark) { 'FFF9ED' } else { '432B10' }
     $headingBackgrounds = if ($Dark) {
-        '1D385E', '24446C', '2D507A', '365C88', '406696', '4872A1'
+        '6E3F12', '764718', '7E4F1D', '865823', '8D6028', '94682D'
     } else {
-        '9ABBEB', 'ABC7EE', 'B7D0F1', 'C3D9F5', 'CEE1F7', 'D9E9FB'
+        'E7BD6E', 'EDC681', 'F0CF90', 'F3D89F', 'F5DDAE', 'F7E3BB'
     }
     $addedStyles = [ordered]@{ '16' = 'MACRO REFERENCE'; '17' = 'SECTION HEADING' }
     foreach ($level in 2..6) { $addedStyles[[string](16 + $level)] = "SECTION HEADING $level" }
