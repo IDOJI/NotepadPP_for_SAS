@@ -1776,16 +1776,39 @@ int main(int argc, char **argv)
         check(!(item_state(root_at(0))&TVIS_EXPANDED) && !(item_state(root_at(1))&TVIS_EXPANDED),"collapse button leaves only root headings visible");
         SendMessageW(captured_panel,WM_COMMAND,110,0);
         check((item_state(root_at(0))&TVIS_EXPANDED) && (item_state(root_at(1))&TVIS_EXPANDED),"expand button opens all headings");
+        SendMessageW(captured_tree, TVM_EXPAND, TVE_COLLAPSE, (LPARAM)root_at(0));
         caret=caret_positions[current_view];
         SetWindowTextW(search,L"needle 한글");SendMessageW(captured_panel,WM_TIMER,43,0);
-        check(label_is((HTREEITEM)SendMessageW(captured_tree,TVM_GETNEXTITEM,TVGN_CARET,0),L"Needle 한글") && caret_positions[current_view]==caret,"case insensitive Korean title search reveals result without moving code caret");
+        check(TreeView_GetCount(captured_tree) == 1 && label_is(root_at(0), L"Needle 한글") &&
+            TreeView_GetSelection(captured_tree) == root_at(0) && caret_positions[current_view] == caret,
+            "case insensitive Korean search shows only the matching child title without moving the code caret");
+        memcpy(strstr(edit_text, "Needle"), "Target", 6);
+        event(SCN_MODIFIED, SC_MOD_INSERTTEXT | SC_MOD_DELETETEXT); commands[0].function();
+        check(!TreeView_GetCount(captured_tree) && !TreeView_GetSelection(captured_tree),
+            "editing a matched heading reapplies the filter and leaves an empty tree when it no longer matches");
+        memcpy(strstr(edit_text, "Target"), "Needle", 6);
+        event(SCN_MODIFIED, SC_MOD_INSERTTEXT | SC_MOD_DELETETEXT); commands[0].function();
         SetWindowTextW(search,L"Child");SendMessageW(captured_panel,WM_TIMER,43,0);
-        check(label_is((HTREEITEM)SendMessageW(captured_tree,TVM_GETNEXTITEM,TVGN_CARET,0),L"ChildA"),"search updates to another section");
+        check(TreeView_GetCount(captured_tree) == 1 && label_is(TreeView_GetSelection(captured_tree), L"ChildA"),
+            "changing the query finds a child inside a collapsed branch");
+        reset_jump(); click_item(root_at(0));
+        check(last_jump == 2, "clicking a filtered row jumps to the original heading");
+        caret = caret_positions[current_view];
         SetWindowTextW(search,L"i");SendMessageW(captured_panel,WM_TIMER,43,0);
+        check(TreeView_GetCount(captured_tree) == 2 && label_is(root_at(0), L"ChildA") && label_is(root_at(1), L"Third"),
+            "partial matches show only matching titles in document order");
         SendMessageW(search,WM_KEYDOWN,VK_RETURN,0);
         check(label_is((HTREEITEM)SendMessageW(captured_tree,TVM_GETNEXTITEM,TVGN_CARET,0),L"Third"),"Enter advances to the next matching heading");
+        SendMessageW(search,WM_KEYDOWN,VK_RETURN,0);
+        check(TreeView_GetSelection(captured_tree) == root_at(0), "Enter wraps to the first matching heading");
+        SetWindowTextW(search, L"no such section"); SendMessageW(captured_panel, WM_TIMER, 43, 0);
+        check(!TreeView_GetCount(captured_tree) && !root_at(0) && !TreeView_GetSelection(captured_tree),
+            "a query without matches clears every row and the native selection");
         SendMessageW(search,WM_KEYDOWN,VK_ESCAPE,0);
-        check(GetWindowTextLengthW(search)==0 && caret_positions[current_view]==caret,"Escape clears search without changing source selection");
+        check(GetWindowTextLengthW(search) == 0 && caret_positions[current_view] == caret &&
+            TreeView_GetCount(captured_tree) == 4 && label_is(child_of(root_at(0)), L"ChildA") &&
+            !(item_state(root_at(0)) & TVIS_EXPANDED) && (item_state(root_at(1)) & TVIS_EXPANDED),
+            "Escape restores every heading and its original fold state without moving the code caret");
         SendMessageW(captured_panel,WM_COMMAND,109,0);
         caret_positions[current_view]=(LRESULT)(strstr(edit_text,"z=3;")-edit_text); caret=caret_positions[current_view];
         commands[20].function();

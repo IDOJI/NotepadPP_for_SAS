@@ -58,7 +58,8 @@ static int read_only_checked;
 static int compact, current_mode, has_notice;
 static int expand_limit_level;
 static WNDPROC original_search_proc;
-static size_t search_next;
+static wchar_t section_filter[256];
+static int *search_folds;
 static int *pending_folds;
 static size_t pending_fold_count;
 static LRESULT pending_fold_buffer;
@@ -742,6 +743,7 @@ static LRESULT tree_action(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     if (msg == WM_MOUSEMOVE && pressed_item) {
         TVHITTESTINFO hit = {0}; RECT row, client; int into_section = 0;
+        if (section_filter[0]) return 0;
         drag_mouse_position = lp;
         hit.pt.x = (short)LOWORD(lp); hit.pt.y = (short)HIWORD(lp);
         if (!dragging && (abs(hit.pt.x - pressed_point.x) >= GetSystemMetrics(SM_CXDRAG) ||
@@ -986,7 +988,7 @@ static void update_current_item(void) {
         index = low - 1;
         sa_assist_section(outline.entries[index].title);
         item = items[index];
-        { int ancestor = outline.entries[index].parent_index;
+        { int ancestor = section_filter[0] ? -1 : outline.entries[index].parent_index;
         while (ancestor >= 0) {
             memset(&parent, 0, sizeof(parent));
             parent.mask = TVIF_STATE; parent.stateMask = TVIS_EXPANDED;
@@ -1020,6 +1022,7 @@ static void clear_outline(void) {
     if (tree) SendMessageW(tree, TVM_DELETEITEM, 0, (LPARAM)TVI_ROOT);
     sas_outline_free(&outline);
     free(items); items = NULL;
+    free(search_folds); search_folds = NULL;
     free(last_text); last_text = NULL; last_length = 0;
     parsed_view = NULL; parsed_buffer = 0;
     rebuilding = 0;
@@ -1086,6 +1089,16 @@ static void toggle_expand_exclusion(size_t index) {
     InvalidateRect(marker_column,NULL,FALSE);
 }
 
+static int heading_expanded(size_t index) {
+    TVITEMW item = {0};
+    if (section_filter[0]) return search_folds ? search_folds[index] : !collapse_new_items;
+    item.mask = TVIF_STATE;
+    item.stateMask = TVIS_EXPANDED;
+    item.hItem = items[index];
+    SendMessageW(tree, TVM_GETITEMW, 0, (LPARAM)&item);
+    return (item.state & TVIS_EXPANDED) != 0;
+}
+
 /* Carry state by the exact entry permutation, including duplicate titles. */
 static void remember_folds(size_t from, size_t to, int placement, int children, int deleting) {
     size_t i,end=deleting || children ? entry_span(from) : from+1, dest=0, used=0;
@@ -1094,11 +1107,7 @@ static void remember_folds(size_t from, size_t to, int placement, int children, 
     if(!old) return;
     pending_folds=(int *)malloc(outline.count*sizeof(int));
     if(!pending_folds) {free(old);return;}
-    for(i=0;i<outline.count;++i) {
-        TVITEMW item={0}; item.mask=TVIF_STATE; item.stateMask=TVIS_EXPANDED; item.hItem=items[i];
-        SendMessageW(tree,TVM_GETITEMW,0,(LPARAM)&item);
-        old[i]=(item.state&TVIS_EXPANDED)!=0;
-    }
+    for(i=0;i<outline.count;++i) old[i] = heading_expanded(i);
     if(!deleting) {
         dest=(placement != SAS_OUTLINE_BEFORE || outline.entries[from].level>outline.entries[to].level) ? entry_span(to) : to;
         if(placement == SAS_OUTLINE_INTO) old[to]=1;
@@ -1115,8 +1124,15 @@ static void restore_folds(void) {
     size_t i; int was_rebuilding=rebuilding;
     if(!pending_folds) return;
     rebuilding=1;
-    if(pending_fold_buffer==parsed_buffer && pending_fold_count==outline.count)
-        for(i=0;i<outline.count;++i) SendMessageW(tree,TVM_EXPAND,pending_folds[i] ? TVE_EXPAND : TVE_COLLAPSE,(LPARAM)items[i]);
+    if(pending_fold_buffer==parsed_buffer && pending_fold_count==outline.count) {
+        if (section_filter[0]) {
+            free(search_folds);
+            search_folds = pending_folds;
+            pending_folds = NULL;
+        } else {
+            for(i=0;i<outline.count;++i) SendMessageW(tree,TVM_EXPAND,pending_folds[i] ? TVE_EXPAND : TVE_COLLAPSE,(LPARAM)items[i]);
+        }
+    }
     free(pending_folds);pending_folds=NULL;pending_fold_count=0;
     rebuilding=was_rebuilding;
 }
@@ -1149,9 +1165,8 @@ static void remember_editor_folds(const SASOutline *fresh,const char *text,size_
     while(prefix<length && prefix<last_length && text[prefix]==last_text[prefix]) ++prefix;
     while(suffix<length-prefix && suffix<last_length-prefix && text[length-suffix-1]==last_text[last_length-suffix-1]) ++suffix;
     for(i=0;i<outline.count;++i) if(i+1<outline.count && outline.entries[i+1].parent_index==(int)i) {
-        TVITEMW item={0};item.mask=TVIF_STATE;item.stateMask=TVIS_EXPANDED;item.hItem=items[i];
-        SendMessageW(tree,TVM_GETITEMW,0,(LPARAM)&item);any_parent=1;
-        if(item.state&TVIS_EXPANDED) any_expanded=1;
+        any_parent=1;
+        if(heading_expanded(i)) any_expanded=1;
     }
     pending_folds=(int *)malloc((fresh->count+1)*sizeof(int));
     if(pending_folds) {
@@ -1168,11 +1183,7 @@ static void remember_editor_folds(const SASOutline *fresh,const char *text,size_
             }
             if(mapped==(size_t)-1 && position<prefix) mapped=position;
             while(low<high) {size_t middle=low+(high-low)/2;if(oldpos[middle]<mapped)low=middle+1;else high=middle;}
-            if(low<outline.count && oldpos[low]==mapped) {
-                TVITEMW item={0};item.mask=TVIF_STATE;item.stateMask=TVIS_EXPANDED;item.hItem=items[low];
-                SendMessageW(tree,TVM_GETITEMW,0,(LPARAM)&item);
-                pending_folds[i]=(item.state&TVIS_EXPANDED)!=0;
-            }
+            if(low<outline.count && oldpos[low]==mapped) pending_folds[i]=heading_expanded(low);
         }
     }
     free(oldpos);free(newpos);
@@ -1187,13 +1198,79 @@ static int same_heading_structure(const SASOutline *fresh) {
     return 1;
 }
 
+static int matches_section_filter(const wchar_t *title, int query_length) {
+    const wchar_t *end;
+    size_t length = title ? wcslen(title) : 0;
+    if (length < (size_t)query_length) return 0;
+    end = title + length - query_length;
+    for (; title <= end; ++title)
+        if (CompareStringW(LOCALE_USER_DEFAULT, NORM_IGNORECASE, title, query_length,
+            section_filter, query_length) == CSTR_EQUAL) return 1;
+    return 0;
+}
+
+static void select_search_result(int next) {
+    HTREEITEM item = next ? TreeView_GetSelection(tree) : NULL;
+    if (item) item = TreeView_GetNextSibling(tree, item);
+    if (!item) item = TreeView_GetRoot(tree);
+    if (!item) return;
+    TreeView_SelectItem(tree, item);
+    TreeView_EnsureVisible(tree, item);
+}
+
+static void display_outline(void) {
+    size_t i, sections = 0, subsections = 0;
+    int query_length = (int)wcslen(section_filter);
+    wchar_t status[160];
+    rebuilding = 1;
+    current_item = NULL;
+    SendMessageW(tree, WM_SETREDRAW, FALSE, 0);
+    SendMessageW(tree, TVM_DELETEITEM, 0, (LPARAM)TVI_ROOT);
+    for (i = 0; i < outline.count; ++i) {
+        const SASOutlineEntry *entry = &outline.entries[i];
+        TVINSERTSTRUCTW insert = {0};
+        wchar_t *title = wide_title(entry->title, last_codepage);
+        items[i] = NULL;
+        if (query_length && !matches_section_filter(title, query_length)) { free(title); continue; }
+        /* Search results use document order and keep their source entry IDs. */
+        insert.hParent = !query_length && entry->parent_index >= 0 ? items[entry->parent_index] : TVI_ROOT;
+        insert.hInsertAfter = TVI_LAST;
+        insert.item.mask = TVIF_TEXT | TVIF_PARAM | TVIF_STATE;
+        insert.item.pszText = title ? title : L"(title unavailable)";
+        insert.item.lParam = (LPARAM)i;
+        insert.item.stateMask = TVIS_BOLD;
+        insert.item.state = entry->kind == SAS_OUTLINE_SECTION ? TVIS_BOLD : 0;
+        items[i] = (HTREEITEM)SendMessageW(tree, TVM_INSERTITEMW, 0, (LPARAM)&insert);
+        free(title);
+        if (entry->kind == SAS_OUTLINE_SECTION) ++sections; else ++subsections;
+    }
+    if (!query_length)
+        for (i = 0; i + 1 < outline.count; ++i)
+            if (outline.entries[i + 1].parent_index == (int)i)
+                SendMessageW(tree, TVM_EXPAND, TVE_EXPAND, (LPARAM)items[i]);
+    restore_folds();
+    SendMessageW(tree, WM_SETREDRAW, TRUE, 0);
+    InvalidateRect(tree, NULL, TRUE);
+    rebuilding = 0;
+    if (query_length) {
+        outline_notice(sections || subsections ? L"Enter: 다음 결과 · Esc: 검색 지우기" : L"일치하는 섹션이 없습니다.");
+    } else if (outline.count) {
+        wsprintfW(status, L"%u sections  |  %u subsections", (unsigned)sections, (unsigned)subsections);
+        outline_notice(compact ? L"" : status);
+    } else {
+        outline_notice(compact ? L"No SAS sections. Add a heading with /* # Title */." :
+            L"No section comments found.\nCheck the minimum counts below.");
+    }
+    update_current_item();
+    if (query_length) select_search_result(0);
+}
+
 static void refresh_outline(int force) {
     HWND view;
     LRESULT buffer, length;
     char *text;
     SASOutline fresh;
-    size_t i, sections = 0, subsections = 0;
-    wchar_t status[160];
+    size_t i;
     UINT codepage;
     if (!panel || shutting_down || rebuilding || renaming) return;
     if (pressed_item) { SetTimer(panel, REFRESH_TIMER, OUTLINE_IDLE_MS, NULL); return; }
@@ -1246,6 +1323,7 @@ static void refresh_outline(int force) {
     /* A renamed title does not require destroying and rebuilding the tree. */
     if (parsed_buffer == buffer && parsed_view == view && last_codepage == codepage && same_heading_structure(&fresh)) {
         int horizontal = GetScrollPos(tree, SB_HORZ);
+        int refilter = 0;
         ExpandExclusion *p;
         if(!pending_folds) for(p=expand_exclusions;p;p=p->next) if(p->buffer==parsed_buffer) {
             size_t j,n=0;
@@ -1262,6 +1340,7 @@ static void refresh_outline(int force) {
         rebuilding = 1;
         SendMessageW(tree, WM_SETREDRAW, FALSE, 0);
         for (i = 0; i < fresh.count; ++i) if (strcmp(fresh.entries[i].title, outline.entries[i].title)) {
+            if (section_filter[0]) { refilter = 1; break; }
             TVITEMW item = {0}; wchar_t *title = wide_title(fresh.entries[i].title, codepage);
             if (title) { item.mask = TVIF_TEXT; item.hItem = items[i]; item.pszText = title;
                 SendMessageW(tree, TVM_SETITEMW, 0, (LPARAM)&item); free(title); }
@@ -1269,6 +1348,7 @@ static void refresh_outline(int force) {
         sas_outline_free(&outline);
         outline = fresh;
         free(last_text); last_text = text; last_length = (size_t)length;
+        if (refilter) { display_outline(); return; }
         SendMessageW(tree, WM_SETREDRAW, TRUE, 0);
         SendMessageW(tree, WM_HSCROLL, MAKEWPARAM(SB_THUMBPOSITION, horizontal), 0);
         InvalidateRect(tree, NULL, FALSE); rebuilding = 0;
@@ -1291,39 +1371,7 @@ static void refresh_outline(int force) {
         return;
     }
     last_codepage = codepage;
-    rebuilding = 1;
-    SendMessageW(tree, WM_SETREDRAW, FALSE, 0);
-    for (i = 0; i < outline.count; ++i) {
-        SASOutlineEntry *entry = &outline.entries[i];
-        TVINSERTSTRUCTW insert;
-        wchar_t *title = wide_title(entry->title, codepage);
-        memset(&insert, 0, sizeof(insert));
-        insert.hParent = entry->parent_index >= 0 ? items[entry->parent_index] : TVI_ROOT;
-        insert.hInsertAfter = TVI_LAST;
-        insert.item.mask = TVIF_TEXT | TVIF_PARAM | TVIF_STATE;
-        insert.item.pszText = title ? title : L"(title unavailable)";
-        insert.item.lParam = (LPARAM)i;
-        insert.item.stateMask = TVIS_BOLD;
-        insert.item.state = entry->kind == SAS_OUTLINE_SECTION ? TVIS_BOLD : 0;
-        items[i] = (HTREEITEM)SendMessageW(tree, TVM_INSERTITEMW, 0, (LPARAM)&insert);
-        free(title);
-        if (entry->kind == SAS_OUTLINE_SECTION) ++sections; else ++subsections;
-    }
-    for (i = 0; i < outline.count; ++i)
-        if (i + 1 < outline.count && outline.entries[i + 1].parent_index == (int)i)
-            SendMessageW(tree, TVM_EXPAND, TVE_EXPAND, (LPARAM)items[i]);
-    restore_folds();
-    SendMessageW(tree, WM_SETREDRAW, TRUE, 0);
-    InvalidateRect(tree, NULL, TRUE);
-    rebuilding = 0;
-    if (outline.count) {
-        wsprintfW(status, L"%u sections  |  %u subsections", (unsigned)sections, (unsigned)subsections);
-        outline_notice(compact ? L"" : status);
-    } else {
-        outline_notice(compact ? L"No SAS sections. Add a heading with /* # Title */." :
-            L"No section comments found.\nCheck the minimum counts below.");
-    }
-    update_current_item();
+    display_outline();
 }
 
 static void replace_outline_range(HWND view, size_t start, size_t end, const char *replacement, size_t caret) {
@@ -1549,30 +1597,41 @@ static void section_context_menu(LPARAM lp) {
 }
 
 static void reveal_index(size_t index) {
-    int ancestor;
-    if(index>=outline.count || !items) return;
-    ancestor=outline.entries[index].parent_index;
-    while(ancestor>=0) { SendMessageW(tree,TVM_EXPAND,TVE_EXPAND,(LPARAM)items[ancestor]); ancestor=outline.entries[ancestor].parent_index; }
+    HTREEITEM ancestor;
+    if(index>=outline.count || !items || !items[index]) return;
+    for (ancestor = TreeView_GetParent(tree, items[index]); ancestor; ancestor = TreeView_GetParent(tree, ancestor))
+        SendMessageW(tree, TVM_EXPAND, TVE_EXPAND, (LPARAM)ancestor);
     SendMessageW(tree,TVM_SELECTITEM,TVGN_CARET,(LPARAM)items[index]);
     SendMessageW(tree,TVM_ENSUREVISIBLE,0,(LPARAM)items[index]);
 }
 
 static void search_sections(int next) {
-    wchar_t query[256]; size_t i,begin;
-    KillTimer(panel,SEARCH_TIMER);
-    GetWindowTextW(search_box,query,256);
-    if(!query[0]) { search_next=0; return; }
-    if(dirty) refresh_outline(1);
-    CharLowerBuffW(query,(DWORD)wcslen(query));
-    begin=next && outline.count ? search_next%outline.count : 0;
-    for(i=0;i<outline.count;++i) {
-        size_t index=(begin+i)%outline.count;
-        wchar_t *title=wide_title(outline.entries[index].title,last_codepage); int match;
-        if(!title) continue;
-        CharLowerBuffW(title,(DWORD)wcslen(title)); match=wcsstr(title,query)!=NULL; free(title);
-        if(match) { reveal_index(index); search_next=index+1; outline_notice(L"검색 결과 선택됨 · Enter: 다음 결과 · Esc: 검색 지우기"); return; }
+    wchar_t query[sizeof(section_filter) / sizeof(section_filter[0])] = {0};
+    size_t i;
+    if (pressed_item || renaming) { SetTimer(panel, SEARCH_TIMER, 200, NULL); return; }
+    KillTimer(panel, SEARCH_TIMER);
+    GetWindowTextW(search_box, query, sizeof(query) / sizeof(query[0]));
+    if (dirty) refresh_outline(1);
+    if (!wcscmp(query, section_filter)) {
+        if (next && query[0]) select_search_result(1);
+        return;
     }
-    outline_notice(L"일치하는 섹션이 없습니다.");
+    if (!section_filter[0] && outline.count) {
+        search_folds = (int *)malloc(outline.count * sizeof(*search_folds));
+        if (!search_folds) { outline_notice(L"Not enough memory to filter the outline."); return; }
+        for (i = 0; i < outline.count; ++i) search_folds[i] = heading_expanded(i);
+    } else if (!query[0] && search_folds) {
+        free(pending_folds);
+        pending_folds = search_folds;
+        pending_fold_count = outline.count;
+        pending_fold_buffer = parsed_buffer;
+        search_folds = NULL;
+    }
+    wcscpy(section_filter, query);
+    EnableWindow(expand_button, !query[0]);
+    EnableWindow(collapse_button, !query[0]);
+    EnableWindow(expand_current_button, !query[0]);
+    if (items) display_outline();
 }
 
 static const wchar_t *search_hint(void) {
@@ -1964,7 +2023,11 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             ShowWindow(expand_limit_combo,visible);
             ShowWindow(marker_column,visible);
         }
-        if(LOWORD(wp)==SEARCH_ID && HIWORD(wp)==EN_CHANGE) { search_next=0; SetTimer(hwnd,SEARCH_TIMER,200,NULL); return TRUE; }
+        if (LOWORD(wp) == SEARCH_ID && HIWORD(wp) == EN_CHANGE) {
+            if (GetWindowTextLengthW(search_box)) SetTimer(hwnd, SEARCH_TIMER, 200, NULL);
+            else search_sections(0);
+            return TRUE;
+        }
         if(LOWORD(wp)==COLLAPSE_ID) { collapse_all(); return TRUE; }
         if(LOWORD(wp)==EXPAND_ID) { expand_all(); return TRUE; }
         if(LOWORD(wp)==EXPAND_CURRENT_ID) { expand_current_section(); return TRUE; }
@@ -2026,6 +2089,7 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if(marker_column) {DestroyWindow(marker_column);marker_column=NULL;}
         UnregisterClassW(L"SASOutlineCurrentColumn",instance);
         KillTimer(hwnd,SEARCH_TIMER); free(pending_folds);pending_folds=NULL;
+        free(search_folds); search_folds = NULL; section_filter[0] = 0;
         cancel_tree_drag();
         KillTimer(hwnd, REFRESH_TIMER);
         if (sidebar_brush) { DeleteObject(sidebar_brush); sidebar_brush = NULL; }
@@ -2105,6 +2169,7 @@ static void __cdecl restore_dock(void) {
 }
 static void __cdecl expand_all(void) {
     size_t i; show_outline();
+    if (section_filter[0]) return;
     collapse_new_items=0;
     rebuilding=1; SendMessageW(tree,WM_SETREDRAW,FALSE,0);
     for (i = 0; i < outline.count; ++i) {
@@ -2119,6 +2184,7 @@ static void __cdecl expand_all(void) {
 }
 static void __cdecl collapse_all(void) {
     size_t i; show_outline();
+    if (section_filter[0]) return;
     collapse_new_items=1;
     rebuilding=1; SendMessageW(tree,WM_SETREDRAW,FALSE,0);
     for (i = 0; i < outline.count; ++i)
@@ -2127,6 +2193,7 @@ static void __cdecl collapse_all(void) {
 }
 static void expand_current_section(void) {
     HWND view=active_view();LRESULT line;size_t i,index=0,end;int found=0;
+    if (section_filter[0]) return;
     refresh_outline(1);
     if(!is_sas() || !items || !outline.count || parsed_view!=view) return;
     line=SendMessageW(view,SCI_LINEFROMPOSITION,SendMessageW(view,SCI_GETCURRENTPOS,0,0),0);

@@ -38,6 +38,8 @@ These headings nest below the preceding level-one section. Thin branches in the 
 
 Outline headings default to 15 points. Choose **⋯ > Outline Font Size** to change the size. Windows keeps the saved size when you update. Right-click a heading to rename/delete it, exclude it from Expand All, or copy its complete code block including descendants.
 
+Type part of a heading in **Find a section** to see matching titles in document order, including titles inside collapsed branches. The results area is empty when there are no matches. Press **Enter** in the search field to select the next result or click a result to jump to its code. Clear the field or press **Esc** to restore the hierarchy and its fold state. Clear the search to drag sections or use the fold controls.
+
 In the minimal workspace, drag a hash subsection (`##` through `######`) onto the middle of its new parent's row. When the parent title highlights, release to append the subsection after its existing children. A collapsed parent opens after the drop. For example, dropping `## Analysis` onto `## Results` changes it to `### Analysis` and its `### Tables` child to `#### Tables`. The code moves with the headings. The whole branch must fit within six levels. Press **Ctrl+Z** to undo the move.
 
 To keep a heading at the same level, drop it at the top or bottom edge of a sibling row. The insertion line indicates before or after. Hash subsections can also use the edges of same-level rows under another parent.
