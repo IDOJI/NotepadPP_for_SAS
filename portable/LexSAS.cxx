@@ -21,7 +21,7 @@
 #include <ctype.h>
 
 #include <algorithm>
-#include <cstdint>
+#include <limits>
 #include <string>
 #include <string_view>
 
@@ -42,6 +42,7 @@ using namespace Lexilla;
 enum class FormatContext { Other, AfterProc, InFormat };
 enum class LetContext { Other, Name, Value };
 constexpr int NrstrContinues = 0x40;
+constexpr int MacroHeaderContinues = std::numeric_limits<int>::min();
 constexpr int SectionBorder = -1;
 
 static bool MacroNameStart(int ch) {
@@ -173,10 +174,10 @@ static void ColouriseSASDoc(Sci_PositionU startPos, Sci_Position length, int ini
     CharacterSet setWord(CharacterSet::setAlphaNum, "._", 0x80, true);
 
     // A heading or border edit can restyle either of the two adjacent lines
-    // in its banner. Replay farther back when inside a multiline %NRSTR.
+    // in its banner. Replay the start of multiline %NRSTR calls and macro headers.
     const Sci_Position end = SASEndWithSectionBorders(styler, startPos + length);
     Sci_Position firstLine = std::max<Sci_Position>(0, styler.GetLine(startPos) - 2);
-    while (firstLine && (styler.GetLineState(firstLine - 1) & NrstrContinues)) --firstLine;
+    while (firstLine && (styler.GetLineState(firstLine - 1) & (NrstrContinues | MacroHeaderContinues))) --firstLine;
     const Sci_PositionU lineStart = styler.LineStart(firstLine);
     length = end - lineStart;
     startPos = lineStart;
@@ -190,6 +191,9 @@ static void ColouriseSASDoc(Sci_PositionU startPos, Sci_Position length, int ini
     auto letContext = static_cast<LetContext>((previous >> 14) & 3);
     bool letCallPending = (previous & 0x10000) != 0;
     int letCallDepth = (previous >> 17) & 0x3fff;
+    bool inMacroHeader = false;
+    bool macroIdentifierExpected = false;
+    Sci_PositionU macroHeaderDepth = 0;
     Sci_PositionU nrstrDepth = 0;
     Sci_PositionU referenceEnd = 0;
     StyleContext sc(startPos, length, initStyle, styler);
@@ -247,6 +251,10 @@ static void ColouriseSASDoc(Sci_PositionU startPos, Sci_Position length, int ini
                 sc.GetCurrentLowered(s, sizeof(s));
                 const std::string_view word(s);
                 if (word == "%nrstr" && sc.ch == '(') nrstrDepth = 1;
+                if (word == "%macro" && letContext == LetContext::Other && !inMacroHeader) {
+                    inMacroHeader = true;
+                    macroIdentifierExpected = true;
+                }
                 if (word == "%if" && letContext == LetContext::Other) macroCondition = true;
                 else if (word == "%then") macroCondition = false;
                 if (letContext == LetContext::Other && word == "%let") {
@@ -272,6 +280,12 @@ static void ColouriseSASDoc(Sci_PositionU startPos, Sci_Position length, int ini
                     break;
                 }
                 if (!setWord.Contains(sc.ch) || (sc.ch == '.')) {
+                    if (macroIdentifierExpected) {
+                        // A macro name or formal parameter can be a SAS keyword.
+                        macroIdentifierExpected = false;
+                        sc.SetState(SCE_SAS_DEFAULT);
+                        break;
+                    }
                     char s[1000];
                     sc.GetCurrentLowered(s, sizeof(s));
                     const std::string_view word(s);
@@ -335,6 +349,19 @@ static void ColouriseSASDoc(Sci_PositionU startPos, Sci_Position length, int ini
             statementStart = false;
             if (formatContext == FormatContext::AfterProc) formatContext = FormatContext::Other;
         } else if (sc.state == SCE_SAS_DEFAULT) {
+            if (inMacroHeader) {
+                if (sc.ch == '(') {
+                    if (++macroHeaderDepth == 1) macroIdentifierExpected = true;
+                } else if (sc.ch == ')' && macroHeaderDepth) {
+                    --macroHeaderDepth;
+                    macroIdentifierExpected = false;
+                } else if (sc.ch == ',' && macroHeaderDepth == 1) {
+                    macroIdentifierExpected = true;
+                } else if (sc.ch == ';' && macroHeaderDepth <= 1) {
+                    inMacroHeader = macroIdentifierExpected = false;
+                    macroHeaderDepth = 0;
+                }
+            }
             // Only parentheses belonging to a macro invocation enter expression
             // mode. Parentheses in a title/version remain ordinary value text.
             const bool inCall = letContext == LetContext::Value && (letCallDepth ||
@@ -358,7 +385,7 @@ static void ColouriseSASDoc(Sci_PositionU startPos, Sci_Position length, int ini
             }
             else if (!plainLet && setWordStart.Contains(sc.ch)) {
                 identifierAtStatementStart = statementStart;
-                if (statementStart) dataDelimiter = InlineDataDelimiter(sc, styler);
+                if (statementStart && !inMacroHeader) dataDelimiter = InlineDataDelimiter(sc, styler);
                 lineHasNonCommentChar = true;
                 sc.SetState(SCE_SAS_IDENTIFIER);
             }
@@ -378,7 +405,7 @@ static void ColouriseSASDoc(Sci_PositionU startPos, Sci_Position length, int ini
                 sc.SetState(SCE_SAS_STRING);
             }
             else if (sc.ch == '%' && (sc.chNext == '\'' || sc.chNext == '"' ||
-                (inCall && (sc.chNext == '(' || sc.chNext == ')' || sc.chNext == ';')))) {
+                ((inCall || inMacroHeader) && (sc.chNext == '(' || sc.chNext == ')' || sc.chNext == ';')))) {
                 // Macro-quoted unmatched delimiter, as in %str(%').
                 lineHasNonCommentChar = true;
                 sc.SetState(SCE_SAS_OPERATOR);
@@ -401,7 +428,7 @@ static void ColouriseSASDoc(Sci_PositionU startPos, Sci_Position length, int ini
                 if (formatContext == FormatContext::AfterProc && sc.state != SCE_SAS_IDENTIFIER)
                     formatContext = FormatContext::Other;
                 statementStart = sc.state == SCE_SAS_OPERATOR && sc.ch == ';' &&
-                    letContext == LetContext::Other;
+                    letContext == LetContext::Other && !inMacroHeader;
             }
         }
         if (sc.atLineEnd) {
@@ -409,7 +436,7 @@ static void ColouriseSASDoc(Sci_PositionU startPos, Sci_Position length, int ini
                 (macroCondition ? 0x80 : 0) | (dataDelimiter << 8) |
                 (statementStart ? 0 : 0x800) | (static_cast<int>(formatContext) << 12) |
                 (static_cast<int>(letContext) << 14) | (letCallPending ? 0x10000 : 0) |
-                (letCallDepth << 17));
+                (letCallDepth << 17) | (inMacroHeader ? MacroHeaderContinues : 0));
         }
     }
 

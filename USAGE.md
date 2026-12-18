@@ -162,6 +162,7 @@ Macro candidates are restored after native character processing and retain the s
 ### Editor font and theme
 
 By default, the Windows portable SAS palettes use regular text for code and italic text for comments. Macro commands such as `%LET` use magenta, built-in macro functions such as `%SYSFUNC` use a yellow or gold shade, and user-defined calls such as `%RUN_INIT` are blue. Complete macro variable references such as `&SYSCC.` are teal, including inside double-quoted strings. The shades adapt to light and dark backgrounds.
+Parameter names in a `%MACRO` declaration use the regular identifier color, even when they share a name with a SAS statement such as `TITLE`.
 In the Windows portable editor, text inside `%NRSTR(...)` uses the theme's ordinary text color, including ampersands, punctuation, and numbers.
 Hash headings are highlighted across the full editor line, including the space beyond the comment. Top-level `#` headings use indigo in dark themes and periwinkle in light themes. Headings from `##` through `######` use progressively lighter amber shades. When a heading has an equals-sign comment border immediately above and below it, both borders share the heading's background. In Deep Black, regular comments and unpaired borders are green.
 When indentation guides are enabled, the Windows SAS editor draws a line for each complete indentation step, including immediately before the code.

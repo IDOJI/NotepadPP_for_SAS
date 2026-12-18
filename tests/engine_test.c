@@ -9,6 +9,7 @@ static SaDoc parse(const char *s) { SaDoc d; check(sa_parse(s, strlen(s), &d), "
 static int kinds(SaDoc *d, int kind) { int i, n = 0; for (i = 0; i < d->nb; ++i) if (d->blocks[i].kind == kind) ++n; return n; }
 static void macro_argument_styles(void) {
     SaDoc d = parse("%CHECK_SUBJID(BASE=TEMP.ADSL_CT, DATA=RAW.PM, VISIT=1);\n"
+        "%MACRO PP_CONT(VAR, TITLE); %CONT_P(NAME=&TITLE.); %MEND PP_CONT;\n"
         "%macro check(WHERE=, label='a,b'); %mend;\n"
         "%check(first, nested=%inner(keep=2), expr=(drop=3), masked=%str(a,b),\n"
         " /* data=ignored */ DaTa /* name */ = work.followup);\n"
@@ -18,6 +19,7 @@ static void macro_argument_styles(void) {
     const struct { const char *text; int style; } cases[] = {
         {"BASE=TEMP", SA_STYLE_IDENTIFIER}, {"DATA=RAW", SA_STYLE_IDENTIFIER}, {"VISIT=1", SA_STYLE_IDENTIFIER},
         {"TEMP.ADSL_CT", SA_STYLE_DATASET}, {"RAW.PM", SA_STYLE_DATASET}, {"WHERE=,", SA_STYLE_IDENTIFIER},
+        {"VAR, TITLE", SA_STYLE_IDENTIFIER}, {"TITLE)", SA_STYLE_IDENTIFIER}, {"&TITLE.", SA_STYLE_DEFAULT},
         {"keep=2", SA_STYLE_IDENTIFIER}, {"drop=3", SA_STYLE_DEFAULT}, {"data=ignored", SA_STYLE_DEFAULT},
         {"DaTa /*", SA_STYLE_IDENTIFIER}, {"work.followup", SA_STYLE_DATASET}, {"select=1", SA_STYLE_DEFAULT},
         {"run=4", SA_STYLE_DEFAULT}, {"data=work.print", SA_STYLE_DEFAULT}, {"data=raw.sql", SA_STYLE_IDENTIFIER},

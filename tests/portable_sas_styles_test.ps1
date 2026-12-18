@@ -293,6 +293,18 @@ Assert-ContextStyle 'VISIT=1' 5 6
 Assert-ContextStyle 'VISIT=1' 1 4 6
 Assert-ContextStyle 'where=2' 5 6
 Assert-ContextStyle 'DaTa /* input */' 4 6
+Assert-ContextStyle 'PP_CONT(VAR, TITLE)' 3 6 8
+Assert-ContextStyle 'PP_CONT(VAR, TITLE)' 5 6 13
+Assert-ContextStyle 'NAME="&TITLE."' 7 16 6
+Assert-ContextStyle 'OX=WHERE PPROTFN' 5 15 3
+Assert-ContextStyle 'TITLE "Output caption"' 5 15
+Assert-ContextStyle 'TiTlE,' 5 6
+Assert-ContextStyle 'DATA=%STR(note;more)' 4 6
+# Restyling near the end of the definition must recover its parameter context.
+$formalParameter = Get-TokenPosition 'LABEL=%SYSFUNC(STRIP(&TITLE.))'
+[SasStyleProbe]::SendMessage($view, 4003, $formalParameter, -1) | Out-Null # SCI_COLOURISE
+Assert-ContextStyle 'LABEL=%SYSFUNC(STRIP(&TITLE.))' 5 6
+Assert-ContextStyle 'LABEL=%SYSFUNC(STRIP(&TITLE.))' 8 14 6
 Assert-TokenStyle 7 @('"YES"', '"NO"', '"ERROR: Invalid Yes/No value."')
 if ($DeepBlack) {
     $colors = @(6, 7, 13, 15 | ForEach-Object {

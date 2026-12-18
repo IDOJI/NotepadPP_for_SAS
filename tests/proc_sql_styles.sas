@@ -128,6 +128,18 @@ data work.let_followup; z = 987 + 4; if a & b then z = 5; run;
 
 %MACRO RUN_INIT;
 %MEND RUN_INIT;
+%MACRO PP_CONT(VAR, TITLE);
+    %CONT_P(NAME="&TITLE.", OX=WHERE PPROTFN=1);
+    TITLE "Output caption";
+%MEND PP_CONT;
+%MACRO TEST_HEADER(
+    VAR,
+    /* Positional and keyword parameters can share a header. */
+    TiTlE,
+    DATA=%STR(note;more),
+    LABEL=%SYSFUNC(STRIP(&TITLE.))
+);
+%MEND TEST_HEADER;
 %RUN_INIT;
 %NEXT_TFL(LEVEL=2);
 %LET SYSCC=%SYSFUNC(MAX(&SYSCC.,8));

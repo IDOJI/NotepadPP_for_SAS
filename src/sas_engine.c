@@ -144,7 +144,8 @@ static void classify_references(SaDoc *d, int proc_sql) {
             if (sa_token_is(d, i, ")")) --let_depth;
         }
         if (depth < level_count && levels[depth].parameter_list && name_word(d, i) &&
-            (sa_token_is(d, prev, "(") || sa_token_is(d, prev, ",")) && sa_token_is(d, next_code(d, i), "="))
+            (sa_token_is(d, prev, "(") || sa_token_is(d, prev, ",")) &&
+            (levels[depth].parameter_list < 0 || sa_token_is(d, next_code(d, i), "=")))
             d->tokens[i].parameter_list = levels[depth].parameter_list;
         if (token->kind == SA_WORD && qualified_name(d, i) && !(token->start && d->text[token->start - 1] == '.')) {
             int role = SA_STYLE_DEFAULT;
