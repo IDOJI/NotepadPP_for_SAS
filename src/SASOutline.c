@@ -284,7 +284,7 @@ static ShortcutKey comment_shortcut = {1, 0, 1, 'C'};
 static ShortcutKey complete_shortcut = {1, 1, 0, VK_SPACE};
 static ShortcutKey definition_shortcut = {1, 1, 0, 'D'};
 static ShortcutKey references_shortcut = {1, 1, 0, 'R'};
-static ShortcutKey align_let_shortcut = {1, 1, 1, 'A'};
+static ShortcutKey align_let_shortcut = {0, 1, 1, 'A'};
 static DockData dock_data;
 static HMENU added_view_parent, added_view_popup;
 static HMENU added_file_parent;
