@@ -234,6 +234,29 @@ public static class WorkspaceProbe {
         mouse_event(2, 0, 0, 0, UIntPtr.Zero);
         mouse_event(4, 0, 0, 0, UIntPtr.Zero);
     }
+    public static void DragListRow(IntPtr editor, IntPtr list, int row, IntPtr target) {
+        SendMessage(list, 0x0197, (IntPtr)row, IntPtr.Zero); // LB_SETTOPINDEX
+        int top = SendMessage(list, 0x018E, IntPtr.Zero, IntPtr.Zero).ToInt32();
+        int height = SendMessage(list, 0x01A1, IntPtr.Zero, IntPtr.Zero).ToInt32();
+        var start = new Point { X = 8, Y = (row - top) * height + height / 2 };
+        Rect bounds;
+        if (!IsWindowVisible(list) || !IsWindowVisible(target) ||
+            !ClientToScreen(list, ref start) || !GetWindowRect(target, out bounds))
+            throw new Exception("The drag source or target is unavailable.");
+        SetForegroundWindow(editor);
+        if (!SetCursorPos(start.X, start.Y)) throw new Exception("Could not target the open file row.");
+        System.Threading.Thread.Sleep(100);
+        mouse_event(2, 0, 0, 0, UIntPtr.Zero);
+        try {
+            System.Threading.Thread.Sleep(100);
+            if (!SetCursorPos((bounds.Left + bounds.Right) / 2, (bounds.Top + bounds.Bottom) / 2))
+                throw new Exception("Could not target the pinned files section.");
+            System.Threading.Thread.Sleep(100);
+        } finally {
+            mouse_event(4, 0, 0, 0, UIntPtr.Zero);
+        }
+        System.Threading.Thread.Sleep(100);
+    }
     public static void ChoosePopupRow(IntPtr menu, int row, int count) {
         Rect bounds;
         if (!IsWindowVisible(menu) || !GetWindowRect(menu, out bounds) ||
@@ -912,6 +935,7 @@ function Assert-FileNavigation([IntPtr]$Window) {
     $plus = [WorkspaceProbe]::GetDlgItem($panel, 176)
     $pins = [WorkspaceProbe]::GetDlgItem($panel, 177)
     $open = [WorkspaceProbe]::GetDlgItem($panel, 179)
+    $pinHeader = [WorkspaceProbe]::GetDlgItem($panel, 175)
     if (!$plus.ToInt64() -or !$pins.ToInt64() -or !$open.ToInt64()) { throw 'File navigation controls are missing.' }
     function Count-Rows([IntPtr]$list) { [WorkspaceProbe]::SendMessage($list, 0x018B, 0, 0).ToInt32() }
     function Row-Text([IntPtr]$list, [int]$row) {
@@ -927,6 +951,16 @@ function Assert-FileNavigation([IntPtr]$Window) {
             if ([DateTime]::UtcNow -ge $deadline) { throw "Expected $count rows but saw $(Count-Rows $list)." }
             Start-Sleep -Milliseconds 20
         }
+    }
+    function Wait-OpenRow([string]$path) {
+        $deadline = [DateTime]::UtcNow.AddSeconds(5)
+        do {
+            for ($row = 0; $row -lt (Count-Rows $open); $row++) {
+                if ((Row-Text $open $row).Contains($path)) { return $row }
+            }
+            Start-Sleep -Milliseconds 20
+        } while ([DateTime]::UtcNow -lt $deadline)
+        throw "Expected an Open files row for $path."
     }
     function Click-Row([IntPtr]$list, [int]$row) {
         [WorkspaceProbe]::SendMessage($list, 0x0197, $row, 0) | Out-Null # LB_SETTOPINDEX
@@ -975,13 +1009,25 @@ function Assert-FileNavigation([IntPtr]$Window) {
         [WorkspaceProbe]::SendMessage($dialog, 0x0111, 1, 0) | Out-Null
     }
     Wait-Rows $pins 0
-    # Register a real local Unicode filename, reject invalid and duplicate paths.
+    # Reject invalid paths in the manual dialog. Pin a real Unicode path from its open tab.
     $d = Open-PinDialog
     Enter-Pin $d (Join-Path $fixture.FullName 'missing.sas')
     if ([WorkspaceProbe]::FindDialog($Window, 'Pin a SAS file') -ne $d) { throw 'An invalid path was silently accepted.' }
-    Enter-Pin $d $second
+    [WorkspaceProbe]::SendMessage($d, 0x0111, 2, 0) | Out-Null
+    Start-Process -FilePath $Launcher -ArgumentList ('"' + $second + '"')
+    if ((Wait-ForDocument $second).MainWindowHandle -ne $Window) { throw 'The SAS file opened in a different window.' }
+    Click-Row $open (Wait-OpenRow $first)
+    [void](Wait-ForDocument $first)
+    [WorkspaceProbe]::SendMessage($pinHeader, 0x00F5, 0, 0) | Out-Null # Drop onto the collapsed header.
+    $activeBefore = [WorkspaceProbe]::SendMessage($Window, 2084, 0, 0) # NPPM_GETCURRENTBUFFERID
+    [WorkspaceProbe]::DragListRow($Window, $open, (Wait-OpenRow $second), $pinHeader)
     Wait-Rows $pins 1
-    if ((Row-Text $pins 0) -notlike "*$second*") { throw 'The Unicode pin path was not retained.' }
+    if (!(Row-Text $pins 0).Contains($second) -or ![WorkspaceProbe]::IsWindowVisible($pins) -or
+        [WorkspaceProbe]::SendMessage($Window, 2084, 0, 0) -ne $activeBefore) {
+        throw 'Dragging the Unicode path did not pin it, open the pinned list and preserve the active tab.'
+    }
+    [WorkspaceProbe]::DragListRow($Window, $open, (Wait-OpenRow $second), $pins)
+    Wait-Rows $pins 1
     $d = Open-PinDialog
     Enter-Pin $d $second
     if ([WorkspaceProbe]::FindDialog($Window, 'Pin a SAS file') -ne $d) { throw 'A duplicate path was accepted.' }
@@ -995,20 +1041,12 @@ function Assert-FileNavigation([IntPtr]$Window) {
         Wait-Rows $pins $number
     }
     if ([WorkspaceProbe]::IsWindowEnabled($plus)) { throw 'The sixth pin was not prevented.' }
+    [WorkspaceProbe]::DragListRow($Window, $open, (Wait-OpenRow $first), $pinHeader)
+    Wait-Rows $pins 5
     $hash = (Get-FileHash -LiteralPath $second).Hash
     Click-Row $pins 0
     if ((Wait-ForDocument $second).MainWindowHandle -ne $Window) { throw 'Pinned file did not open in the current editor.' }
-    $deadline = [DateTime]::UtcNow.AddSeconds(5)
-    do {
-        $rows = for ($r=0; $r -lt (Count-Rows $open); $r++) { Row-Text $open $r }
-        $firstRow = -1
-        for ($r=0; $r -lt $rows.Count; $r++) {
-            if ($rows[$r].Contains($first)) { $firstRow = $r; break }
-        }
-        if ($firstRow -ge 0 -and ($rows -join "\n").Contains($second)) { break }
-        Start-Sleep -Milliseconds 20
-    } while ([DateTime]::UtcNow -lt $deadline)
-    if ($firstRow -lt 0 -or !($rows -join "\n").Contains($second)) { throw 'Open files did not list both documents.' }
+    $firstRow = Wait-OpenRow $first
     $active = [WorkspaceProbe]::SendMessage($open, 0x0188, 0, 0).ToInt32()
     if ($active -lt 0 -or !(Row-Text $open $active).Contains($second)) { throw 'The active tab is not selected in Open files.' }
     Click-Row $open $firstRow
@@ -1072,7 +1110,6 @@ function Assert-FileNavigation([IntPtr]$Window) {
     $ini = Get-Content -LiteralPath (Join-Path $CacheDirectory 'plugins/config/SASOutline.ini') -Raw
     $expected = -join ($second.ToCharArray() | ForEach-Object { '{0:X4}' -f [int]$_ })
     if ($ini -notmatch [regex]::Escape("File1=$expected")) { throw 'The shortcut did not persist in the local settings.' }
-    $pinHeader = [WorkspaceProbe]::GetDlgItem($panel,175)
     $openHeader = [WorkspaceProbe]::GetDlgItem($panel,178)
     [WorkspaceProbe]::SendMessage($pinHeader, 0x00F5, 0, 0) | Out-Null
     [WorkspaceProbe]::SendMessage($openHeader, 0x00F5, 0, 0) | Out-Null
@@ -1083,7 +1120,7 @@ function Assert-FileNavigation([IntPtr]$Window) {
     }
     [WorkspaceProbe]::SendMessage($pinHeader, 0x00F5, 0, 0) | Out-Null
     [WorkspaceProbe]::SendMessage($openHeader, 0x00F5, 0, 0) | Out-Null
-    Write-Host 'File navigation passed: local Unicode path, invalid/duplicate rejection, five-pin limit, one-click open, active tab switch and local persistence.'
+    Write-Host 'File navigation passed: drag to pin a Unicode path, invalid/duplicate rejection, five-pin limit, one-click open, active tab switch and local persistence.'
 }
 function Assert-NavigationTheme([IntPtr]$Window, [string]$Name) {
     $panel = [WorkspaceProbe]::FindOutline($Window)

@@ -28,6 +28,11 @@ static wchar_t pin_paths[PIN_LIMIT][PIN_PATH_CAP];
 static DocRef *open_docs;
 static int open_count, pin_count, open_expanded = 1, pins_expanded = 1;
 static int edit_slot;
+static struct {
+    DocRef doc;
+    POINT origin;
+    int dragging, eligible, over_target;
+} pin_drag;
 
 static const wchar_t *base_name(const wchar_t *path) {
     const wchar_t *p = wcsrchr(path, L'\\');
@@ -106,6 +111,12 @@ static const wchar_t *validate_path(wchar_t *input, wchar_t *path, int slot) {
         if (i != slot && pin_paths[i][0] && !lstrcmpiW(pin_paths[i], path))
             return L"This SAS file is already pinned.";
     return NULL;
+}
+
+static int free_pin_slot(void) {
+    int i;
+    for (i = 0; i < PIN_LIMIT; ++i) if (!pin_paths[i][0]) return i;
+    return -1;
 }
 
 static void set_extent(HWND list) {
@@ -218,6 +229,16 @@ static int list_data(HWND list, int row) {
     return (int)SendMessageW(list, LB_GETITEMDATA, row, 0);
 }
 
+static void activate_doc(DocRef doc) {
+    LRESULT i, count = SendMessageW(npp.npp, NPPM_GETNBOPENFILES, 0, doc.view + 1);
+    /* Re-resolve by identity: a tab may have moved since the list was drawn. */
+    for (i = 0; i < count; ++i) if (SendMessageW(npp.npp, NPPM_GETBUFFERIDFROMPOS, i, doc.view) == doc.buffer) {
+        SendMessageW(npp.npp, NPPM_ACTIVATEDOC, doc.view, i);
+        return;
+    }
+    PostMessageW(owner, SA_FILES_REFRESH, 0, 0);
+}
+
 static void open_item(HWND list, int row) {
     int value = list_data(list, row);
     if (list == pins && value >= 0 && value < PIN_LIMIT && pin_paths[value][0]) {
@@ -228,16 +249,7 @@ static void open_item(HWND list, int row) {
             MessageBoxW(owner, L"Notepad++ could not open the pinned file.", L"Pinned SAS file", MB_OK | MB_ICONWARNING);
         return;
     }
-    if (list == documents && value >= 0 && value < open_count) {
-        DocRef doc = open_docs[value];
-        LRESULT i, count = SendMessageW(npp.npp, NPPM_GETNBOPENFILES, 0, doc.view + 1);
-        /* Re-resolve by identity: a tab may have moved since the list was drawn. */
-        for (i = 0; i < count; ++i) if (SendMessageW(npp.npp, NPPM_GETBUFFERIDFROMPOS, i, doc.view) == doc.buffer) {
-            SendMessageW(npp.npp, NPPM_ACTIVATEDOC, doc.view, i);
-            return;
-        }
-        PostMessageW(owner, SA_FILES_REFRESH, 0, 0);
-    }
+    if (list == documents && value >= 0 && value < open_count) activate_doc(open_docs[value]);
 }
 
 static int row_at(HWND list, LPARAM point) {
@@ -249,12 +261,97 @@ static int row_at(HWND list, LPARAM point) {
     return LOWORD(hit);
 }
 
+static int pin_open_doc(DocRef doc, int commit) {
+    int slot = free_pin_slot(), valid;
+    wchar_t path[PIN_PATH_CAP], *input;
+    if (slot < 0 || !(input = buffer_path(doc.buffer))) return 0;
+    valid = validate_path(input, path, slot) == NULL;
+    free(input);
+    if (!valid || !commit) return valid;
+    if (!save_pin(slot, path)) {
+        MessageBoxW(owner, L"Could not save this shortcut in your local settings.",
+            L"Pinned SAS file", MB_OK | MB_ICONWARNING);
+        return 0;
+    }
+    pins_expanded = 1;
+    refresh_pins();
+    return 1;
+}
+
+int sas_files_drop_highlight(void) { return pin_drag.over_target; }
+
+static void show_pin_drop_target(int over_target) {
+    if (over_target == pin_drag.over_target) return;
+    pin_drag.over_target = over_target;
+    InvalidateRect(header, NULL, FALSE);
+}
+
+static void update_pin_drag(HWND hwnd, LPARAM lp) {
+    POINT p = {(short)LOWORD(lp), (short)HIWORD(lp)};
+    HWND target;
+    if (!pin_drag.dragging) {
+        if (abs(p.x - pin_drag.origin.x) < GetSystemMetrics(SM_CXDRAG) &&
+            abs(p.y - pin_drag.origin.y) < GetSystemMetrics(SM_CYDRAG)) return;
+        pin_drag.dragging = 1;
+        pin_drag.eligible = pin_open_doc(pin_drag.doc, 0);
+    }
+    ClientToScreen(hwnd, &p);
+    target = WindowFromPoint(p);
+    show_pin_drop_target(pin_drag.eligible && (target == header || target == add || target == pins));
+    SetCursor(LoadCursorW(NULL, pin_drag.over_target ? IDC_HAND : IDC_NO));
+}
+
+static void clear_pin_drag(int refresh) {
+    if (!pin_drag.doc.buffer) return;
+    if (pin_drag.dragging) SetCursor(LoadCursorW(NULL, IDC_ARROW));
+    pin_drag.doc.buffer = 0;
+    pin_drag.dragging = pin_drag.eligible = 0;
+    show_pin_drop_target(0);
+    if (GetCapture() == documents) ReleaseCapture();
+    if (refresh) PostMessageW(owner, SA_FILES_REFRESH, 0, 0);
+}
+
 static LRESULT CALLBACK list_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR data) {
     (void)id; (void)data;
+    if (hwnd == documents) {
+        if (msg == WM_LBUTTONDOWN || msg == WM_LBUTTONDBLCLK) {
+            int row = row_at(hwnd, lp), value = list_data(hwnd, row);
+            if (value >= 0 && value < open_count) {
+                DocRef doc = open_docs[value];
+                SetFocus(hwnd);
+                SetCapture(hwnd);
+                if (GetCapture() == hwnd) {
+                    pin_drag.doc = doc;
+                    pin_drag.origin.x = (short)LOWORD(lp);
+                    pin_drag.origin.y = (short)HIWORD(lp);
+                    SendMessageW(hwnd, LB_SETCURSEL, row, 0);
+                    return 0;
+                }
+            }
+        }
+        if (pin_drag.doc.buffer) {
+            if (msg == WM_MOUSEMOVE) { update_pin_drag(hwnd, lp); return 0; }
+            if (msg == WM_LBUTTONUP) {
+                DocRef doc = pin_drag.doc;
+                int click, drop;
+                update_pin_drag(hwnd, lp);
+                click = !pin_drag.dragging && row_at(hwnd, lp) >= 0;
+                drop = pin_drag.over_target;
+                clear_pin_drag(!click);
+                if (drop) pin_open_doc(doc, 1);
+                else if (click) activate_doc(doc);
+                return 0;
+            }
+            if (wp == VK_ESCAPE && msg == WM_GETDLGCODE) return DLGC_WANTALLKEYS;
+            if (wp == VK_ESCAPE && msg == WM_KEYDOWN) { clear_pin_drag(1); return 0; }
+            if (msg == WM_CANCELMODE || msg == WM_CAPTURECHANGED || msg == WM_KILLFOCUS)
+                clear_pin_drag(1);
+        }
+    }
     if (msg == WM_KEYDOWN && wp == VK_RETURN) { open_item(hwnd, (int)SendMessageW(hwnd, LB_GETCURSEL, 0, 0)); return 0; }
     if (msg == WM_GETDLGCODE && wp == VK_RETURN) return DLGC_WANTALLKEYS;
     if (msg == WM_CHAR && wp == VK_RETURN) return 0;
-    if (msg == WM_LBUTTONUP) {
+    if (msg == WM_LBUTTONUP && hwnd == pins) {
         int row = row_at(hwnd, lp);
         LRESULT result = DefSubclassProc(hwnd, msg, wp, lp);
         if (row >= 0) open_item(hwnd, row);
@@ -380,10 +477,11 @@ int sas_files_layout(int width, int height, int margin, int gap, int row) {
 }
 
 int sas_files_command(WPARAM wp) {
-    int id = LOWORD(wp), i;
+    int id = LOWORD(wp);
     if (!owner || HIWORD(wp) != BN_CLICKED) return 0;
     if (id == SA_PIN_ADD) {
-        for (i = 0; i < PIN_LIMIT; ++i) if (!pin_paths[i][0]) { edit_pin(i); break; }
+        int slot = free_pin_slot();
+        if (slot >= 0) edit_pin(slot);
         return 1;
     }
     if (id == SA_PIN_HEADER) {
@@ -432,6 +530,7 @@ int sas_files_context(HWND control_hwnd, LPARAM lp) {
 }
 
 void sas_files_destroy(void) {
+    clear_pin_drag(0);
     free(open_docs); open_docs = NULL; open_count = 0;
     owner = header = add = pins = open_header = documents = NULL;
 }

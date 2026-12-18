@@ -201,8 +201,9 @@ static void paint_panel_button(const DRAWITEMSTRUCT *item) {
     RECT bounds = item->rcItem;
     HDC dc = item->hDC;
     wchar_t caption[128];
-    int pressed = (item->itemState & ODS_SELECTED) != 0;
-    int focused = (item->itemState & ODS_FOCUS) != 0;
+    int accepting_drop = item->CtlID == SA_PIN_HEADER && sas_files_drop_highlight();
+    int pressed = (item->itemState & ODS_SELECTED) != 0 || accepting_drop;
+    int focused = (item->itemState & ODS_FOCUS) != 0 || accepting_drop;
     int disabled = (item->itemState & ODS_DISABLED) != 0;
     HBRUSH brush;
     HPEN pen;
