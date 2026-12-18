@@ -119,3 +119,9 @@ data work.let_followup; z = 987 + 4; if a & b then z = 5; run;
     %LET _TFL_CLOSE_CC=%SYSFUNC(MAX(&SYSCC.,&_TFL_CLOSE_RC.));
     %PUT %SUPERQ(_TFL_CLOSE_RC);
 %END;
+
+%LET RTF_OUTPUT_SUFFIX = %NRSTR(_1.Analysis Sets & 2.Demographics);
+%let cfg_masked = %nrstr(
+    (masked &no_expand. %) literal); 3.Mask
+);
+%let cfg_after_mask = %eval(47+6) &after_mask.;

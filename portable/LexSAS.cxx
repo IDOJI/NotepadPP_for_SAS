@@ -39,6 +39,7 @@ using namespace Lexilla;
 
 enum class FormatContext { Other, AfterProc, InFormat };
 enum class LetContext { Other, Name, Value };
+constexpr int NrstrContinues = 0x40;
 
 static bool MacroNameStart(int ch) {
     return (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || ch == '_';
@@ -117,15 +118,16 @@ static void ColouriseSASDoc(Sci_PositionU startPos, Sci_Position length, int ini
     CharacterSet setWordStart(CharacterSet::setAlpha, "_", 0x80, true);
     CharacterSet setWord(CharacterSet::setAlphaNum, "._", 0x80, true);
 
-    // A partial recolour may start between a pair of doubled quotes. Replay
-    // the first line from its start, then use the state saved at the last EOL.
-    const Sci_Position firstLine = styler.GetLine(startPos);
+    // Replay from the start of the line, or from the opening of a multiline
+    // %NRSTR argument so its nested parentheses can be counted again.
+    Sci_Position firstLine = styler.GetLine(startPos);
+    while (firstLine && (styler.GetLineState(firstLine - 1) & NrstrContinues)) --firstLine;
     const Sci_PositionU lineStart = styler.LineStart(firstLine);
     length += static_cast<Sci_Position>(startPos - lineStart);
     startPos = lineStart;
     initStyle = startPos ? styler.StyleAt(startPos - 1) : SCE_SAS_DEFAULT;
     const int previous = firstLine ? styler.GetLineState(firstLine - 1) : 0;
-    int quote = previous & 0x7f;
+    int quote = previous & 0x3f;
     bool macroCondition = (previous & 0x80) != 0;
     int dataDelimiter = (previous >> 8) & 7;
     bool statementStart = !(previous & 0x800);
@@ -133,6 +135,7 @@ static void ColouriseSASDoc(Sci_PositionU startPos, Sci_Position length, int ini
     auto letContext = static_cast<LetContext>((previous >> 14) & 3);
     bool letCallPending = (previous & 0x10000) != 0;
     int letCallDepth = (previous >> 17) & 0x3fff;
+    Sci_PositionU nrstrDepth = 0;
     Sci_PositionU referenceEnd = 0;
     StyleContext sc(startPos, length, initStyle, styler);
     bool lineHasNonCommentChar = false;
@@ -146,6 +149,19 @@ static void ColouriseSASDoc(Sci_PositionU startPos, Sci_Position length, int ini
                 while (sc.More() && !sc.atLineEnd) sc.Forward();
                 if (sc.atLineEnd) styler.SetLineState(sc.currentLine, dataDelimiter << 8);
                 statementStart = true;
+                continue;
+            }
+        }
+
+        if (nrstrDepth) {
+            if (sc.ch == ')' && --nrstrDepth == 0) {
+                sc.SetState(SCE_SAS_DEFAULT);
+            } else {
+                if (sc.state != SCE_SAS_IDENTIFIER) sc.SetState(SCE_SAS_IDENTIFIER);
+                if (sc.ch == '(') ++nrstrDepth;
+                if (sc.ch == '%' && (sc.chNext == '(' || sc.chNext == ')' ||
+                    sc.chNext == '\'' || sc.chNext == '"')) sc.Forward();
+                if (sc.atLineEnd) styler.SetLineState(sc.currentLine, NrstrContinues);
                 continue;
             }
         }
@@ -169,6 +185,7 @@ static void ColouriseSASDoc(Sci_PositionU startPos, Sci_Position length, int ini
                 char s[1000];
                 sc.GetCurrentLowered(s, sizeof(s));
                 const std::string_view word(s);
+                if (word == "%nrstr" && sc.ch == '(') nrstrDepth = 1;
                 if (word == "%if" && letContext == LetContext::Other) macroCondition = true;
                 else if (word == "%then") macroCondition = false;
                 if (letContext == LetContext::Other && word == "%let") {
@@ -327,7 +344,8 @@ static void ColouriseSASDoc(Sci_PositionU startPos, Sci_Position length, int ini
             }
         }
         if (sc.atLineEnd) {
-            styler.SetLineState(sc.currentLine, quote | (macroCondition ? 0x80 : 0) | (dataDelimiter << 8) |
+            styler.SetLineState(sc.currentLine, quote | (nrstrDepth ? NrstrContinues : 0) |
+                (macroCondition ? 0x80 : 0) | (dataDelimiter << 8) |
                 (statementStart ? 0 : 0x800) | (static_cast<int>(formatContext) << 12) |
                 (static_cast<int>(letContext) << 14) | (letCallPending ? 0x10000 : 0) |
                 (letCallDepth << 17));

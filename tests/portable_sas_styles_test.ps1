@@ -131,6 +131,17 @@ $letContinuation = Get-TokenPosition '3.Followup'
 [SasStyleProbe]::SendMessage($view, 4003, ($letContinuation + 2), -1) | Out-Null
 Assert-TokenStyle 6 @('3.Followup', 'V2.0', 'Final-09')
 Assert-ContextStyle 'data work.let_followup' 4 15
+Assert-TokenStyle 14 @('%NRSTR')
+Assert-TokenStyle 6 @('_1.Analysis Sets & 2.Demographics', '(masked &no_expand. %) literal); 3.Mask')
+Assert-ContextStyle 'Demographics);' 2 5 'Demographics'.Length
+Assert-ContextStyle '47+6' 2 4
+Assert-ContextStyle '47+6' 1 5 2
+Assert-TokenStyle 16 @('&after_mask.')
+# Recolour from inside the multiline macro quote, including its escaped parenthesis.
+$maskContinuation = Get-TokenPosition 'literal); 3.Mask'
+[SasStyleProbe]::SendMessage($view, 4003, $maskContinuation, -1) | Out-Null
+Assert-TokenStyle 6 @('(masked &no_expand. %) literal); 3.Mask')
+Assert-TokenStyle 16 @('&after_mask.')
 # Compare the SAS identifier and global default foreground colors in the active theme.
 if ([SasStyleProbe]::SendMessage($view, 2481, 6, 0) -ne [SasStyleProbe]::SendMessage($view, 2481, 32, 0)) {
     throw 'SAS identifiers do not use the normal text color.'
