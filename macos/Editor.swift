@@ -257,6 +257,7 @@ final class EditorController: NSWindowController, NSTextViewDelegate, NSSearchFi
         guard analysisRevision == revision else { return }
         let colors: [SyntaxRole: NSColor] = [
             .comment: theme.color(\.comment), .keyword: theme.color(\.keyword), .function: theme.color(\.function),
+            .sectionHeading: Theme.color(theme.dark ? "F4A6C8" : "8A2F5B"),
             .string: theme.color(\.string), .number: theme.color(\.number), .macro: theme.color(\.macro),
             .macroReference: Theme.color(theme.dark ? "65E0D1" : "005B54"),
             .dataset: Theme.color(theme.dark ? "60DAD2" : "006660"), .column: Theme.color(theme.dark ? "C1A5FF" : "6A368B")

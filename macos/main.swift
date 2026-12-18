@@ -168,7 +168,19 @@ func runSelfTest() throws {
     let macroReferences = Analysis.parse(macros as String).spans.filter { $0.role == .macroReference }
     precondition(macroReferences.map { macros.substring(with: $0.range) } ==
                  ["&_TFL_PUBLISHED.", "&SYSCC.", "&&indirect.", "&quoted", "&undotted"])
-    precondition(Analysis.parse("/* # First */\n/* ## Child */\n/* # Last */").sections.first?.children.count == 1)
+    let headingSource = """
+        /* ======== */
+        /* # 한글 제목 */
+        /* ======== */
+        /* ## Child */
+        /* Ordinary note with # */
+        title "/* ## Quoted text */";
+        """ as NSString
+    let headings = Analysis.parse(headingSource as String)
+    precondition(headings.sections.first?.children.count == 1)
+    precondition(headings.spans.filter { $0.role == .sectionHeading }.map {
+        headingSource.substring(with: $0.range)
+    } == ["/* # 한글 제목 */", "/* ## Child */"])
     print("SAS Editor verified file encodings, five bundled themes, outline hierarchy, contextual syntax and Unicode offsets.")
 }
 

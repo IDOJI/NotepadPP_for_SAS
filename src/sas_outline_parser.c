@@ -1,4 +1,5 @@
 #include "sas_outline_parser.h"
+#include "sas_heading.h"
 
 #include <limits.h>
 #include <stdlib.h>
@@ -20,11 +21,6 @@ typedef struct LexState {
     int macro_quote_depth;
 } LexState;
 
-static int horizontal_space(char c)
-{
-    return c == ' ' || c == '\t' || c == '\v' || c == '\f';
-}
-
 static Line read_line(const char *text, size_t length, size_t offset)
 {
     Line line;
@@ -44,31 +40,11 @@ static Line read_line(const char *text, size_t length, size_t offset)
     return line;
 }
 
-static void trim_horizontal(const char **text, size_t *length)
-{
-    while (*length && horizontal_space(**text)) {
-        ++*text;
-        --*length;
-    }
-    while (*length && horizontal_space((*text)[*length - 1]))
-        --*length;
-}
-
-/* Exactly one independently closed block comment, occupying the whole line.
- * Reject code after it and delimiters embedded in the comment body. */
 static int block_body(Line line, const char **body, size_t *length)
 {
-    const char *p = line.text;
-    size_t n = line.length, i;
-    trim_horizontal(&p, &n);
-    if (n < 4 || p[0] != '/' || p[1] != '*' || p[n - 2] != '*' || p[n - 1] != '/') return 0;
-    for (i = 2; i + 1 < n; ++i) {
-        if (p[i] == '/' && p[i + 1] == '*') return 0;
-        if (p[i] == '*' && p[i + 1] == '/' && i != n - 2) return 0;
-    }
-    p += 2; n -= 4;
-    trim_horizontal(&p, &n);
-    *body = p; *length = n;
+    if (!sas_block_comment_body(&line.text, &line.length)) return 0;
+    *body = line.text;
+    *length = line.length;
     return 1;
 }
 
@@ -255,13 +231,6 @@ static int append_entry(SASOutline *out, size_t *capacity,
     entry->parent_index = parent;
     entry->hash_offset = 0;
     return 1;
-}
-
-static size_t hash_level(const char *body, size_t n)
-{
-    size_t level = 0;
-    while (level < n && body[level] == '#') ++level;
-    return level <= 6 && (level == n || horizontal_space(body[level])) ? level : 0;
 }
 
 static int append_heading_title(SASOutline *out, size_t *capacity, const char *text,
@@ -644,7 +613,7 @@ int sas_outline_parse_with_options(const char *text, size_t length,
                         }
                     }
                     if (block_style ? block_separator(bottom, minimum_equals) : separator(bottom, minimum_equals)) {
-                        size_t level = block_style ? hash_level(title, title_length) : 0;
+                        size_t level = block_style ? sas_hash_level(title, title_length) : 0;
                         if (line_number > INT_MAX - banner_lines ||
                             !append_heading_title(out, &capacity, text, title, title_length,
                                                   level, line_number + 1, line_number))
@@ -660,7 +629,7 @@ int sas_outline_parse_with_options(const char *text, size_t length,
             }
             {
                 const char *body; size_t n, level;
-                if (block_body(current, &body, &n) && (level = hash_level(body, n)) != 0) {
+                if (block_body(current, &body, &n) && (level = sas_hash_level(body, n)) != 0) {
                     if (!append_heading_title(out, &capacity, text, body, n, level,
                                               line_number, line_number)) goto failure;
                     scan_line(current, &state);

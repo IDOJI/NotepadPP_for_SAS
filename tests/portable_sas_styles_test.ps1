@@ -97,7 +97,10 @@ Wait-ForStyle $table 6
 Wait-ForStyle $table 6
 Assert-TokenStyle 15 @('proc', 'sql', 'create', 'table', 'as', 'SeLeCt', 'from', 'LEFT', 'join', 'on', 'and', 'order', 'BY', 'quit', 'label')
 Assert-TokenStyle 6 @('work', 'summary', 'DM', 'EN', 'visit', 'subjects', 'id')
-Assert-TokenStyle 3 @('/* Query example */')
+Assert-TokenStyle 3 @('/* Query example */', '/* #NoSpace */', '/* # */', '/* # Inline note */',
+    ('/* ' + ('=' * 90) + ' */'))
+Assert-TokenStyle 17 @('/* # Fold test */', '/* ## Child */', '/* ### Grandchild */')
+Assert-TokenStyle 7 @('/* ## Quoted text */')
 Assert-TokenStyle 7 @('"방문 일자"')
 Assert-TokenStyle 4 @('0')
 Assert-TokenStyle 13 @('abs')
@@ -159,10 +162,14 @@ $macroColors = @(11, 12, 14, 16 | ForEach-Object {
     [SasStyleProbe]::SendMessage($view, 2481, $_, 0).ToInt32()
 } | Sort-Object -Unique)
 if ($macroColors.Count -ne 4) { throw 'Macro calls, commands, functions and references need distinct colors.' }
-foreach ($style in 0..16) {
+$headingColor = [SasStyleProbe]::SendMessage($view, 2481, 17, 0).ToInt32()
+$commentColor = [SasStyleProbe]::SendMessage($view, 2481, 3, 0).ToInt32()
+if ($headingColor -in $commentColor, $background) { throw 'Section headings need a distinct foreground color.' }
+if ($DeepBlack -and $commentColor -ne 0x00FF00) { throw 'Deep Black block comments should stay green.' }
+foreach ($style in 0..17) {
     $italic = [SasStyleProbe]::SendMessage($view, 2484, $style, 0) -ne [IntPtr]::Zero # SCI_STYLEGETITALIC
     $bold = [SasStyleProbe]::SendMessage($view, 2483, $style, 0) -ne [IntPtr]::Zero # SCI_STYLEGETBOLD
-    if ($bold -or $italic -ne ($style -in 1, 2, 3)) {
+    if ($bold -or $italic -ne ($style -in 1, 2, 3, 17)) {
         throw "Expected regular SAS code and italic comments. Unexpected font style for SAS style $style."
     }
 }

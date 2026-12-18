@@ -34,6 +34,7 @@
 #include "StyleContext.h"
 #include "CharacterSet.h"
 #include "LexerModule.h"
+#include "sas_heading.h"
 
 using namespace Lexilla;
 
@@ -47,6 +48,24 @@ static bool MacroNameStart(int ch) {
 
 static bool MacroNameChar(int ch) {
     return MacroNameStart(ch) || IsADigit(ch);
+}
+
+static bool IsSectionHeading(const StyleContext &sc, Accessor &styler) {
+    Sci_Position marker = static_cast<Sci_Position>(sc.currentPos) + 2;
+    while (marker < sc.lineEnd && horizontal_space(styler.SafeGetCharAt(marker))) ++marker;
+    if (marker == sc.lineEnd || styler.SafeGetCharAt(marker) != '#') return false;
+
+    Sci_Position start = styler.LineStart(sc.currentLine);
+    if (start == 0 && styler.Match(0, "\xef\xbb\xbf")) start += 3;
+    const Sci_Position comment = static_cast<Sci_Position>(sc.currentPos);
+    while (start < comment && horizontal_space(styler.SafeGetCharAt(start))) ++start;
+    if (start != comment) return false;
+    const std::string line = styler.GetRange(start, sc.lineEnd);
+    const char *body = line.data();
+    size_t length = line.size();
+    if (!sas_block_comment_body(&body, &length)) return false;
+    const size_t level = sas_hash_level(body, length);
+    return level && level < length;
 }
 
 static Sci_PositionU MacroReferenceEnd(const StyleContext &sc, Accessor &styler) {
@@ -238,6 +257,7 @@ static void ColouriseSASDoc(Sci_PositionU startPos, Sci_Position length, int ini
                 }
                 break;
             case SCE_SAS_COMMENTBLOCK:
+            case SCE_SAS_SECTION_HEADING:
                 if (sc.Match('*', '/')) {
                     sc.Forward();
                     sc.ForwardSetState(SCE_SAS_DEFAULT);
@@ -304,7 +324,7 @@ static void ColouriseSASDoc(Sci_PositionU startPos, Sci_Position length, int ini
                 sc.SetState(SCE_SAS_COMMENT);
             }
             else if (sc.Match('/', '*')) {
-                sc.SetState(SCE_SAS_COMMENTBLOCK);
+                sc.SetState(IsSectionHeading(sc, styler) ? SCE_SAS_SECTION_HEADING : SCE_SAS_COMMENTBLOCK);
                 sc.Forward();	// Eat the * so it isn't used for the end of the comment
             }
             else if (!plainLet && sc.Match('/', '/')) {
@@ -335,7 +355,8 @@ static void ColouriseSASDoc(Sci_PositionU startPos, Sci_Position length, int ini
                 sc.SetState(SCE_SAS_OPERATOR);
             }
             if (sc.state != SCE_SAS_DEFAULT && sc.state != SCE_SAS_COMMENT &&
-                sc.state != SCE_SAS_COMMENTLINE && sc.state != SCE_SAS_COMMENTBLOCK) {
+                sc.state != SCE_SAS_COMMENTLINE && sc.state != SCE_SAS_COMMENTBLOCK &&
+                sc.state != SCE_SAS_SECTION_HEADING) {
                 if (formatContext == FormatContext::AfterProc && sc.state != SCE_SAS_IDENTIFIER)
                     formatContext = FormatContext::Other;
                 statementStart = sc.state == SCE_SAS_OPERATOR && sc.ch == ';' &&

@@ -1,7 +1,7 @@
 import Foundation
 
 enum SyntaxRole {
-    case comment, keyword, function, string, number, macro, macroReference, dataset, column
+    case comment, sectionHeading, keyword, function, string, number, macro, macroReference, dataset, column
 }
 
 struct SyntaxSpan {
@@ -52,6 +52,7 @@ struct Analysis {
         let text = source as NSString
         let offsets = UTF8Offsets(source)
         source.withCString { bytes in
+            var headingLines = Set<Int32>()
             var outline = SASOutline()
             var options = SASOutlineOptions(section_min_equals: 4, subsection_min_stars: 4)
             if sas_outline_parse_with_options(bytes, offsets.byteCount, &options, &outline) != 0 {
@@ -64,6 +65,7 @@ struct Analysis {
                     var start = 0
                     var end = 0
                     guard sas_outline_range(bytes, offsets.byteCount, &outline, index, 0, &start, &end) != 0 else { break }
+                    if entry.hash_heading != 0 { headingLines.insert(entry.line) }
                     let range = offsets.range(start, end)
                     let display = title.replacingOccurrences(of: "@", with: "").trimmingCharacters(in: .whitespaces)
                     let node = Section(title: display.isEmpty ? title : display, level: Int(entry.level),
@@ -115,7 +117,7 @@ struct Analysis {
                 }
                 let role: SyntaxRole?
                 switch token.kind {
-                case Int32(SA_COMMENT): role = .comment
+                case Int32(SA_COMMENT): role = headingLines.contains(token.line) ? .sectionHeading : .comment
                 case Int32(SA_STRING): role = .string
                 case Int32(SA_MACWORD): role = .macro
                 case Int32(SA_WORD):

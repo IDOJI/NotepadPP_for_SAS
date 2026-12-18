@@ -29,8 +29,13 @@ if (!$msbuild) { throw 'Install the Visual Studio Desktop development with C++ w
 [IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path -LiteralPath $SourceZip).Path, $BuildDirectory)
 $upstream = Join-Path $BuildDirectory 'notepad-plus-plus-8.9.8'
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'LexSAS.cxx') -Destination (Join-Path $upstream 'lexilla/lexers/LexSAS.cxx') -Force
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot '../src/sas_heading.h') -Destination (Join-Path $upstream 'lexilla/lexers/sas_heading.h') -Force
 $lexerHeader = Join-Path $upstream 'lexilla/include/SciLexer.h'
-Update-EditorSource $lexerHeader '#define SCE_SAS_STATEMENT 15' "#define SCE_SAS_STATEMENT 15`n#define SCE_SAS_MACRO_REFERENCE 16"
+Update-EditorSource $lexerHeader '#define SCE_SAS_STATEMENT 15' @'
+#define SCE_SAS_STATEMENT 15
+#define SCE_SAS_MACRO_REFERENCE 16
+#define SCE_SAS_SECTION_HEADING 17
+'@
 $editorSource = Join-Path $upstream 'PowerEditor/src'
 $saveGuard = 'if (buf->isReadOnly()) //cannot save if readonly in Notepad++ or in Windows'
 # Keep the in-app editing lock set throughout saving.
@@ -144,20 +149,22 @@ Update-EditorSource $viewSource @'
 			execute(SCI_STYLESETFORE, SCE_SAS_MACRO_KEYWORD, dark ? RGB(216, 174, 255) : RGB(113, 53, 162));
 			execute(SCI_STYLESETFORE, SCE_SAS_MACRO_FUNCTION, dark ? RGB(249, 228, 139) : RGB(121, 91, 0));
 		}
-		// Older and custom palettes may not define the macro reference style.
-		if (!sas || !sas->findByID(SCE_SAS_MACRO_REFERENCE))
-		{
-			Style reference;
-			reference._styleID = SCE_SAS_MACRO_REFERENCE;
-			reference._bgColor = bg;
-			reference._fgColor = dark ? RGB(101, 224, 209) : RGB(0, 91, 84);
-			setStyle(reference);
-		}
+		// Older and custom palettes may not define the added SAS styles.
+		const auto setMissingStyle = [&](int id, COLORREF foreground) {
+			if (sas && sas->findByID(id)) return;
+			Style style;
+			style._styleID = id;
+			style._bgColor = bg;
+			style._fgColor = foreground;
+			setStyle(style);
+		};
+		setMissingStyle(SCE_SAS_MACRO_REFERENCE, dark ? RGB(101, 224, 209) : RGB(0, 91, 84));
+		setMissingStyle(SCE_SAS_SECTION_HEADING, dark ? RGB(244, 166, 200) : RGB(138, 47, 91));
 		// Enforce the SAS font styles even when a saved palette used bold or italic code.
-		for (int style = SCE_SAS_DEFAULT; style <= SCE_SAS_MACRO_REFERENCE; ++style)
+		for (int style = SCE_SAS_DEFAULT; style <= SCE_SAS_SECTION_HEADING; ++style)
 		{
 			const bool comment = style == SCE_SAS_COMMENT || style == SCE_SAS_COMMENTLINE ||
-				style == SCE_SAS_COMMENTBLOCK;
+				style == SCE_SAS_COMMENTBLOCK || style == SCE_SAS_SECTION_HEADING;
 			execute(SCI_STYLESETBOLD, style, false);
 			execute(SCI_STYLESETITALIC, style, comment);
 		}
