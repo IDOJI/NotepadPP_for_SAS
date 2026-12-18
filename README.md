@@ -2,7 +2,7 @@
 
 **[Download the latest published NotepadSASPortable.exe for Windows x64](https://github.com/IDOJI/NotepadPP_for_SAS/releases/latest/download/NotepadSASPortable.exe)**
 
-Current source version: **3.04**. The download above updates after the release build and verification succeed.
+Current source version: **3.05**. The download above updates after the release build and verification succeed.
 
 Run the EXE and open a `.sas` file, or choose **SAS > Open Example** to try the editor. The portable includes Notepad++, SAS syntax highlighting, and a searchable outline. Select a section to jump to its code or drag it to reorder it.
 

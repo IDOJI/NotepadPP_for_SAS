@@ -2,6 +2,17 @@
   "product": "Notepad++ for SAS Portable (Windows x64)",
   "versions": [
     {
+      "version": "3.05",
+      "date": "2026-12-18",
+      "changes": [
+        "Color complete SAS macro variable references in teal, including their ampersands and terminating dot. Use separate colors for macro statements, built-in functions and user-defined calls.",
+        "Use regular type for SAS code and italic type for comments in the Windows editor.",
+        "Keep the full %NRSTR argument in the normal text color, including version numbers, punctuation and ampersands.",
+        "Distinguish hash section headings from ordinary comments. The Deep Black theme keeps ordinary comments and banner borders green.",
+        "Show a vertical guide for every full indentation step in the Windows SAS editor, including the step immediately before the code."
+      ]
+    },
+    {
       "version": "3.04",
       "date": "2026-12-17",
       "changes": [
