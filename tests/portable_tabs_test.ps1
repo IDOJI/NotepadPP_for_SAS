@@ -1126,16 +1126,19 @@ function Assert-NavigationTheme([IntPtr]$Window, [string]$Name) {
     $panel = [WorkspaceProbe]::FindOutline($Window)
     $view = [WorkspaceProbe]::FindWindowEx($Window, [IntPtr]::Zero, 'Scintilla', [IntPtr]::Zero)
     $surface = [WorkspaceProbe]::SendMessage($view, 2482, 32, 0).ToInt32() # SCI_STYLEGETBACK
+    $search = [WorkspaceProbe]::GetDlgItem($panel, 108)
+    $expand = [WorkspaceProbe]::GetDlgItem($panel, 110)
     $deadline = [DateTime]::UtcNow.AddSeconds(5)
     do {
         $valid = [WorkspaceProbe]::NavigationLayout($panel)
         foreach ($id in 175, 177, 178, 179) {
             $valid = $valid -and [WorkspaceProbe]::HasSurface([WorkspaceProbe]::GetDlgItem($panel, $id), $surface)
         }
+        $valid = $valid -and ![WorkspaceProbe]::HasSurface($search, $surface) -and [WorkspaceProbe]::HasSurface($expand, $surface)
         if ($valid) { break }
         Start-Sleep -Milliseconds 50
     } while ([DateTime]::UtcNow -lt $deadline)
-    if (!$valid) { throw "$Name file navigation lists did not render with the editor palette and unobstructed layout." }
+    if (!$valid) { throw "$Name navigation did not show themed lists, an accented search field and a regular Expand all button." }
     $styles = [xml](Get-Content -LiteralPath (Join-Path $CacheDirectory "themes/$Name.xml") -Raw)
     $tab = $styles.SelectSingleNode('//GlobalStyles/WidgetStyle[@name="Inactive tabs"]')
     function ColorRef([string]$rgb) {

@@ -110,8 +110,9 @@ static int outline_edit_pending;
 static int tab_pending;
 static DWORD tab_activated;
 static int high_contrast;
-static HBRUSH sidebar_brush, surface_brush;
+static HBRUSH sidebar_brush, surface_brush, search_brush;
 static COLORREF sidebar_color, surface_color, text_color, edge_color, accent_color;
+static COLORREF search_fill, search_text, search_cue_color;
 static HWND active_view(void);
 
 static int dark_background(COLORREF color) {
@@ -154,7 +155,8 @@ static void apply_panel_colors(HWND hwnd) {
     COLORREF background = (COLORREF)SendMessageW(view, SCI_STYLEGETBACK, 33, 0);
     HIGHCONTRASTW contrast = {0};
     int previous_contrast = high_contrast;
-    HBRUSH next_sidebar, next_surface;
+    COLORREF accent, next_search_fill;
+    HBRUSH next_sidebar, next_surface, next_search;
     contrast.cbSize = sizeof(contrast);
     high_contrast = SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0) &&
         (contrast.dwFlags & HCF_HIGHCONTRASTON);
@@ -171,22 +173,32 @@ static void apply_panel_colors(HWND hwnd) {
     }
     if (sidebar_brush && surface == surface_color && background == sidebar_color &&
         foreground == text_color && high_contrast == previous_contrast) return;
+    accent = dark_background(surface) ? RGB(151,188,255) : RGB(37,90,199);
+    if (surface == RGB(33,27,49)) accent = RGB(255,194,170);
+    next_search_fill = high_contrast ? surface : mix_color(surface, accent, dark_background(surface) ? 32 : 16);
     next_sidebar = CreateSolidBrush(background);
     next_surface = CreateSolidBrush(surface);
-    if (!next_sidebar || !next_surface) {
+    next_search = CreateSolidBrush(next_search_fill);
+    if (!next_sidebar || !next_surface || !next_search) {
         if (next_sidebar) DeleteObject(next_sidebar);
         if (next_surface) DeleteObject(next_surface);
+        if (next_search) DeleteObject(next_search);
+        high_contrast = previous_contrast;
         return;
     }
     if (sidebar_brush) DeleteObject(sidebar_brush);
     if (surface_brush) DeleteObject(surface_brush);
+    if (search_brush) DeleteObject(search_brush);
     sidebar_brush = next_sidebar;
     surface_brush = next_surface;
+    search_brush = next_search;
     sidebar_color = background;
     surface_color = surface;
     text_color = foreground;
-    accent_color = dark_background(surface) ? RGB(151,188,255) : RGB(37,90,199);
-    if (surface == RGB(33,27,49)) accent_color = RGB(255,194,170);
+    accent_color = accent;
+    search_fill = next_search_fill;
+    search_text = high_contrast ? foreground : contrasting_color(search_fill, foreground);
+    search_cue_color = high_contrast ? foreground : contrasting_color(search_fill, accent);
     edge_color = mix_color(background, foreground, 19);
     SendMessageW(tree, TVM_SETBKCOLOR, 0, background);
     SendMessageW(tree, TVM_SETTEXTCOLOR, 0, foreground);
@@ -218,15 +230,8 @@ static void paint_panel_button(const DRAWITEMSTRUCT *item) {
         foreground = GetSysColor(disabled ? COLOR_GRAYTEXT : COLOR_BTNTEXT);
     } else {
         COLORREF fill = pressed ? mix_color(surface_color, accent_color, 18) : surface_color;
-        COLORREF border = edge_color;
-        if (item->CtlID == EXPAND_ID && !disabled) {
-            const int tint = dark_background(surface_color) ? 32 : 16;
-            fill = mix_color(surface_color, accent_color, pressed ? tint + 12 : tint);
-            border = mix_color(fill, accent_color, 64);
-            foreground = contrasting_color(fill, accent_color);
-        }
         brush = CreateSolidBrush(fill);
-        pen = CreatePen(PS_SOLID, 1, focused ? accent_color : border);
+        pen = CreatePen(PS_SOLID, 1, focused ? accent_color : edge_color);
         old_brush = SelectObject(dc, brush);
         old_pen = SelectObject(dc, pen);
         RoundRect(dc, bounds.left, bounds.top, bounds.right, bounds.bottom, 9, 9);
@@ -1570,30 +1575,47 @@ static void search_sections(int next) {
     outline_notice(L"일치하는 섹션이 없습니다.");
 }
 
+static const wchar_t *search_hint(void) {
+    return compact ? L"Find a section" : L"섹션 제목 검색 · Enter: 다음 결과";
+}
+
 static LRESULT CALLBACK search_proc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
+    LRESULT result;
     if(msg==WM_GETDLGCODE && (wp==VK_RETURN || wp==VK_ESCAPE)) return DLGC_WANTALLKEYS;
     if(msg==WM_KEYDOWN && wp==VK_RETURN) { search_sections(1); return 0; }
     if(msg==WM_KEYDOWN && wp==VK_ESCAPE) { SetWindowTextW(hwnd,L""); return 0; }
     if(msg==WM_CHAR && (wp==VK_RETURN || wp==VK_ESCAPE)) return 0;
-    if (compact && (msg == WM_PAINT || msg == WM_PRINTCLIENT) && !GetWindowTextLengthW(hwnd)) {
-        LRESULT result = CallWindowProcW(original_search_proc, hwnd, msg, wp, lp);
+    result = CallWindowProcW(original_search_proc, hwnd, msg, wp, lp);
+    if (msg == WM_PAINT || msg == WM_PRINTCLIENT) {
         HDC dc = msg == WM_PAINT ? GetDC(hwnd) : (HDC)wp;
         RECT bounds;
-        if (dc && GetFocus() != hwnd) {
-            int saved = SaveDC(dc);
-            SelectObject(dc, ui_font ? ui_font : GetStockObject(DEFAULT_GUI_FONT));
-            GetClientRect(hwnd, &bounds);
-            if (surface_brush) FillRect(dc, &bounds, surface_brush);
-            bounds.left += 7; bounds.right -= 7;
-            SetBkMode(dc, TRANSPARENT);
-            SetTextColor(dc, high_contrast ? GetSysColor(COLOR_WINDOWTEXT) : mix_color(surface_color, text_color, 70));
-            DrawTextW(dc, L"Find a section", -1, &bounds, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
-            RestoreDC(dc, saved);
+        if (dc && GetClientRect(hwnd, &bounds)) {
+            int focused = GetFocus() == hwnd;
+            int enabled = IsWindowEnabled(hwnd);
+            if (!focused && !GetWindowTextLengthW(hwnd)) {
+                int saved = SaveDC(dc);
+                HBRUSH fill = enabled ? search_brush : surface_brush;
+                LRESULT margins = SendMessageW(hwnd, EM_GETMARGINS, 0, 0);
+                RECT text_bounds = bounds;
+                SelectObject(dc, ui_font ? ui_font : GetStockObject(DEFAULT_GUI_FONT));
+                if (fill) FillRect(dc, &bounds, fill);
+                text_bounds.left += LOWORD(margins); text_bounds.right -= HIWORD(margins);
+                SetBkMode(dc, TRANSPARENT);
+                SetTextColor(dc, enabled ? search_cue_color : high_contrast ? GetSysColor(COLOR_GRAYTEXT) :
+                    mix_color(surface_color, text_color, 55));
+                DrawTextW(dc, search_hint(), -1, &text_bounds, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
+                RestoreDC(dc, saved);
+            }
+            if (search_brush && enabled && !high_contrast) {
+                HBRUSH border = CreateSolidBrush(focused ? accent_color : mix_color(search_fill, accent_color, 64));
+                if (border) { FrameRect(dc, &bounds, border); DeleteObject(border); }
+            }
         }
         if (msg == WM_PAINT && dc) ReleaseDC(hwnd, dc);
-        return result;
+    } else if (msg == WM_SETFOCUS || msg == WM_KILLFOCUS || msg == WM_ENABLE) {
+        InvalidateRect(hwnd, NULL, TRUE);
     }
-    return CallWindowProcW(original_search_proc,hwnd,msg,wp,lp);
+    return result;
 }
 
 static HMENU compact_submenu(HMENU owner, const wchar_t *name) {
@@ -1741,8 +1763,7 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         search_box=CreateWindowExW(0,L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|WS_BORDER|ES_AUTOHSCROLL,0,0,200,28,hwnd,(HMENU)SEARCH_ID,instance,NULL);
         SendMessageW(search_box,EM_SETLIMITTEXT,255,0);
         SendMessageW(search_box,EM_SETMARGINS,EC_LEFTMARGIN | EC_RIGHTMARGIN,MAKELPARAM(7,7));
-        SendMessageW(search_box, 0x1501 /* EM_SETCUEBANNER */, TRUE,
-            (LPARAM)(compact ? L"Find a section" : L"섹션 제목 검색 · Enter: 다음 결과"));
+        SendMessageW(search_box, 0x1501 /* EM_SETCUEBANNER */, TRUE, (LPARAM)search_hint());
         SendMessageW(search_box,WM_SETFONT,(WPARAM)ui_font,TRUE);
         if (compact) {
             theme_button = CreateWindowExW(0, L"BUTTON", L"Theme…",
@@ -1796,6 +1817,12 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_CTLCOLORLISTBOX: {
         int field = msg == WM_CTLCOLOREDIT || msg == WM_CTLCOLORLISTBOX;
         if (!sidebar_brush || !surface_brush) return FALSE;
+        if ((HWND)lp == search_box && search_brush) {
+            int enabled = IsWindowEnabled(search_box);
+            SetTextColor((HDC)wp, enabled ? search_text : text_color);
+            SetBkColor((HDC)wp, enabled ? search_fill : surface_color);
+            return (INT_PTR)(enabled ? search_brush : surface_brush);
+        }
         SetTextColor((HDC)wp, text_color);
         SetBkColor((HDC)wp, field ? surface_color : sidebar_color);
         return (INT_PTR)(field ? surface_brush : sidebar_brush);
@@ -2003,6 +2030,7 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         KillTimer(hwnd, REFRESH_TIMER);
         if (sidebar_brush) { DeleteObject(sidebar_brush); sidebar_brush = NULL; }
         if (surface_brush) { DeleteObject(surface_brush); surface_brush = NULL; }
+        if (search_brush) { DeleteObject(search_brush); search_brush = NULL; }
         if (ui_font) { DeleteObject(ui_font); ui_font = NULL; }
         if (outline_font) { DeleteObject(outline_font); outline_font = NULL; }
         panel = NULL; tree = NULL; status_label = NULL;
