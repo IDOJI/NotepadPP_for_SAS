@@ -100,10 +100,41 @@ Wait-ForStyle $table 6
 Wait-ForStyle $table 6
 Assert-TokenStyle 15 @('proc', 'sql', 'create', 'table', 'as', 'SeLeCt', 'from', 'LEFT', 'join', 'on', 'and', 'order', 'BY', 'quit', 'label')
 Assert-TokenStyle 6 @('work', 'summary', 'DM', 'EN', 'visit', 'subjects', 'id')
-Assert-TokenStyle 3 @('/* Query example */', '/* #NoSpace */', '/* # */', '/* # Inline note */',
-    ('/* ' + ('=' * 90) + ' */'))
-Assert-TokenStyle 17 @('/* # Fold test */', '/* ## Child */', '/* ### Grandchild */')
+Assert-TokenStyle 3 @('/* Query example */', '/* #NoSpace */', '/* # */', '/* # Inline note */', '/* ======= */')
+Assert-TokenStyle 17 @('/* # Fold test */')
+Assert-TokenStyle 18 @('/* ## Child */')
+Assert-TokenStyle 19 @('/* ### Grandchild */')
 Assert-TokenStyle 7 @('/* ## Quoted text */')
+$border = '/* ' + ('=' * 90) + ' */'
+$heading = Get-TokenPosition '/* # Fold test */'
+$headingLine = [SasStyleProbe]::SendMessage($view, 2166, $heading, 0).ToInt32() # SCI_LINEFROMPOSITION
+$top = [SasStyleProbe]::SendMessage($view, 2167, ($headingLine - 1), 0).ToInt32() # SCI_POSITIONFROMLINE
+$bottom = [SasStyleProbe]::SendMessage($view, 2167, ($headingLine + 1), 0).ToInt32()
+function Assert-BannerBorders([int]$Expected) {
+    foreach ($start in $top, $bottom) {
+        foreach ($offset in 0..($border.Length - 1)) {
+            if ([SasStyleProbe]::SendMessage($view, 2010, ($start + $offset), 0).ToInt32() -ne $Expected) {
+                throw "Expected banner border style $Expected at byte $($start + $offset)."
+            }
+        }
+    }
+}
+Assert-BannerBorders 17
+$changed = $bottom + 3
+[SasStyleProbe]::SendMessage($view, 2078, 0, 0) | Out-Null # SCI_BEGINUNDOACTION
+try {
+    [SasStyleProbe]::SendMessage($view, 2645, $changed, 1) | Out-Null # SCI_DELETERANGE
+    [SasStyleProbe]::SendMessage($view, 2160, $changed, $changed) | Out-Null # SCI_SETSEL
+    [SasStyleProbe]::SendMessage($view, 0x0102, 120, 0) | Out-Null # WM_CHAR 'x'
+    [SasStyleProbe]::SendMessage($view, 4003, $changed, ($changed + 1)) | Out-Null
+    Assert-BannerBorders 3
+    Assert-TokenStyle 17 @('/* # Fold test */')
+} finally {
+    [SasStyleProbe]::SendMessage($view, 2079, 0, 0) | Out-Null # SCI_ENDUNDOACTION
+    [SasStyleProbe]::SendMessage($view, 2176, 0, 0) | Out-Null # SCI_UNDO
+}
+[SasStyleProbe]::SendMessage($view, 4003, $changed, ($changed + 1)) | Out-Null
+Assert-BannerBorders 17
 Assert-TokenStyle 7 @('"방문 일자"')
 Assert-TokenStyle 4 @('0')
 Assert-TokenStyle 13 @('abs')
@@ -169,10 +200,22 @@ $headingColor = [SasStyleProbe]::SendMessage($view, 2481, 17, 0).ToInt32()
 $commentColor = [SasStyleProbe]::SendMessage($view, 2481, 3, 0).ToInt32()
 if ($headingColor -in $commentColor, $background) { throw 'Section headings need a distinct foreground color.' }
 if ($DeepBlack -and $commentColor -ne 0x00FF00) { throw 'Deep Black block comments should stay green.' }
-foreach ($style in 0..17) {
+if ($DeepBlack -and [SasStyleProbe]::SendMessage($view, 2481, 12, 0).ToInt32() -ne 0xCF34CF) {
+    throw 'Deep Black macro keywords should use the original magenta.'
+}
+$lastBrightness = -1
+foreach ($style in 17..22) {
+    $fill = [SasStyleProbe]::SendMessage($view, 2482, $style, 0).ToInt32() # SCI_STYLEGETBACK
+    $brightness = 299 * ($fill -band 255) + 587 * (($fill -shr 8) -band 255) + 114 * ($fill -shr 16)
+    if ($fill -eq $background -or $brightness -le $lastBrightness) {
+        throw "Section heading background must become lighter at each level. Style $style failed."
+    }
+    $lastBrightness = $brightness
+}
+foreach ($style in 0..22) {
     $italic = [SasStyleProbe]::SendMessage($view, 2484, $style, 0) -ne [IntPtr]::Zero # SCI_STYLEGETITALIC
     $bold = [SasStyleProbe]::SendMessage($view, 2483, $style, 0) -ne [IntPtr]::Zero # SCI_STYLEGETBOLD
-    if ($bold -or $italic -ne ($style -in 1, 2, 3, 17)) {
+    if ($bold -or $italic -ne ($style -in 1, 2, 3 -or $style -ge 17)) {
         throw "Expected regular SAS code and italic comments. Unexpected font style for SAS style $style."
     }
 }

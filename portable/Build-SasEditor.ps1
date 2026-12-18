@@ -35,6 +35,11 @@ Update-EditorSource $lexerHeader '#define SCE_SAS_STATEMENT 15' @'
 #define SCE_SAS_STATEMENT 15
 #define SCE_SAS_MACRO_REFERENCE 16
 #define SCE_SAS_SECTION_HEADING 17
+#define SCE_SAS_SECTION_HEADING_2 18
+#define SCE_SAS_SECTION_HEADING_3 19
+#define SCE_SAS_SECTION_HEADING_4 20
+#define SCE_SAS_SECTION_HEADING_5 21
+#define SCE_SAS_SECTION_HEADING_6 22
 '@
 $editorSource = Join-Path $upstream 'PowerEditor/src'
 $saveGuard = 'if (buf->isReadOnly()) //cannot save if readonly in Notepad++ or in Windows'
@@ -201,26 +206,45 @@ Update-EditorSource $viewSource @'
 		if (!callStyle || callStyle->_styleDesc != L"MACRO CALL")
 		{
 			execute(SCI_STYLESETFORE, SCE_SAS_MACRO, dark ? RGB(128, 174, 255) : RGB(25, 93, 181));
-			execute(SCI_STYLESETFORE, SCE_SAS_MACRO_KEYWORD, dark ? RGB(216, 174, 255) : RGB(113, 53, 162));
 			execute(SCI_STYLESETFORE, SCE_SAS_MACRO_FUNCTION, dark ? RGB(249, 228, 139) : RGB(121, 91, 0));
 		}
-		// Older and custom palettes may not define the added SAS styles.
-		const auto setMissingStyle = [&](int id, COLORREF foreground) {
-			if (sas && sas->findByID(id)) return;
-			Style style;
+		const bool legacy = !sas || !sas->findByID(SCE_SAS_SECTION_HEADING_2);
+		const auto* macro = sas ? sas->findByID(SCE_SAS_MACRO_KEYWORD) : nullptr;
+		const auto applySyntaxColors = [&](int id, const Style* existing, COLORREF foreground, COLORREF background) {
+			Style style = existing ? *existing : Style{};
 			style._styleID = id;
-			style._bgColor = bg;
+			style._bgColor = background;
 			style._fgColor = foreground;
-			style._fontStyle = FONTSTYLE_NONE;
+			if (!existing) style._fontStyle = FONTSTYLE_NONE;
 			setStyle(style);
 		};
-		setMissingStyle(SCE_SAS_MACRO_REFERENCE, dark ? RGB(101, 224, 209) : RGB(0, 91, 84));
-		setMissingStyle(SCE_SAS_SECTION_HEADING, dark ? RGB(244, 166, 200) : RGB(138, 47, 91));
+		// A portable upgrade keeps the user's saved themes. Refresh the old
+		// shipped colors and supply missing styles without replacing custom colors.
+		if (!macro || (legacy && (macro->_fgColor == RGB(216, 174, 255) || macro->_fgColor == RGB(113, 53, 162))))
+		{
+			const COLORREF foreground = !bg ? RGB(207, 52, 207) : dark ? RGB(228, 81, 228) : RGB(138, 20, 127);
+			applySyntaxColors(SCE_SAS_MACRO_KEYWORD, macro, foreground, macro ? macro->_bgColor : bg);
+		}
+		if (!sas || !sas->findByID(SCE_SAS_MACRO_REFERENCE))
+			applySyntaxColors(SCE_SAS_MACRO_REFERENCE, nullptr, dark ? RGB(101, 224, 209) : RGB(0, 91, 84), bg);
+		constexpr COLORREF darkHeadings[] = {RGB(29, 56, 94), RGB(36, 68, 108), RGB(45, 80, 122),
+			RGB(54, 92, 136), RGB(64, 102, 150), RGB(72, 114, 161)};
+		constexpr COLORREF lightHeadings[] = {RGB(154, 187, 235), RGB(171, 199, 238), RGB(183, 208, 241),
+			RGB(195, 217, 245), RGB(206, 225, 247), RGB(217, 233, 251)};
+		for (int id = SCE_SAS_SECTION_HEADING; id <= SCE_SAS_SECTION_HEADING_6; ++id)
+		{
+			const auto* style = sas ? sas->findByID(id) : nullptr;
+			if (style && (!legacy || style->_bgColor != bg ||
+				(style->_fgColor != RGB(244, 166, 200) && style->_fgColor != RGB(138, 47, 91)))) continue;
+			const int level = id - SCE_SAS_SECTION_HEADING;
+			applySyntaxColors(id, style, dark ? RGB(243, 250, 255) : RGB(16, 45, 80),
+				dark ? darkHeadings[level] : lightHeadings[level]);
+		}
 		// Keep italics on comments while honoring the palette and global override for bold.
-		for (int style = SCE_SAS_DEFAULT; style <= SCE_SAS_SECTION_HEADING; ++style)
+		for (int style = SCE_SAS_DEFAULT; style <= SCE_SAS_SECTION_HEADING_6; ++style)
 		{
 			const bool comment = style == SCE_SAS_COMMENT || style == SCE_SAS_COMMENTLINE ||
-				style == SCE_SAS_COMMENTBLOCK || style == SCE_SAS_SECTION_HEADING;
+				style == SCE_SAS_COMMENTBLOCK || style >= SCE_SAS_SECTION_HEADING;
 			execute(SCI_STYLESETITALIC, style, comment);
 		}
 	}

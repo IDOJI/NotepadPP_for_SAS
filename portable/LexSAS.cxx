@@ -20,6 +20,7 @@
 #include <assert.h>
 #include <ctype.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -41,6 +42,7 @@ using namespace Lexilla;
 enum class FormatContext { Other, AfterProc, InFormat };
 enum class LetContext { Other, Name, Value };
 constexpr int NrstrContinues = 0x40;
+constexpr int SectionBorder = -1;
 
 static bool MacroNameStart(int ch) {
     return (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || ch == '_';
@@ -50,22 +52,58 @@ static bool MacroNameChar(int ch) {
     return MacroNameStart(ch) || IsADigit(ch);
 }
 
-static bool IsSectionHeading(const StyleContext &sc, Accessor &styler) {
-    Sci_Position marker = static_cast<Sci_Position>(sc.currentPos) + 2;
-    while (marker < sc.lineEnd && horizontal_space(styler.SafeGetCharAt(marker))) ++marker;
-    if (marker == sc.lineEnd || styler.SafeGetCharAt(marker) != '#') return false;
-
-    Sci_Position start = styler.LineStart(sc.currentLine);
+static Sci_Position CommentStart(Accessor &styler, Sci_Position line) {
+    Sci_Position start = styler.LineStart(line);
     if (start == 0 && styler.Match(0, "\xef\xbb\xbf")) start += 3;
-    const Sci_Position comment = static_cast<Sci_Position>(sc.currentPos);
-    while (start < comment && horizontal_space(styler.SafeGetCharAt(start))) ++start;
-    if (start != comment) return false;
-    const std::string line = styler.GetRange(start, sc.lineEnd);
-    const char *body = line.data();
-    size_t length = line.size();
-    if (!sas_block_comment_body(&body, &length)) return false;
+    const Sci_Position end = styler.LineEnd(line);
+    while (start < end && horizontal_space(styler.SafeGetCharAt(start))) ++start;
+    return start;
+}
+
+static int SectionComment(Accessor &styler, Sci_Position line) {
+    if (line < 0 || styler.LineStart(line) >= styler.Length()) return 0;
+    const Sci_Position start = CommentStart(styler, line);
+    const Sci_Position end = styler.LineEnd(line);
+    if (!styler.Match(start, "/*")) return 0;
+    Sci_Position marker = start + 2;
+    while (marker < end && horizontal_space(styler.SafeGetCharAt(marker))) ++marker;
+    const char first = styler.SafeGetCharAt(marker);
+    if (marker >= end || (first != '#' && first != '=')) return 0;
+
+    const std::string text = styler.GetRange(start, end);
+    const char *body = text.data();
+    size_t length = text.size();
+    if (!sas_block_comment_body(&body, &length)) return 0;
+    if (first == '=')
+        return length >= 3 && std::string_view(body, length).find_first_not_of('=') ==
+            std::string_view::npos ? SectionBorder : 0;
     const size_t level = sas_hash_level(body, length);
-    return level && level < length;
+    return level < length ? static_cast<int>(level) : 0;
+}
+
+static bool IsSectionStyle(int style) {
+    return style >= SCE_SAS_SECTION_HEADING && style <= SCE_SAS_SECTION_HEADING_6;
+}
+
+static int SectionLevel(const StyleContext &sc, Accessor &styler) {
+    const Sci_Position line = sc.currentLine;
+    if (sc.currentPos != static_cast<Sci_PositionU>(CommentStart(styler, line))) return 0;
+    const int section = SectionComment(styler, line);
+    if (section != SectionBorder) return section;
+
+    const int next = SectionComment(styler, line + 1);
+    if (next > 0 && SectionComment(styler, line + 2) == SectionBorder) return next;
+
+    const int previous = SectionComment(styler, line - 1);
+    // Only accept a lower border if the upper one was lexed as SAS, not as
+    // text inside a multiline comment, quotation, or inline data record.
+    if (previous > 0 && SectionComment(styler, line - 2) == SectionBorder &&
+        IsSectionStyle(styler.BufferStyleAt(CommentStart(styler, line - 2)))) return previous;
+    return 0;
+}
+
+static Sci_Position SASEndWithSectionBorders(Accessor &styler, Sci_Position end) {
+    return styler.LineStart(styler.GetLine(end - 1) + 3);
 }
 
 static Sci_PositionU MacroReferenceEnd(const StyleContext &sc, Accessor &styler) {
@@ -136,12 +174,13 @@ static void ColouriseSASDoc(Sci_PositionU startPos, Sci_Position length, int ini
     CharacterSet setWordStart(CharacterSet::setAlpha, "_", 0x80, true);
     CharacterSet setWord(CharacterSet::setAlphaNum, "._", 0x80, true);
 
-    // Replay from the start of the line, or from the opening of a multiline
-    // %NRSTR argument so its nested parentheses can be counted again.
-    Sci_Position firstLine = styler.GetLine(startPos);
+    // A heading or border edit can restyle either of the two adjacent lines
+    // in its banner. Replay farther back when inside a multiline %NRSTR.
+    const Sci_Position end = SASEndWithSectionBorders(styler, startPos + length);
+    Sci_Position firstLine = std::max<Sci_Position>(0, styler.GetLine(startPos) - 2);
     while (firstLine && (styler.GetLineState(firstLine - 1) & NrstrContinues)) --firstLine;
     const Sci_PositionU lineStart = styler.LineStart(firstLine);
-    length += static_cast<Sci_Position>(startPos - lineStart);
+    length = end - lineStart;
     startPos = lineStart;
     initStyle = startPos ? styler.StyleAt(startPos - 1) : SCE_SAS_DEFAULT;
     const int previous = firstLine ? styler.GetLineState(firstLine - 1) : 0;
@@ -258,6 +297,11 @@ static void ColouriseSASDoc(Sci_PositionU startPos, Sci_Position length, int ini
                 break;
             case SCE_SAS_COMMENTBLOCK:
             case SCE_SAS_SECTION_HEADING:
+            case SCE_SAS_SECTION_HEADING_2:
+            case SCE_SAS_SECTION_HEADING_3:
+            case SCE_SAS_SECTION_HEADING_4:
+            case SCE_SAS_SECTION_HEADING_5:
+            case SCE_SAS_SECTION_HEADING_6:
                 if (sc.Match('*', '/')) {
                     sc.Forward();
                     sc.ForwardSetState(SCE_SAS_DEFAULT);
@@ -324,7 +368,8 @@ static void ColouriseSASDoc(Sci_PositionU startPos, Sci_Position length, int ini
                 sc.SetState(SCE_SAS_COMMENT);
             }
             else if (sc.Match('/', '*')) {
-                sc.SetState(IsSectionHeading(sc, styler) ? SCE_SAS_SECTION_HEADING : SCE_SAS_COMMENTBLOCK);
+                const int level = SectionLevel(sc, styler);
+                sc.SetState(level ? SCE_SAS_SECTION_HEADING + level - 1 : SCE_SAS_COMMENTBLOCK);
                 sc.Forward();	// Eat the * so it isn't used for the end of the comment
             }
             else if (!plainLet && sc.Match('/', '/')) {
@@ -356,7 +401,7 @@ static void ColouriseSASDoc(Sci_PositionU startPos, Sci_Position length, int ini
             }
             if (sc.state != SCE_SAS_DEFAULT && sc.state != SCE_SAS_COMMENT &&
                 sc.state != SCE_SAS_COMMENTLINE && sc.state != SCE_SAS_COMMENTBLOCK &&
-                sc.state != SCE_SAS_SECTION_HEADING) {
+                !IsSectionStyle(sc.state)) {
                 if (formatContext == FormatContext::AfterProc && sc.state != SCE_SAS_IDENTIFIER)
                     formatContext = FormatContext::Other;
                 statementStart = sc.state == SCE_SAS_OPERATOR && sc.ch == ';' &&
@@ -382,7 +427,7 @@ static void FoldSASDoc(Sci_PositionU startPos, Sci_Position length, int, WordLis
     Accessor &styler) {
     bool foldCompact = styler.GetPropertyInt("fold.compact", 1) != 0;
     bool foldAtElse = styler.GetPropertyInt("fold.at.else", 0) != 0;
-    Sci_PositionU endPos = startPos + length;
+    const Sci_PositionU endPos = SASEndWithSectionBorders(styler, startPos + length);
     int visibleChars = 0;
     Sci_Position lineCurrent = styler.GetLine(startPos);
     int levelCurrent = SC_FOLDLEVELBASE;

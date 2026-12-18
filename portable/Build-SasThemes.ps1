@@ -11,26 +11,38 @@ function Set-WidgetStyle($Document, [string]$Name, [string]$Foreground, [string]
     if ($Background) { $widget.SetAttribute('bgColor', $Background) }
 }
 
-function Set-SasStyles($Document, [bool]$Dark, [string]$Background) {
+function Set-SasStyles($Document, [bool]$Dark, [string]$Background, [switch]$DeepBlack) {
     $lexer = $Document.SelectSingleNode('/NotepadPlus/LexerStyles/LexerType[@name="sas"]')
     $colors = if ($Dark) {
-        @{ 11 = '80AEFF'; 12 = 'D8AEFF'; 14 = 'F9E48B'; 16 = '65E0D1'; 17 = 'F4A6C8' }
+        @{ 11 = '80AEFF'; 12 = $(if ($DeepBlack) { 'CF34CF' } else { 'E451E4' }); 14 = 'F9E48B'; 16 = '65E0D1' }
     } else {
-        @{ 11 = '195DB5'; 12 = '7135A2'; 14 = '795B00'; 16 = '005B54'; 17 = '8A2F5B' }
+        @{ 11 = '195DB5'; 12 = '8A147F'; 14 = '795B00'; 16 = '005B54' }
+    }
+    $headingText = if ($Dark) { 'F3FAFF' } else { '102D50' }
+    $headingBackgrounds = if ($Dark) {
+        '1D385E', '24446C', '2D507A', '365C88', '406696', '4872A1'
+    } else {
+        '9ABBEB', 'ABC7EE', 'B7D0F1', 'C3D9F5', 'CEE1F7', 'D9E9FB'
     }
     $addedStyles = [ordered]@{ '16' = 'MACRO REFERENCE'; '17' = 'SECTION HEADING' }
+    foreach ($level in 2..6) { $addedStyles[[string](16 + $level)] = "SECTION HEADING $level" }
     foreach ($id in $addedStyles.Keys) {
         $style = $lexer.SelectSingleNode("WordsStyle[@styleID='$id']")
         if (!$style) { $style = $lexer.AppendChild($Document.CreateElement('WordsStyle')) }
         $style.SetAttribute('name', $addedStyles[$id])
         $style.SetAttribute('styleID', $id)
-        $style.SetAttribute('bgColor', $Background)
+        $style.SetAttribute('fontName', '')
+        $style.SetAttribute('fontSize', '')
+        if ([int]$id -ge 17) {
+            $style.SetAttribute('fgColor', $headingText)
+            $style.SetAttribute('bgColor', $headingBackgrounds[[int]$id - 17])
+        } else { $style.SetAttribute('bgColor', $Background) }
     }
     $lexer.SelectSingleNode('WordsStyle[@styleID="11"]').SetAttribute('name', 'MACRO CALL')
     foreach ($style in $lexer.SelectNodes('WordsStyle')) {
         $id = [int]$style.GetAttribute('styleID')
         if ($colors.ContainsKey($id)) { $style.SetAttribute('fgColor', $colors[$id]) }
-        $style.SetAttribute('fontStyle', $(if ($id -in 1, 2, 3, 17) { '2' } else { '0' }))
+        $style.SetAttribute('fontStyle', $(if ($id -in 1, 2, 3 -or ($id -ge 17 -and $id -le 22)) { '2' } else { '0' }))
     }
 }
 
@@ -46,7 +58,7 @@ $sas.SelectSingleNode('WordsStyle[@styleID="4"]').SetAttribute('fgColor', 'B8E99
 $sas.SelectSingleNode('WordsStyle[@styleID="5"]').SetAttribute('fgColor', 'FFB874')
 $sas.SelectSingleNode('WordsStyle[@styleID="13"]').SetAttribute('fgColor', 'CDB2FF')
 $sas.SelectSingleNode('WordsStyle[@styleID="7"]').SetAttribute('fgColor', 'FFE2A8')
-Set-SasStyles $black $true '000000'
+Set-SasStyles $black $true '000000' -DeepBlack
 $blackDefault = $black.SelectSingleNode('/NotepadPlus/GlobalStyles/WidgetStyle[@name="Default Style"]')
 $blackDefault.SetAttribute('fontName', 'D2Coding')
 $blackDefault.SetAttribute('fontSize', '12')

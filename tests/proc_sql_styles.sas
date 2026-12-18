@@ -137,6 +137,7 @@ data work.let_followup; z = 987 + 4; if a & b then z = 5; run;
 %INCLUDE "init.sas";
 
 /* #NoSpace */
+/* ======= */
 /* # */
 /* # Inline note */ %PUT Finished;
 title "/* ## Quoted text */";
