@@ -106,7 +106,18 @@ Assert-TokenStyle 12 @('%let')
 Assert-TokenStyle 6 @('STUDY-05', '1.Analysis', '2.Demographics', 'V1.0', '50%', '2026-12-10', 'LEFT(Text)', 'DATA=work.literal', '*continued', '3.Followup', 'V2.0', 'Final-09')
 Assert-ContextStyle 'Sets & 2.Demographics' 1 6 5
 Assert-ContextStyle 'continued & 3.Followup' 1 6 10
-Assert-TokenStyle 11 @('&cfg_title.', '&&cfg_indirect.')
+Assert-TokenStyle 16 @('&cfg_title.', '&&cfg_indirect.', '&_TFL_PUBLISHED.', '&SYSCC.', '&ready',
+    '&&quoted_indirect.', '&quoted_ref.', '&SYSERR.', '&_TFL_CLOSE_RC.')
+Assert-TokenStyle 12 @('%IF', '%THEN', '%DO', '%PUT', '%LET')
+Assert-TokenStyle 14 @('%SYSFUNC', '%SUPERQ')
+Assert-ContextStyle 'NOT &_TFL_PUBLISHED.' 3 5
+Assert-ContextStyle 'OR &SYSCC.>4' 2 5
+Assert-ContextStyle 'AND &ready' 3 5
+Assert-ContextStyle 'PUBLISHED=&_TFL_PUBLISHED.;' 9 6
+Assert-ContextStyle '&&quoted_indirect..' 1 7 '&&quoted_indirect.'.Length
+Assert-ContextStyle '&quoted_ref."' 1 7 '&quoted_ref.'.Length
+Assert-TokenStyle 7 @('&literal_ref.')
+Assert-TokenStyle 3 @('&comment_ref.')
 Assert-TokenStyle 3 @('/* value comment */')
 Assert-TokenStyle 7 @('"quoted & value"')
 Assert-ContextStyle '31+2' 2 4
@@ -124,6 +135,16 @@ Assert-ContextStyle 'data work.let_followup' 4 15
 if ([SasStyleProbe]::SendMessage($view, 2481, 6, 0) -ne [SasStyleProbe]::SendMessage($view, 2481, 32, 0)) {
     throw 'SAS identifiers do not use the normal text color.'
 }
+$referenceColor = [SasStyleProbe]::SendMessage($view, 2481, 16, 0).ToInt32()
+if ($referenceColor -eq [SasStyleProbe]::SendMessage($view, 2481, 6, 0).ToInt32() -or
+    $referenceColor -eq $background) {
+    throw 'Macro references must stand out from text and the editor background.'
+}
+# Replay the continuation of a macro condition after starting inside its reference.
+$condition = Get-TokenPosition 'OR &SYSCC.>4'
+[SasStyleProbe]::SendMessage($view, 4003, ($condition + 6), -1) | Out-Null
+Assert-ContextStyle 'OR &SYSCC.>4' 2 5
+Assert-ContextStyle 'OR &SYSCC.>4' 7 16 3
 
 Assert-ContextStyle 'LEFT join' 4 15
 Assert-ContextStyle 'RIGHT OUTER' 5 15
@@ -198,7 +219,8 @@ foreach ($name in 'RAW', 'STAT', 'TEMP', 'TABLE') {
     }
 }
 Assert-ContextStyle 'SeLeCt clear' 6 6
-Assert-ContextStyle '"&path_table."' 14 7
+Assert-ContextStyle '"&path_table."' 12 16 1
+Assert-ContextStyle '"&path_table."' 1 7 13
 Assert-ContextStyle 'create table TABLE' 5 15 7
 Assert-ContextStyle 'alter table TABLE' 5 15 6
 Assert-ContextStyle 'drop table TABLE' 5 15 5

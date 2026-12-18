@@ -20,6 +20,7 @@
 #include <assert.h>
 #include <ctype.h>
 
+#include <cstdint>
 #include <string>
 #include <string_view>
 
@@ -45,6 +46,16 @@ static bool MacroNameStart(int ch) {
 
 static bool MacroNameChar(int ch) {
     return MacroNameStart(ch) || IsADigit(ch);
+}
+
+static Sci_PositionU MacroReferenceEnd(const StyleContext &sc, Accessor &styler) {
+    // An indirect reference can begin with several ampersands. Only the first
+    // dot terminates the name; a second dot is literal (for example, &lib..data).
+    Sci_PositionU end = sc.currentPos + 1;
+    while (styler.SafeGetCharAt(end) == '&') ++end;
+    if (!MacroNameStart(styler.SafeGetCharAt(end))) return sc.currentPos;
+    do { ++end; } while (MacroNameChar(styler.SafeGetCharAt(end)));
+    return end + (styler.SafeGetCharAt(end) == '.');
 }
 
 // An unquoted %LET value is text, not a DATA step expression.
@@ -114,14 +125,15 @@ static void ColouriseSASDoc(Sci_PositionU startPos, Sci_Position length, int ini
     startPos = lineStart;
     initStyle = startPos ? styler.StyleAt(startPos - 1) : SCE_SAS_DEFAULT;
     const int previous = firstLine ? styler.GetLineState(firstLine - 1) : 0;
-    int quote = previous & 0xff;
+    int quote = previous & 0x7f;
+    bool macroCondition = (previous & 0x80) != 0;
     int dataDelimiter = (previous >> 8) & 7;
     bool statementStart = !(previous & 0x800);
     auto formatContext = static_cast<FormatContext>((previous >> 12) & 3);
     auto letContext = static_cast<LetContext>((previous >> 14) & 3);
     bool letCallPending = (previous & 0x10000) != 0;
     int letCallDepth = (previous >> 17) & 0x3fff;
-    bool letReference = false;
+    Sci_PositionU referenceEnd = 0;
     StyleContext sc(startPos, length, initStyle, styler);
     bool lineHasNonCommentChar = false;
     bool identifierAtStatementStart = false;
@@ -138,6 +150,9 @@ static void ColouriseSASDoc(Sci_PositionU startPos, Sci_Position length, int ini
             }
         }
 
+        if (sc.state == SCE_SAS_MACRO_REFERENCE && sc.currentPos == referenceEnd)
+            sc.SetState(quote ? SCE_SAS_STRING : SCE_SAS_DEFAULT);
+
         // Determine if the current state should terminate.
         switch (sc.state) {
             case SCE_SAS_OPERATOR:
@@ -150,14 +165,13 @@ static void ColouriseSASDoc(Sci_PositionU startPos, Sci_Position length, int ini
                 }
                 break;
             case SCE_SAS_MACRO:
-              if (letReference) {
-                // The complete &name. (or &&name.) was consumed at its start.
-                letReference = false;
-                sc.SetState(SCE_SAS_DEFAULT);
-              } else if (!setWord.Contains(sc.ch) || (sc.ch == '.')) {
+              if (!setWord.Contains(sc.ch) || (sc.ch == '.')) {
                 char s[1000];
                 sc.GetCurrentLowered(s, sizeof(s));
-                if (letContext == LetContext::Other && std::string_view(s) == "%let") {
+                const std::string_view word(s);
+                if (word == "%if" && letContext == LetContext::Other) macroCondition = true;
+                else if (word == "%then") macroCondition = false;
+                if (letContext == LetContext::Other && word == "%let") {
                     letContext = LetContext::Name;
                 } else if (letContext == LetContext::Value && !letCallDepth) {
                     letCallPending = FunctionCallFollows(styler, sc.currentPos);
@@ -193,7 +207,12 @@ static void ColouriseSASDoc(Sci_PositionU startPos, Sci_Position length, int ini
                         else if (word == "data" || word == "run" || word == "quit")
                             formatContext = FormatContext::Other;
                     }
-                    if (formatStatement || statements.InList(s)) {
+                    if (macroCondition && sc.ch != '.' &&
+                        styler.SafeGetCharAt(static_cast<Sci_Position>(styler.GetStartSegment()) - 1) != '.' &&
+                        (word == "and" || word == "or" || word == "not")) {
+                      sc.ChangeState(SCE_SAS_OPERATOR);
+                    }
+                    else if (formatStatement || statements.InList(s)) {
                       sc.ChangeState(SCE_SAS_STATEMENT);
                     }
                     else if (blockKeywords.InList(s) && FunctionCallFollows(styler, sc.currentPos)) {
@@ -228,7 +247,16 @@ static void ColouriseSASDoc(Sci_PositionU startPos, Sci_Position length, int ini
         }
 
         // Determine if a new state should be entered.
-        if (sc.state == SCE_SAS_DEFAULT) {
+        const bool canReference = sc.state == SCE_SAS_DEFAULT ||
+            (sc.state == SCE_SAS_STRING && quote == '"');
+        if (canReference && sc.ch == '&' && sc.chPrev != '&')
+            referenceEnd = MacroReferenceEnd(sc, styler);
+        if (canReference && sc.currentPos < referenceEnd) {
+            sc.SetState(SCE_SAS_MACRO_REFERENCE);
+            lineHasNonCommentChar = true;
+            statementStart = false;
+            if (formatContext == FormatContext::AfterProc) formatContext = FormatContext::Other;
+        } else if (sc.state == SCE_SAS_DEFAULT) {
             // Only parentheses belonging to a macro invocation enter expression
             // mode. Parentheses in a title/version remain ordinary value text.
             const bool inCall = letContext == LetContext::Value && (letCallDepth ||
@@ -238,6 +266,7 @@ static void ColouriseSASDoc(Sci_PositionU startPos, Sci_Position length, int ini
             if (inCall && sc.ch == '(' && letCallDepth < 0x3fff) ++letCallDepth;
             if (inCall && sc.ch == ')') --letCallDepth;
             const bool plainLet = letContext == LetContext::Value && !inCall;
+            if (sc.ch == ';' && !inCall) macroCondition = false;
             if (letContext == LetContext::Name && sc.ch == '=') {
                 letContext = LetContext::Value;
             } else if (letContext != LetContext::Other && !inCall && sc.ch == ';') {
@@ -281,17 +310,6 @@ static void ColouriseSASDoc(Sci_PositionU startPos, Sci_Position length, int ini
               lineHasNonCommentChar = true;
               sc.SetState(SCE_SAS_MACRO);
             }
-            else if (plainLet && sc.ch == '&') {
-                lineHasNonCommentChar = true;
-                sc.SetState(SCE_SAS_IDENTIFIER);
-                while (sc.More() && sc.chNext == '&') sc.Forward();
-                if (MacroNameStart(sc.chNext)) {
-                    sc.ChangeState(SCE_SAS_MACRO);
-                    while (sc.More() && MacroNameChar(sc.chNext)) sc.Forward();
-                    if (sc.More() && sc.chNext == '.') sc.Forward();
-                    letReference = true;
-                }
-            }
             else if (plainLet && sc.ch != ';' && !IsASpace(sc.ch)) {
                 lineHasNonCommentChar = true;
                 sc.SetState(SCE_SAS_IDENTIFIER);
@@ -309,7 +327,7 @@ static void ColouriseSASDoc(Sci_PositionU startPos, Sci_Position length, int ini
             }
         }
         if (sc.atLineEnd) {
-            styler.SetLineState(sc.currentLine, quote | (dataDelimiter << 8) |
+            styler.SetLineState(sc.currentLine, quote | (macroCondition ? 0x80 : 0) | (dataDelimiter << 8) |
                 (statementStart ? 0 : 0x800) | (static_cast<int>(formatContext) << 12) |
                 (static_cast<int>(letContext) << 14) | (letCallPending ? 0x10000 : 0) |
                 (letCallDepth << 17));

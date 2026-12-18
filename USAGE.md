@@ -155,6 +155,8 @@ Macro candidates are restored after native character processing and retain the s
 
 ### Editor font and theme
 
+SAS palettes highlight complete macro variable references such as `&SYSCC.` and `&_TFL_PUBLISHED.` in teal, including references inside double-quoted strings. The shade adapts to light and dark editor backgrounds.
+
 Open **View > Theme** (or the **Theme** button beside section search). The dialog initially selects **Global Styles > Global override**. Use **Font name** and **Font size** to preview a different editor font, then choose **Save & Close**. **Cancel** restores the original selection. The default is the bundled non-ligature **D2Coding, 12 pt**. The font dropdown also contains fonts installed on the Windows account, such as Monoplex KR, Sarasa Fixed K, JetBrains Mono NL, Cascadia Mono or Consolas when available. The bundled font is registered privately by the editor, without installing a system font.
 
 Keep **Force font choice for all styles** and **Force font size choice for all styles** enabled to retain the selection when switching palettes, restarting or upgrading the portable. The color palette and individual bold/italic choices are unchanged. Disable either force option only to use the corresponding theme-specific styles. If the selected family is not available, the editor tries D2Coding, then Consolas. The bundled private D2Coding uses GDI rendering; other families use the configured renderer. Outline font size remains a separate setting.

@@ -29,6 +29,8 @@ if (!$msbuild) { throw 'Install the Visual Studio Desktop development with C++ w
 [IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path -LiteralPath $SourceZip).Path, $BuildDirectory)
 $upstream = Join-Path $BuildDirectory 'notepad-plus-plus-8.9.8'
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'LexSAS.cxx') -Destination (Join-Path $upstream 'lexilla/lexers/LexSAS.cxx') -Force
+$lexerHeader = Join-Path $upstream 'lexilla/include/SciLexer.h'
+Update-EditorSource $lexerHeader '#define SCE_SAS_STATEMENT 15' "#define SCE_SAS_STATEMENT 15`n#define SCE_SAS_MACRO_REFERENCE 16"
 $editorSource = Join-Path $upstream 'PowerEditor/src'
 $saveGuard = 'if (buf->isReadOnly()) //cannot save if readonly in Notepad++ or in Windows'
 # Keep the in-app editing lock set throughout saving.
@@ -122,6 +124,31 @@ if (!::IsWindowVisible(_hSelf))
 $parametersHeader = Join-Path $editorSource 'Parameters.h'
 $parametersSource = Join-Path $editorSource 'Parameters.cpp'
 $viewSource = Join-Path $editorSource 'ScintillaComponent/ScintillaEditView.cpp'
+Update-EditorSource $viewSource @'
+	makeStyle(langType, pKwArray);
+
+	if (whichList & LIST_0)
+'@ @'
+	makeStyle(langType, pKwArray);
+
+	if (langType == L_SAS)
+	{
+		auto* sas = NppParameters::getInstance().getLStylerArray().getLexerStylerByName(L"sas");
+		// Older and custom palettes may not define the macro reference style.
+		if (!sas || !sas->findByID(SCE_SAS_MACRO_REFERENCE))
+		{
+			Style reference;
+			reference._styleID = SCE_SAS_MACRO_REFERENCE;
+			reference._bgColor = static_cast<COLORREF>(execute(SCI_STYLEGETBACK, SCE_SAS_IDENTIFIER));
+			const auto bg = reference._bgColor;
+			const bool dark = 299 * GetRValue(bg) + 587 * GetGValue(bg) + 114 * GetBValue(bg) < 128000;
+			reference._fgColor = dark ? RGB(101, 224, 209) : RGB(0, 91, 84);
+			setStyle(reference);
+		}
+	}
+
+	if (whichList & LIST_0)
+'@
 Update-EditorSource $parametersHeader @'
 	bool enableFont = false;
 	bool enableFontSize = false;

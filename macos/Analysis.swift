@@ -1,7 +1,7 @@
 import Foundation
 
 enum SyntaxRole {
-    case comment, keyword, function, string, number, macro, dataset, column
+    case comment, keyword, function, string, number, macro, macroReference, dataset, column
 }
 
 struct SyntaxSpan {
@@ -37,6 +37,8 @@ struct Analysis {
     var diagnostics = [Section]()
     var spans = [SyntaxSpan]()
     var macros = [String]()
+
+    private static let macroReference = try! NSRegularExpression(pattern: #"(?<!&)&++[a-zA-Z_][a-zA-Z_0-9]*\.?"#)
 
     static let keywords = Set("""
         and as by calculated case class connect create data delete distinct do drop else end exists format from
@@ -85,6 +87,27 @@ struct Analysis {
             for i in 0..<Int(document.nt) {
                 let token = document.tokens[i]
                 let range = offsets.range(token.start, token.end)
+                if token.kind == SA_VAR || (token.kind == SA_STRING && bytes[token.start] == 34) {
+                    var start = token.start
+                    var end = token.end
+                    if token.kind == SA_VAR {
+                        // The parser indexes the name and leaves the indirect
+                        // prefix and terminating dot as punctuation.
+                        while start > 0 && bytes[start - 1] == 38 { start -= 1 }
+                        if end < offsets.byteCount && bytes[end] == 46 { end += 1 }
+                    } else {
+                        result.spans.append(SyntaxSpan(range: range, role: .string))
+                    }
+                    let slice = offsets.range(start, end)
+                    macroReference.enumerateMatches(in: text.substring(with: slice),
+                                                    range: NSRange(location: 0, length: slice.length)) { match, _, _ in
+                        if let match {
+                            let range = NSRange(location: slice.location + match.range.location, length: match.range.length)
+                            result.spans.append(SyntaxSpan(range: range, role: .macroReference))
+                        }
+                    }
+                    continue
+                }
                 if token.reference_style != SA_STYLE_DEFAULT {
                     let role: SyntaxRole = token.reference_style == SA_STYLE_DATASET ? .dataset : .column
                     result.spans.append(SyntaxSpan(range: range, role: role))
@@ -94,7 +117,7 @@ struct Analysis {
                 switch token.kind {
                 case Int32(SA_COMMENT): role = .comment
                 case Int32(SA_STRING): role = .string
-                case Int32(SA_MACWORD), Int32(SA_VAR): role = .macro
+                case Int32(SA_MACWORD): role = .macro
                 case Int32(SA_WORD):
                     let name = text.substring(with: range).lowercased()
                     let contextual = sa_contextual_style(&document, Int32(i))

@@ -159,6 +159,15 @@ func runSelfTest() throws {
         $0.role == .keyword && sql.substring(with: $0.range) == "TABLE"
     }
     precondition(tableKeywords.map(\.range.location) == [sql.range(of: "TABLE TABLE.out").location])
+    let macros = """
+        %if NOT &_TFL_PUBLISHED. OR &SYSCC.>4 %then %do;
+            %put "한글 &&indirect.. &quoted" '&literal.' /* &comment. */;
+            %let ordinary = &undotted;
+        %end;
+        """ as NSString
+    let macroReferences = Analysis.parse(macros as String).spans.filter { $0.role == .macroReference }
+    precondition(macroReferences.map { macros.substring(with: $0.range) } ==
+                 ["&_TFL_PUBLISHED.", "&SYSCC.", "&&indirect.", "&quoted", "&undotted"])
     precondition(Analysis.parse("/* # First */\n/* ## Child */\n/* # Last */").sections.first?.children.count == 1)
     print("SAS Editor verified file encodings, five bundled themes, outline hierarchy, contextual syntax and Unicode offsets.")
 }

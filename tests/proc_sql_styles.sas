@@ -110,3 +110,12 @@ run;
 %let cfg_expr = %eval(31+2) Final-09;
 %let cfg_quoted = "quoted & value";
 data work.let_followup; z = 987 + 4; if a & b then z = 5; run;
+
+%IF NOT &_TFL_PUBLISHED.
+    OR &SYSCC.>4 AND &ready %THEN %DO;
+    %PUT NOTE: PUBLISHED=&_TFL_PUBLISHED.;
+    %PUT "한글 &&quoted_indirect.. &quoted_ref." '&literal_ref.' /* &comment_ref. */;
+    %LET _TFL_CLOSE_RC=&SYSERR.;
+    %LET _TFL_CLOSE_CC=%SYSFUNC(MAX(&SYSCC.,&_TFL_CLOSE_RC.));
+    %PUT %SUPERQ(_TFL_CLOSE_RC);
+%END;

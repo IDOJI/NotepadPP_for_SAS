@@ -258,6 +258,7 @@ final class EditorController: NSWindowController, NSTextViewDelegate, NSSearchFi
         let colors: [SyntaxRole: NSColor] = [
             .comment: theme.color(\.comment), .keyword: theme.color(\.keyword), .function: theme.color(\.function),
             .string: theme.color(\.string), .number: theme.color(\.number), .macro: theme.color(\.macro),
+            .macroReference: Theme.color(theme.dark ? "65E0D1" : "005B54"),
             .dataset: Theme.color(theme.dark ? "60DAD2" : "006660"), .column: Theme.color(theme.dark ? "C1A5FF" : "6A368B")
         ]
         for span in analysis.spans {
