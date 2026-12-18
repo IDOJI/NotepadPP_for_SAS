@@ -135,7 +135,8 @@ $letContinuation = Get-TokenPosition '3.Followup'
 Assert-TokenStyle 6 @('3.Followup', 'V2.0', 'Final-09')
 Assert-ContextStyle 'data work.let_followup' 4 15
 Assert-TokenStyle 14 @('%NRSTR')
-Assert-TokenStyle 6 @('_1.Analysis Sets & 2.Demographics', '(masked &no_expand. %) literal); 3.Mask')
+Assert-TokenStyle 6 @('DLTS-05_TFLs Program(V1.0)_1.Analysis Sets & 2.Demographics',
+    '(masked &no_expand. %) literal); 3.Mask')
 Assert-ContextStyle 'Demographics);' 2 5 'Demographics'.Length
 Assert-ContextStyle '47+6' 2 4
 Assert-ContextStyle '47+6' 1 5 2
