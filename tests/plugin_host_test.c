@@ -11,6 +11,7 @@
 #include <wchar.h>
 #include "../src/npp_api.h"
 #include "../src/sas_scintilla.h"
+#include "../src/sas_heading.h"
 #include "comment_fixture.h"
 #include "block_banner_fixture.h"
 #include "statement_banner_fixture.h"
@@ -623,13 +624,23 @@ static void test_minimal_drag(void)
 
     first = root_at(0);
     SendMessageW(captured_tree, TVM_EXPAND, TVE_COLLAPSE, (LPARAM)first);
-    drag_items(a, first, 0, DROP_CENTER);
-    check(!strcmp(edit_text, across) && !strcmp(undo_text, original) && undo_groups == 3 &&
-        !(item_state(root_at(0)) & TVIS_EXPANDED),
-        "a center drop does not nest a subsection or open a collapsed parent");
+    {
+        int highlights = drag_highlights, marks = drag_insert_marks;
+        drag_items(a, first, 0, DROP_CENTER);
+        check(drag_highlights == highlights + 2 && drag_insert_marks == marks,
+            "dropping under a parent shows and clears its highlight without a sibling insertion line");
+    }
+    first = root_at(0);
+    b = TreeView_GetNextSibling(captured_tree, child_of(first));
+    a = TreeView_GetNextSibling(captured_tree, b);
+    check(!strcmp(edit_text, reordered) && !strcmp(undo_text, across) && undo_groups == 4 &&
+        (item_state(first) & TVIS_EXPANDED) && label_is(a, L"Sub A") && label_is(child_of(a), L"Child"),
+        "a center drop appends the level-two subtree under a collapsed level-one section");
     {
         const char *empty_parent = "/* # Empty */\r\n/* # Filled */\r\n"
             "/* ## Move */\r\nx=1;\r\n/* ## Stay */\r\ny=2;";
+        const char *moved_under = "/* # Empty */\r\n/* ## Move */\r\nx=1;\r\n"
+            "/* # Filled */\r\n/* ## Stay */\r\ny=2;";
         const char *reordered_empty = "/* # Empty */\r\n/* # Filled */\r\n"
             "/* ## Stay */\r\ny=2;\r\n/* ## Move */\r\nx=1;\r\n";
         HTREEITEM move, stay;
@@ -638,12 +649,13 @@ static void test_minimal_drag(void)
         commands[0].function();
         commands[1].function();
         drag_items(child_of(root_at(1)), root_at(0), 0, DROP_CENTER);
-        check(!strcmp(edit_text, empty_parent) && undo_groups == 3,
-            "a center drop leaves a subsection under its existing parent");
-        move=child_of(root_at(1));stay=TreeView_GetNextSibling(captured_tree,move);
+        check(!strcmp(edit_text, moved_under) && undo_groups == 5 &&
+            !strcmp(undo_text, empty_parent) && label_is(child_of(root_at(0)), L"Move"),
+            "a center drop moves a subsection under an empty level-one section");
+        move=child_of(root_at(0));stay=child_of(root_at(1));
         drag_items(move, stay, 0, DROP_BOTTOM);
         check(!strcmp(edit_text,reordered_empty),"row-edge drag reorders same-level source text without changing levels");
-        check(!strcmp(undo_text,empty_parent) && undo_groups == 4,"row-edge reorder remains one undo action");
+        check(!strcmp(undo_text,moved_under) && undo_groups == 6,"row-edge reorder remains one undo action");
         check(label_is(child_of(root_at(1)),L"Stay") &&
             label_is(TreeView_GetNextSibling(captured_tree,child_of(root_at(1))),L"Move"),
             "row-edge reorder rebuilds the outline in the new sibling order");
@@ -708,7 +720,7 @@ static void test_minimal_nesting_disabled(void)
 static void test_subsection_depths(void)
 {
     const char *hashes = "######";
-    char original[256];
+    char original[256], expected[256];
     int from, parent;
     editing_enabled = 1;
     source = edit_text;
@@ -722,9 +734,17 @@ static void test_subsection_depths(void)
             commands[0].function();
             commands[1].function();
             drag_items(child_of(root_at(0)), child_of(root_at(1)), 0, DROP_CENTER);
-            check(!strcmp(edit_text, original) && undo_groups == groups &&
-                label_is(child_of(root_at(0)), L"Move"),
-                "center drops cannot change subsection levels at any supported depth");
+            if (from > parent) {
+                sprintf(expected, "/* # From */\n/* # To */\n/* %.*s Parent */\np=2;\n/* %.*s Move */\nm=1;\n",
+                    parent, hashes, from, hashes);
+                check(!strcmp(edit_text, expected) && undo_groups == groups + 1 &&
+                    label_is(child_of(child_of(root_at(1))), L"Move"),
+                    "center drops onto shallower headings preserve the original subsection depth");
+            } else {
+                check(!strcmp(edit_text, original) && undo_groups == groups &&
+                    label_is(child_of(root_at(0)), L"Move"),
+                    "center drops onto same-depth or deeper headings cannot nest a subsection");
+            }
         }
     }
 }
@@ -1720,10 +1740,14 @@ int main(int argc, char **argv)
         editing_enabled=0;
     }
     {
-        const char *original = "/* # Mock-up macro */\n/* ## Placeholders @ */\nx=1;\n"
+        const char *original = SAS_HEADING_BORDER "\n/* # @@@@ Mock-up macro */\n" SAS_HEADING_BORDER "\n"
+            "/* ## Placeholders @ */\nx=1;\n"
             "/* # Mock-up-related */\n/* ## Existing */\ny=2;\n";
         const char *reordered = "/* # Mock-up-related */\n/* ## Existing */\ny=2;\n"
-            "/* # Mock-up macro */\n/* ## Placeholders @ */\nx=1;\n";
+            SAS_HEADING_BORDER "\n/* # @@@@ Mock-up macro */\n" SAS_HEADING_BORDER "\n"
+            "/* ## Placeholders @ */\nx=1;\n";
+        const char *demoted = "/* # Mock-up-related */\n/* ## Existing */\ny=2;\n"
+            "/* ## Mock-up macro */\n/* ### Placeholders @ */\nx=1;\n";
         const char *same_level = "/* # Mock-up-related */\n/* ## Existing */\ny=2;\n"
             "/* ## Mock-up macro */\n/* ## Placeholders @ */\nx=1;\n";
         HTREEITEM target, moved;
@@ -1745,12 +1769,12 @@ int main(int argc, char **argv)
 
         SendMessageW(captured_tree, TVM_SELECTITEM, TVGN_CARET, (LPARAM)moved);
         SendMessageW(captured_panel, WM_COMMAND, INCREASE_SECTION_LEVEL_ID, 0);
-        check(strstr(edit_text, "/* ## Mock-up macro */\n/* ### Placeholders @ */") &&
+        check(!strcmp(edit_text, demoted) &&
               undo_groups == groups + 2 && !strcmp(undo_text, reordered),
-              "adding a hash from the outline menu shifts descendants and creates one undo group");
+              "adding a hash removes the level-one banner and shifts descendants in one undo group");
         SendMessageW(captured_panel, WM_COMMAND, DECREASE_SECTION_LEVEL_ID, 0);
         check(!strcmp(edit_text, reordered) && undo_groups == groups + 3,
-              "removing a hash from the outline menu shifts the same descendants back");
+              "removing a hash restores the level-one banner and shifts descendants back");
 
         SendMessageW(checkbox, BM_CLICK, 0, 0);
         SendMessageW(captured_panel, WM_COMMAND, INCREASE_SECTION_LEVEL_ID, 0);

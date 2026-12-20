@@ -36,7 +36,7 @@ static int token(SaDoc *d, size_t a, size_t b, int line, int kind, int closed) {
     t = &d->tokens[d->nt++];
     t->start = a; t->end = b; t->line = line; t->kind = kind; t->closed = closed;
     t->reference_style = SA_STYLE_DEFAULT; t->statement_entry = 0; t->parameter_list = 0;
-    t->ends_macro_statement = 0; t->let_text = 0;
+    t->ends_macro_statement = 0; t->let_text = 0; t->text_argument = 0;
     return 1;
 }
 static void diagnostic(SaDoc *d, int t, int severity, const char *message) {
@@ -98,7 +98,8 @@ static int macro_parameter_list(const SaDoc *d, int caller) {
    library in FROM and a table alias in SELECT. Parenthesized queries have
    their own FROM list; commas in function arguments do not introduce tables. */
 static void classify_references(SaDoc *d, int proc_sql) {
-    struct { unsigned char from_list; int parameter_list; } levels[1025] = {{0}};
+    enum { NO_TEXT, TEXT_VALUE, TEXT_GROUP };
+    struct { unsigned char from_list, text_value; int parameter_list; } levels[1025] = {{0}};
     const int level_count = (int)(sizeof(levels) / sizeof(levels[0]));
     int statement_start = 1, prev = -1, depth = 0, sql = 0, data_list = 0;
     int standalone_macro = 0, let_statement = 0, let_value = 0, let_depth = 0;
@@ -147,6 +148,21 @@ static void classify_references(SaDoc *d, int proc_sql) {
             (sa_token_is(d, prev, "(") || sa_token_is(d, prev, ",")) &&
             (levels[depth].parameter_list < 0 || sa_token_is(d, next_code(d, i), "=")))
             d->tokens[i].parameter_list = levels[depth].parameter_list;
+        if (depth < level_count) {
+            /* NAME, TITLE and LABEL commonly carry unquoted captions in macro calls.
+               A balanced parenthesis in the caption can contain more plain text. */
+            if (levels[depth].text_value == TEXT_VALUE && sa_token_is(d, i, ","))
+                levels[depth].text_value = NO_TEXT;
+            if (levels[depth].parameter_list > 0 && prev >= 0 &&
+                d->tokens[prev].parameter_list == levels[depth].parameter_list && sa_token_is(d, i, "=") &&
+                (sa_token_is(d, prev, "NAME") || sa_token_is(d, prev, "TITLE") || sa_token_is(d, prev, "LABEL")))
+                levels[depth].text_value = TEXT_VALUE;
+            if (levels[depth].text_value && name_word(d, i)) {
+                d->tokens[i].text_argument = 1;
+                prev = i;
+                continue;
+            }
+        }
         if (token->kind == SA_WORD && qualified_name(d, i) && !(token->start && d->text[token->start - 1] == '.')) {
             int role = SA_STYLE_DEFAULT;
             int option = sa_token_is(d, prev, "=") ? previous_code(d, prev) : -1;
@@ -173,6 +189,9 @@ static void classify_references(SaDoc *d, int proc_sql) {
         } else if (sa_token_is(d, i, "(")) {
             if (++depth < level_count) {
                 levels[depth].from_list = 0;
+                /* A nested macro call handles its own arguments. */
+                levels[depth].text_value = levels[depth - 1].text_value &&
+                    (prev < 0 || d->tokens[prev].kind != SA_MACWORD) ? TEXT_GROUP : NO_TEXT;
                 levels[depth].parameter_list = 0;
                 if (macro_parameter_list(d, prev))
                     levels[depth].parameter_list = d->tokens[prev].kind == SA_MACWORD ? i + 1 : -1;
@@ -208,7 +227,7 @@ int sa_contextual_style(const SaDoc *d, int t) {
     size_t start, length;
     if (t < 0 || t >= d->nt || d->tokens[t].let_text) return SA_STYLE_DEFAULT;
     if (d->tokens[t].reference_style) return d->tokens[t].reference_style;
-    if (d->tokens[t].parameter_list) return SA_STYLE_IDENTIFIER;
+    if (d->tokens[t].parameter_list || d->tokens[t].text_argument) return SA_STYLE_IDENTIFIER;
     if (d->tokens[t].kind != SA_WORD) return SA_STYLE_DEFAULT;
     start = d->tokens[t].start;
     length = d->tokens[t].end - start;

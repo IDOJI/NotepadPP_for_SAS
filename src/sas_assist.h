@@ -28,6 +28,7 @@ void sa_assist_notify(NotificationPrefix *event);
 void sa_assist_refresh(void);
 void sa_assist_tick(void);
 void sa_assist_visible_references(void);
+int sa_assist_context(HWND control, LPARAM point);
 void sa_assist_shutdown(void);
 void __cdecl sa_assist_settings(void);
 void __cdecl sa_assist_complete(void);

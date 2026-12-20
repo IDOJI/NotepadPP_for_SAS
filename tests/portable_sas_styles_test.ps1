@@ -297,6 +297,18 @@ Assert-ContextStyle 'PP_CONT(VAR, TITLE)' 3 6 8
 Assert-ContextStyle 'PP_CONT(VAR, TITLE)' 5 6 13
 Assert-ContextStyle 'NAME="&TITLE."' 7 16 6
 Assert-ContextStyle 'OX=WHERE PPROTFN' 5 15 3
+Assert-ContextStyle 'Table &TABLE_NO.' 5 6
+Assert-ContextStyle 'Table &TABLE_NO.' 10 16 6
+Assert-ContextStyle 'Set,' 3 6
+Assert-ContextStyle 'WHERE GRPNUM IN(1,2)' 5 15
+Assert-ContextStyle 'WHERE GRPNUM IN(1,2)' 2 15 13
+# A native restyle inside an open caption must recover the enclosing macro call.
+$caption = Get-TokenPosition 'Table Set %SYSFUNC(MAX(3,9))'
+[SasStyleProbe]::SendMessage($view, 4003, $caption, -1) | Out-Null
+Assert-ContextStyle 'Table Set %SYSFUNC(MAX(3,9))' 5 6
+Assert-ContextStyle 'Table Set %SYSFUNC(MAX(3,9))' 3 6 6
+Assert-ContextStyle 'Table Set %SYSFUNC(MAX(3,9))' 8 14 10
+Assert-ContextStyle 'WHERE GRPNUM IN(3,4)' 5 15
 Assert-ContextStyle 'TITLE "Output caption"' 5 15
 Assert-ContextStyle 'TiTlE,' 5 6
 Assert-ContextStyle 'DATA=%STR(note;more)' 4 6

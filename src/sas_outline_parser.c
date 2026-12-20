@@ -230,6 +230,7 @@ static int append_entry(SASOutline *out, size_t *capacity,
     entry->start_line = line;
     entry->parent_index = parent;
     entry->hash_offset = 0;
+    entry->banner_start = entry->banner_bottom = 0;
     return 1;
 }
 
@@ -614,10 +615,16 @@ int sas_outline_parse_with_options(const char *text, size_t length,
                     }
                     if (block_style ? block_separator(bottom, minimum_equals) : separator(bottom, minimum_equals)) {
                         size_t level = block_style ? sas_hash_level(title, title_length) : 0;
+                        size_t first_entry = out->count;
                         if (line_number > INT_MAX - banner_lines ||
                             !append_heading_title(out, &capacity, text, title, title_length,
                                                   level, line_number + 1, line_number))
                             goto failure;
+                        if (level && out->count > first_entry) {
+                            SASOutlineEntry *entry = &out->entries[first_entry];
+                            entry->banner_start = offset;
+                            entry->banner_bottom = (size_t)(bottom.text - text);
+                        }
                         if (!level) section_index = (int)out->count - 1;
                         offset = bottom.next;
                         line_number += banner_lines;
@@ -679,6 +686,22 @@ static size_t move_span_end(const SASOutline *model, size_t index)
     size_t next = index + 1;
     while (next < model->count && model->entries[next].level > model->entries[index].level) ++next;
     return next;
+}
+
+size_t sas_outline_move_destination(const SASOutline *model, size_t from, size_t to, int placement)
+{
+    const SASOutlineEntry *entries = model->entries;
+    if (placement == SAS_OUTLINE_UNDER) {
+        size_t child = to + 1;
+        /* Stop before a shallower child. Moving after it would make that
+           child the moved heading's parent, even with unchanged hashes. */
+        while (child < model->count && entries[child].parent_index == (int)to &&
+               entries[child].level >= entries[from].level)
+            child = move_span_end(model, child);
+        return child;
+    }
+    return placement == SAS_OUTLINE_BEFORE && entries[from].level <= entries[to].level ?
+        to : move_span_end(model, to);
 }
 
 static int can_shift_entries(const SASOutlineEntry *first, const SASOutlineEntry *last, int delta)
@@ -758,13 +781,15 @@ int sas_outline_move_parsed_ex(const char *text, size_t length, const SASOutline
     *replacement = NULL;
     if (!text || !parsed || length > (size_t)-1 - 3 || memchr(text, 0, length)) return 0;
     model = *parsed;
-    if (placement < SAS_OUTLINE_BEFORE || placement > SAS_OUTLINE_INTO ||
+    if (placement < SAS_OUTLINE_BEFORE || placement > SAS_OUTLINE_UNDER ||
         from >= model.count || to >= model.count || from == to ||
         (!model.entries[from].hash_heading && model.entries[from].kind == SAS_OUTLINE_SECTION &&
          model.entries[to].kind != SAS_OUTLINE_SECTION)) goto done;
     if (placement == SAS_OUTLINE_INTO) {
         if (!sas_outline_can_nest(parsed, from, to, children)) goto done;
         delta = model.entries[to].level + 1 - model.entries[from].level;
+    } else if (placement == SAS_OUTLINE_UNDER && model.entries[to].level >= model.entries[from].level) {
+        goto done;
     }
     span_end = children ? move_span_end(&model, from) : from + 1;
     if (to > from && to < span_end) goto done;
@@ -785,8 +810,7 @@ int sas_outline_move_parsed_ex(const char *text, size_t length, const SASOutline
     if (i != model.count) goto done;
     positions[model.count] = length;
     s = positions[from]; e = positions[span_end];
-    dest = positions[(placement != SAS_OUTLINE_BEFORE || model.entries[from].level > model.entries[to].level)
-        ? move_span_end(&model, to) : to];
+    dest = positions[sas_outline_move_destination(&model, from, to, placement)];
     if ((dest > s && dest < e) || (!delta && (dest == s || dest == e))) goto done;
     moved_length = e - s;
     if (delta > 0) {
@@ -912,6 +936,110 @@ static int shift_hash_range(const char *text, size_t start, size_t end,
     return 1;
 }
 
+static char *write_bytes(char *out, const char *text, size_t length)
+{
+    memcpy(out, text, length);
+    return out + length;
+}
+
+/* Color markers are separate words at either edge of a title. */
+static void trim_title_markers(const char **title, size_t *length)
+{
+    while (*length) {
+        size_t marker = 0;
+        while (marker < *length && (*title)[marker] == '@') ++marker;
+        if (!marker || (marker < *length && !horizontal_space((*title)[marker]))) break;
+        *title += marker;
+        *length -= marker;
+        trim_horizontal(title, length);
+    }
+    while (*length) {
+        size_t marker = *length;
+        while (marker && (*title)[marker - 1] == '@') --marker;
+        if (marker == *length || (marker && !horizontal_space((*title)[marker - 1]))) break;
+        *length = marker;
+        trim_horizontal(title, length);
+    }
+}
+
+static int shift_top_level(const char *text, size_t length, const SASOutlineEntry *first,
+                           const SASOutlineEntry *last, int delta, char **replacement,
+                           size_t *start, size_t *end)
+{
+    static const char border[] = SAS_HEADING_BORDER;
+    static const char top_prefix[] = "/* # @@@@ ";
+    static const char child_prefix[] = "/* ## ";
+    static const char close[] = " */";
+    const size_t padding = 2 * sizeof(border) + sizeof(top_prefix) + sizeof(close) + 6;
+    const int promote = delta < 0;
+    size_t row_start = first->hash_offset, indent = 0;
+    const char *title = first->title;
+    size_t title_length = strlen(title);
+    size_t count = (size_t)(last - first - 1);
+    char *out, *result;
+    if (row_start >= length || length > ((size_t)-1 - padding) / 4) return 0;
+    while (row_start && text[row_start - 1] != '\r' && text[row_start - 1] != '\n') --row_start;
+    if (!row_start && length >= 3 && !memcmp(text, "\xef\xbb\xbf", 3)) row_start = 3;
+    Line heading = read_line(text, length, row_start);
+    Line tail = first->banner_bottom ? read_line(text, length, first->banner_bottom) : heading;
+    size_t notes_length = first->banner_bottom ? first->banner_bottom - heading.next : 0;
+    size_t tail_eol = tail.next - (size_t)(tail.text - text) - tail.length;
+    const char *newline = heading.text + heading.length;
+    size_t newline_length = heading.next - row_start - heading.length;
+    if (!newline_length) {
+        newline = "\n";
+        newline_length = 1;
+        if (row_start && (text[row_start - 1] == '\r' || text[row_start - 1] == '\n')) {
+            newline = text + row_start - 1;
+            if (row_start >= 2 && newline[0] == '\n' && newline[-1] == '\r') {
+                --newline;
+                ++newline_length;
+            }
+        }
+    }
+    while (indent < heading.length && horizontal_space(heading.text[indent])) ++indent;
+    trim_title_markers(&title, &title_length);
+    if (!title_length) return 0;
+    *start = first->banner_bottom ? first->banner_start : row_start;
+    *end = count ? (last - 1)->hash_offset + (size_t)(last - 1)->level : tail.next;
+    if (*end < tail.next || *end > length) return 0;
+    result = malloc(*end - *start + 2 * indent + count + padding);
+    if (!result) return 0;
+    out = result;
+    if (promote) {
+        out = write_bytes(out, heading.text, indent);
+        out = write_bytes(out, border, sizeof(border) - 1);
+        out = write_bytes(out, newline, newline_length);
+    }
+    out = write_bytes(out, heading.text, indent);
+    out = write_bytes(out, promote ? top_prefix : child_prefix,
+                      promote ? sizeof(top_prefix) - 1 : sizeof(child_prefix) - 1);
+    out = write_bytes(out, title, title_length);
+    out = write_bytes(out, close, sizeof(close) - 1);
+    if (promote) {
+        out = write_bytes(out, newline, newline_length);
+        out = write_bytes(out, heading.text, indent);
+        out = write_bytes(out, border, sizeof(border) - 1);
+    }
+    if (notes_length) {
+        /* Keep the comments that were between the title and the lower border. */
+        out = write_bytes(out, newline, newline_length);
+        out = write_bytes(out, text + heading.next, notes_length);
+        if (!tail_eol) {
+            if (out[-1] == '\n') --out;
+            if (out[-1] == '\r') --out;
+        }
+    } else {
+        out = write_bytes(out, tail.text + tail.length, tail_eol);
+    }
+    copy_shifted_hashes(out, text, tail.next, *end, first + 1, last, delta);
+    out += *end - tail.next;
+    out = promote ? out - count : out + count;
+    *out = 0;
+    *replacement = result;
+    return 1;
+}
+
 int sas_outline_shift_section(const char *text, size_t length, const SASOutline *parsed,
                      size_t index, int delta, int children, char **replacement,
                      size_t *start, size_t *end)
@@ -926,6 +1054,8 @@ int sas_outline_shift_section(const char *text, size_t length, const SASOutline 
     first = parsed->entries + index;
     last = parsed->entries + (children ? move_span_end(parsed, index) : index + 1);
     if (!can_shift_entries(first, last, delta)) return 0;
+    if (first->level == 1 || first->level + delta == 1)
+        return shift_top_level(text, length, first, last, delta, replacement, start, end);
     *start = first->hash_offset;
     *end = (last - 1)->hash_offset + (size_t)(last - 1)->level;
     return shift_hash_range(text, *start, *end, first, last, delta, replacement, &replacement_length) == 1;

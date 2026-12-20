@@ -9,6 +9,14 @@ static SaDoc parse(const char *s) { SaDoc d; check(sa_parse(s, strlen(s), &d), "
 static int kinds(SaDoc *d, int kind) { int i, n = 0; for (i = 0; i < d->nb; ++i) if (d->blocks[i].kind == kind) ++n; return n; }
 static void macro_argument_styles(void) {
     SaDoc d = parse("%CHECK_SUBJID(BASE=TEMP.ADSL_CT, DATA=RAW.PM, VISIT=1);\n"
+        "%ANALYSIS_SET(\n"
+        "    DATA=STATDAT.ADSL,\n"
+        "    NAME /* caption */ = PP Set (FA Set 기준),\n"
+        "    BASE=FASFN=1, OX=WHERE FASFN=1, OUT=WORK.OUTSET\n"
+        ");\n"
+        "%PAGE_HEADER(TiTlE=&prefix. Report Set, LABEL=First (SET, RUN) End,\n"
+        "    NAME=Result %inner(DATA=RAW.NESTED) Output Set);\n"
+        "data work.sorted; set work.source_set; run;\n"
         "%MACRO PP_CONT(VAR, TITLE); %CONT_P(NAME=&TITLE.); %MEND PP_CONT;\n"
         "%macro check(WHERE=, label='a,b'); %mend;\n"
         "%check(first, nested=%inner(keep=2), expr=(drop=3), masked=%str(a,b),\n"
@@ -19,6 +27,13 @@ static void macro_argument_styles(void) {
     const struct { const char *text; int style; } cases[] = {
         {"BASE=TEMP", SA_STYLE_IDENTIFIER}, {"DATA=RAW", SA_STYLE_IDENTIFIER}, {"VISIT=1", SA_STYLE_IDENTIFIER},
         {"TEMP.ADSL_CT", SA_STYLE_DATASET}, {"RAW.PM", SA_STYLE_DATASET}, {"WHERE=,", SA_STYLE_IDENTIFIER},
+        {"STATDAT.ADSL", SA_STYLE_DATASET}, {"Set (FA", SA_STYLE_IDENTIFIER},
+        {"Set 기준", SA_STYLE_IDENTIFIER}, {"WHERE FASFN", SA_STYLE_DEFAULT},
+        {"WORK.OUTSET", SA_STYLE_DATASET}, {"&prefix.", SA_STYLE_DEFAULT},
+        {"Set, LABEL", SA_STYLE_IDENTIFIER}, {"SET, RUN", SA_STYLE_IDENTIFIER},
+        {"RUN) End", SA_STYLE_IDENTIFIER}, {"End,", SA_STYLE_IDENTIFIER}, {"RAW.NESTED", SA_STYLE_DATASET},
+        {"Set);", SA_STYLE_IDENTIFIER}, {"set work.source_set", SA_STYLE_DEFAULT},
+        {"work.source_set", SA_STYLE_DATASET},
         {"VAR, TITLE", SA_STYLE_IDENTIFIER}, {"TITLE)", SA_STYLE_IDENTIFIER}, {"&TITLE.", SA_STYLE_DEFAULT},
         {"keep=2", SA_STYLE_IDENTIFIER}, {"drop=3", SA_STYLE_DEFAULT}, {"data=ignored", SA_STYLE_DEFAULT},
         {"DaTa /*", SA_STYLE_IDENTIFIER}, {"work.followup", SA_STYLE_DATASET}, {"select=1", SA_STYLE_DEFAULT},

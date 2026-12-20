@@ -2,6 +2,16 @@
   "product": "Notepad++ for SAS Portable (Windows x64)",
   "versions": [
     {
+      "version": "3.12",
+      "date": "2026-12-20",
+      "changes": [
+        "Drop a section onto a shallower outline heading to move it directly under that heading while preserving its level. Same-level row edges still reorder sections as peers.",
+        "Convert the banner and color markers when the outline menu changes a heading between levels 1 and 2.",
+        "Right-click a macro name in the Macro tab to copy its complete definition. List entries now show only macro names.",
+        "Use the theme's ordinary text color for caption words such as Table and Set in macro NAME, TITLE, and LABEL arguments while keeping macro references and SAS conditions highlighted."
+      ]
+    },
+    {
       "version": "3.11",
       "date": "2026-12-20",
       "changes": [

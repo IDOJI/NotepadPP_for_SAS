@@ -3,6 +3,8 @@
 
 #include <stddef.h>
 
+#define SAS_HEADING_BORDER "/* ========================================================================================== */"
+
 static inline int horizontal_space(char c)
 {
     return c == ' ' || c == '\t' || c == '\v' || c == '\f';

@@ -12,6 +12,7 @@
 #include "sas_assist.h"
 #include "sas_scintilla.h"
 #include "sas_engine.h"
+#include "sas_heading.h"
 #include "sas_library.h"
 #include "sas_shortcuts.h"
 #define ASSIST_TIMER 42
@@ -277,7 +278,7 @@ static void fill_results(void) {
             SaMacro *macro = &doc.macros[i];
             SaToken *token = &doc.tokens[macro->token];
             if (!macro_matches_filter(macro->name)) continue;
-            sprintf(label, "%%%s    [line %d]", macro->name, token->line + 1);
+            sprintf(label, "%%%s", macro->name);
             add_row(label, NULL, token->line, token->start);
         }
         if (rows_count)
@@ -286,6 +287,102 @@ static void fill_results(void) {
             tell(*macro_filter ? L"No matching macros." : L"No macro definitions found.");
     }
 }
+
+static SaMacro *macro_for_row(int row) {
+    int i;
+    if (row < 0 || row >= rows_count || rows_mode != 5) return NULL;
+    for (i = 0; i < doc.nm; ++i) {
+        SaMacro *macro = &doc.macros[i];
+        if (macro->token >= 0 && macro->token < doc.nt &&
+            doc.tokens[macro->token].start == rows[row].position) return macro;
+    }
+    return NULL;
+}
+
+static int copy_macro_code(int row) {
+    HWND view = active();
+    SaMacro *macro;
+    SaBlock *block;
+    const char *source;
+    size_t start, end, p;
+    int token, have_name = 0;
+    if (mode != 5 || changed || !doc.text || view != doc_view || buffer() != doc_id ||
+        (size_t)SendMessageW(view, SCI_GETLENGTH, 0, 0) != doc.length) return 0;
+    macro = macro_for_row(row);
+    if (!macro || macro->block < 0 || macro->block >= doc.nb) return 0;
+    block = &doc.blocks[macro->block];
+    if (block->kind != SA_MACRO || block->close < 0 || block->open < 0 ||
+        block->open >= doc.nt || block->close >= doc.nt) return 0;
+    start = doc.tokens[block->open].start;
+    end = doc.tokens[block->close].end;
+    /* Include indentation when it is the only text before %MACRO on its line. */
+    while (start && doc.text[start - 1] != '\n' && doc.text[start - 1] != '\r') --start;
+    for (p = start; p < doc.tokens[block->open].start; ++p) {
+        if (doc.text[p] != ' ' && doc.text[p] != '\t') {
+            start = doc.tokens[block->open].start;
+            break;
+        }
+    }
+    /* %MEND may carry the macro name before its terminating semicolon. */
+    for (token = block->close + 1; token < doc.nt; ++token) {
+        SaToken *ending = &doc.tokens[token];
+        if (ending->kind == SA_COMMENT) continue;
+        if (sa_token_is(&doc, token, ";")) { end = ending->end; break; }
+        if (have_name || !sa_token_is(&doc, token, macro->name)) return 0;
+        have_name = 1;
+    }
+    if (token == doc.nt) return 0;
+    source = (const char *)SendMessageW(view, SCI_GETRANGEPOINTER, 0, (LPARAM)doc.length);
+    if (!source || memcmp(source, doc.text, doc.length)) return 0;
+    if (end < doc.length && doc.text[end] == '\r') {
+        ++end;
+        if (end < doc.length && doc.text[end] == '\n') ++end;
+    } else if (end < doc.length && doc.text[end] == '\n') ++end;
+    SendMessageW(view, SCI_COPYRANGE, start, (LPARAM)end);
+    return 1;
+}
+
+static int result_row_at(HWND list, POINT client) {
+    LRESULT hit = SendMessageW(list, LB_ITEMFROMPOINT, 0, MAKELPARAM(client.x, client.y));
+    RECT rect;
+    if (HIWORD(hit) || SendMessageW(list, LB_GETITEMRECT, LOWORD(hit), (LPARAM)&rect) == LB_ERR ||
+        !PtInRect(&rect, client)) return -1;
+    return LOWORD(hit);
+}
+
+int sa_assist_context(HWND control, LPARAM lp) {
+    POINT point;
+    int row, choice;
+    HMENU menu;
+    if (!owner_panel || control != results || mode != 5) return 0;
+    if (lp == -1) {
+        RECT rect;
+        row = (int)SendMessageW(results, LB_GETCURSEL, 0, 0);
+        if (row < 0 || SendMessageW(results, LB_GETITEMRECT, row, (LPARAM)&rect) == LB_ERR) return 1;
+        point.x = rect.left + 8; point.y = rect.bottom;
+        ClientToScreen(results, &point);
+    } else {
+        POINT client;
+        point.x = (short)LOWORD(lp); point.y = (short)HIWORD(lp); client = point;
+        ScreenToClient(results, &client);
+        row = result_row_at(results, client);
+        if (row < 0) return 1;
+        SendMessageW(results, LB_SETCURSEL, row, 0);
+    }
+    if (!macro_for_row(row) || !(menu = CreatePopupMenu())) return 1;
+    unsigned generation = doc_generation;
+    size_t position = rows[row].position;
+    AppendMenuW(menu, MF_STRING, 1, L"매크로 코드 복사");
+    choice = TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_NONOTIFY, point.x, point.y, owner_panel, NULL);
+    DestroyMenu(menu);
+    if (choice == 1) {
+        if (generation == doc_generation && row < rows_count && rows[row].position == position &&
+            copy_macro_code(row)) tell(L"매크로 코드가 클립보드에 복사되었습니다.");
+        else tell(L"매크로 코드를 복사하지 못했습니다. 문서와 매크로 정의를 확인하세요.");
+    }
+    return 1;
+}
+
 static void caret_display(void) {
     size_t p; int i, b, chain[128], n = 0; char label[1024] = "SAS"; wchar_t w[1024]; HWND v = active();
     if (painting_markers || changed || !doc.text || v != doc_view || buffer() != doc_id || !sas()) return;
@@ -908,7 +1005,7 @@ static int comment_separator(HWND v) {
 }
 
 static int wrap_hash_heading(HWND v) {
-    static const char border[] = "/* ========================================================================================== */";
+    static const char border[] = SAS_HEADING_BORDER;
     size_t p = (size_t)SendMessageW(v, SCI_GETCURRENTPOS, 0, 0), s = p, line, end;
     int count = 0; char heading[24], *banner = NULL;
     const char *text, *newline; size_t length;

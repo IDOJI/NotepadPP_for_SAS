@@ -924,7 +924,10 @@ static LRESULT tree_action(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                         int middle = hit.pt.y >= row.top + edge && hit.pt.y < row.bottom - edge;
                         drop_placement = hit.pt.y >= (row.top + row.bottom) / 2 ?
                             SAS_OUTLINE_AFTER : SAS_OUTLINE_BEFORE;
-                        if (compact) {
+                        if (source->level > target->level) {
+                            drop_placement = SAS_OUTLINE_UNDER;
+                            drop_item = hit.hItem;
+                        } else if (compact) {
                             if (!middle && source->level == target->level &&
                                 (source->hash_heading || source->parent_index == target->parent_index))
                                 drop_item = hit.hItem;
@@ -934,7 +937,10 @@ static LRESULT tree_action(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     }
                 }
             }
-            show_drag_target(drop_item, drop_placement == SAS_OUTLINE_AFTER, NULL);
+            if (drop_placement == SAS_OUTLINE_UNDER)
+                show_drag_target(NULL, 0, drop_item);
+            else
+                show_drag_target(drop_item, drop_placement == SAS_OUTLINE_AFTER, NULL);
         }
         return 0;
     }
@@ -1309,8 +1315,8 @@ static void remember_folds(size_t from, size_t to, int placement, int children, 
     if(!pending_folds) {free(old);return;}
     for(i=0;i<outline.count;++i) old[i] = heading_expanded(i);
     if(!deleting) {
-        dest=(placement != SAS_OUTLINE_BEFORE || outline.entries[from].level>outline.entries[to].level) ? entry_span(to) : to;
-        if(placement == SAS_OUTLINE_INTO) old[to]=1;
+        dest=sas_outline_move_destination(&outline, from, to, placement);
+        if(placement == SAS_OUTLINE_INTO || placement == SAS_OUTLINE_UNDER) old[to]=1;
     }
     for(i=0;i<=outline.count;++i) {
         size_t j;
@@ -2174,6 +2180,7 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return TRUE;
     case WM_CONTEXTMENU:
         if (sas_files_context((HWND)wp, lp)) return TRUE;
+        if (sa_assist_context((HWND)wp, lp)) return TRUE;
         if((HWND)wp==tree) { section_context_menu(lp); return TRUE; }
         break;
     case CLICK_JUMP_MESSAGE:

@@ -97,6 +97,19 @@ run;
 %CHECK_SUBJID(BASE=TEMP.ADSL_CT, DATA=RAW.PM, VISIT=1);
 %check_nested(label="a,b", value=%inner(where=2),
               DaTa /* input */ = work.followup);
+%TABLE_SETUP(
+    TITLE = Table &TABLE_NO. 인구통계학적 특성: PP Set,
+    SOURCE = ADSL,
+    GRP = GRPNUM,
+    GRP_CONDITION = WHERE GRPNUM IN(1,2)
+);
+%TABLE_SETUP(
+    LABEL /* caption */ =
+        Population (Eligible,
+        Table Set %SYSFUNC(MAX(3,9))
+        Report),
+    GRP_CONDITION = WHERE GRPNUM IN(3,4)
+);
 
 /* Unquoted macro values are text, independent of the theme. */
 %let cfg_protocol = STUDY-05;

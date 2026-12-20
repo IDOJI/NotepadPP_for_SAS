@@ -1,4 +1,5 @@
 #include "../src/sas_outline_parser.h"
+#include "../src/sas_heading.h"
 
 #include <limits.h>
 #include <stdio.h>
@@ -589,6 +590,54 @@ static void move_between_parents(void)
     }
 }
 
+static void move_under_without_changing_levels(void)
+{
+    const char *text = "/* # Left */\r\n/* ## Move */\r\n/* ### Detail */\r\nx=1;\r\n"
+        "/* # Right */\r\nintro;\r\n/* ### Existing */\r\n/* #### Leaf */\r\n"
+        "/* ## Shallower child */\r\n/* ### Other */\r\n/* # End */";
+    const struct {
+        size_t from, parent, moved;
+        const char *expected;
+    } cases[] = {
+        {1, 1, 6, "/* # Left */\r\n/* # Right */\r\nintro;\r\n"
+            "/* ### Existing */\r\n/* #### Leaf */\r\n/* ## Shallower child */\r\n/* ### Other */\r\n"
+            "/* ## Move */\r\n/* ### Detail */\r\nx=1;\r\n/* # End */"},
+        {2, 2, 5, "/* # Left */\r\n/* ## Move */\r\n/* # Right */\r\nintro;\r\n"
+            "/* ### Existing */\r\n/* #### Leaf */\r\n/* ### Detail */\r\nx=1;\r\n"
+            "/* ## Shallower child */\r\n/* ### Other */\r\n/* # End */"}
+    };
+    SASOutline model = parse(text);
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        char *replacement = NULL, actual[512];
+        size_t start, end, caret;
+        CHECK(sas_outline_move_parsed(text, strlen(text), &model, cases[i].from, 3,
+                                      SAS_OUTLINE_UNDER, &replacement, &start, &end, &caret));
+        if (replacement) {
+            snprintf(actual, sizeof(actual), "%.*s%s%s", (int)start, text, replacement, text + end);
+            CHECK(!strcmp(actual, cases[i].expected));
+            SASOutline result = parse(actual);
+            CHECK(result.count == model.count);
+            if (result.count == model.count) {
+                const SASOutlineEntry *moved = &result.entries[cases[i].moved];
+                CHECK(moved->level == model.entries[cases[i].from].level);
+                CHECK(moved->parent_index == (int)cases[i].parent);
+                CHECK(!strcmp(result.entries[cases[i].parent].title, "Right"));
+                CHECK(moved->hash_offset == caret + 3);
+            }
+            sas_outline_free(&result);
+            free(replacement);
+        }
+    }
+    for (size_t target = 2; target <= 6; target += 4) {
+        char *replacement = NULL;
+        size_t start, end, caret;
+        CHECK(!sas_outline_move_parsed(text, strlen(text), &model, 1, target,
+                                       SAS_OUTLINE_UNDER, &replacement, &start, &end, &caret));
+        CHECK(replacement == NULL);
+    }
+    sas_outline_free(&model);
+}
+
 static void macro_framed_sections(void)
 {
     const char *text = "%MACRO CAT(NAME, DAT_TOTAL, OX, DAT);\n"
@@ -787,11 +836,12 @@ static void shift_whole_section(void)
     const char *source = "/* ## Parent */\r\n/*   ### Child @ */\r\nx=1;\r\n"
         "/* #### Grandchild */\r\n/* ## Sibling */";
     const char *expected[] = {
-        "/* # Parent */\r\n/*   ## Child @ */\r\nx=1;\r\n/* ### Grandchild */\r\n/* ## Sibling */",
+        SAS_HEADING_BORDER "\r\n/* # @@@@ Parent */\r\n" SAS_HEADING_BORDER "\r\n"
+        "/*   ## Child @ */\r\nx=1;\r\n/* ### Grandchild */\r\n/* ## Sibling */",
         "/* ### Parent */\r\n/*   #### Child @ */\r\nx=1;\r\n/* ##### Grandchild */\r\n/* ## Sibling */"
     };
     SASOutline model = parse(source);
-    char *out = NULL, actual[256];
+    char *out = NULL, actual[512];
     size_t start, end;
     int delta;
     for (delta = -1; delta <= 1; delta += 2) {
@@ -803,7 +853,8 @@ static void shift_whole_section(void)
         }
     }
     CHECK(sas_outline_shift_section(source, strlen(source), &model, 0, -1, 0, &out, &start, &end));
-    CHECK(out && !strcmp(out, "#") && start == 3 && end == 5);
+    CHECK(out && !strcmp(out, SAS_HEADING_BORDER "\r\n/* # @@@@ Parent */\r\n" SAS_HEADING_BORDER "\r\n") &&
+          start == 0 && end == strlen("/* ## Parent */\r\n"));
     free(out);
     sas_outline_free(&model);
     source = "/* # Parent */\n/* ###### Child */";
@@ -811,6 +862,42 @@ static void shift_whole_section(void)
     CHECK(!sas_outline_shift_section(source, strlen(source), &model, 0, -1, 1, &out, &start, &end) && !out);
     CHECK(!sas_outline_shift_section(source, strlen(source), &model, 0, 1, 1, &out, &start, &end) && !out);
     sas_outline_free(&model);
+}
+
+static void shift_heading_banner(void)
+{
+    const char *framed = "\357\273\277\t/* ===== */\r\n\t/* # @@@@ 기술 통계 */\r\n"
+        "\t/* Keep this note */\r\n\t/* ======= */\r\n"
+        "x=1;\r\n\t/* ## Child @ */\r\n/* # Next */";
+    const char *demoted = "\357\273\277\t/* ## 기술 통계 */\r\n"
+        "\t/* Keep this note */\r\nx=1;\r\n\t/* ### Child @ */\r\n/* # Next */";
+    const char *promoted = "\357\273\277\t" SAS_HEADING_BORDER "\r\n\t/* # @@@@ 기술 통계 */\r\n\t"
+        SAS_HEADING_BORDER "\r\n\t/* Keep this note */\r\nx=1;\r\n\t/* ## Child @ */\r\n/* # Next */";
+    const char *source[] = {framed, demoted, "x=1;\r\n\t/* ## Last @ */", "/* # @@@@ Last */"};
+    const char *expected[] = {demoted, promoted,
+        "x=1;\r\n\t" SAS_HEADING_BORDER "\r\n\t/* # @@@@ Last */\r\n\t" SAS_HEADING_BORDER,
+        "/* ## Last */"};
+    for (size_t i = 0; i < sizeof(source) / sizeof(source[0]); ++i) {
+        SASOutline before = parse(source[i]);
+        SASOutline after;
+        const int delta = i == 0 || i == 3 ? 1 : -1;
+        char *out = NULL, actual[512];
+        size_t start, end;
+        CHECK(sas_outline_shift_section(source[i], strlen(source[i]), &before, 0, delta, 1, &out, &start, &end));
+        if (out) {
+            snprintf(actual, sizeof(actual), "%.*s%s%s", (int)start, source[i], out, source[i] + end);
+            CHECK(!strcmp(actual, expected[i]));
+            after = parse(actual);
+            CHECK(after.count == before.count && after.entries[0].level == before.entries[0].level + delta);
+            if (after.count == 3) {
+                CHECK(after.entries[1].level == before.entries[1].level + delta);
+                CHECK(after.entries[2].level == before.entries[2].level);
+            }
+            sas_outline_free(&after);
+            free(out);
+        }
+        sas_outline_free(&before);
+    }
 }
 
 static void shift_selected_hierarchy(void)
@@ -1094,11 +1181,13 @@ int main(void)
     described_block_sections();
     move_blocks();
     move_between_parents();
+    move_under_without_changing_levels();
     macro_framed_sections();
     hash_headings();
     framed_hash_headings();
     nest_hash_subtrees();
     shift_whole_section();
+    shift_heading_banner();
     shift_selected_hierarchy();
     short_star_banners();
     statement_comment_banners();

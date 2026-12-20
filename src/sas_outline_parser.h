@@ -21,6 +21,7 @@ typedef struct SASOutlineEntry {
     int start_line;    /* First line of the heading, including a banner border. */
     int parent_index;  /* Index of the nearest preceding shallower heading, or -1. */
     size_t hash_offset; /* Byte position of the first # for explicit hash headings. */
+    size_t banner_start, banner_bottom; /* Border offsets for framed hash headings. */
 } SASOutlineEntry;
 
 typedef struct SASOutline {
@@ -59,12 +60,14 @@ int sas_outline_shift_levels(const char *text, size_t length, size_t start, size
 enum {
     SAS_OUTLINE_BEFORE = 0,
     SAS_OUTLINE_AFTER = 1,
-    SAS_OUTLINE_INTO = 2
+    SAS_OUTLINE_INTO = 2,
+    SAS_OUTLINE_UNDER = 3
 };
 
 /* Before/after retain heading levels and the existing append behavior for
    shallower targets. Into appends an explicit hash heading as a direct child
-   and shifts the moved headings by the same level difference.
+   and shifts its levels. Under moves a heading directly under a shallower
+   target while retaining all heading levels.
    Returns 1 with an owned replacement for [start,end),
    or 0 for an invalid/no-op move. caret is the moved block's new byte start. */
 int sas_outline_move(const char *text, size_t length, const SASOutlineOptions *options,
@@ -78,9 +81,12 @@ int sas_outline_move_parsed(const char *text, size_t length, const SASOutline *p
 int sas_outline_move_parsed_ex(const char *text, size_t length, const SASOutline *parsed,
                      size_t from, size_t to, int placement, int children, char **replacement,
                      size_t *start, size_t *end, size_t *caret);
+/* Resolve an insertion index in the original outline, given valid indices and placement. */
+size_t sas_outline_move_destination(const SASOutline *parsed, size_t from, size_t to, int placement);
 /* Validate the hierarchy for an into move using only the parsed outline. */
 int sas_outline_can_nest(const SASOutline *parsed, size_t from, size_t to, int children);
 /* Shift one hash heading and optionally its descendants, preserving their relative levels.
+   Moving between levels 1 and 2 adds or removes the selected title's banner.
    All affected headings must use hash syntax and remain within levels 1..6. */
 int sas_outline_shift_section(const char *text, size_t length, const SASOutline *parsed,
                      size_t index, int delta, int children, char **replacement,

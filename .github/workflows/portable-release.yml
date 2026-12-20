@@ -74,6 +74,7 @@ jobs:
         env:
           RELEASE_VERSION: ${{ steps.version.outputs.version }}
         run: |
+          trap { Write-Host "::error::$($_.Exception.Message) at $($_.InvocationInfo.ScriptName):$($_.InvocationInfo.ScriptLineNumber)"; throw }
           $version = $env:RELEASE_VERSION
           $history = Get-Content 'release/versions.json' -Raw -Encoding UTF8 | ConvertFrom-Json
           $entry = $history.versions[0]
