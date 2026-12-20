@@ -2,6 +2,15 @@
   "product": "Notepad++ for SAS Portable (Windows x64)",
   "versions": [
     {
+      "version": "3.10",
+      "date": "2026-12-20",
+      "changes": [
+        "Filter the SAS section outline by the text entered in Find a section, and leave the outline empty when there are no matching titles.",
+        "Style macro parameter names such as TITLE as regular identifiers in macro declarations, while keeping SAS TITLE statements highlighted as statements.",
+        "Extend Shift+Alt+A to split selected inline named macro-call arguments onto separate lines and align their equals signs, preserving nested and quoted values."
+      ]
+    },
+    {
       "version": "3.09",
       "date": "2026-12-18",
       "changes": [
