@@ -1187,11 +1187,11 @@ static void size_navigation(void) {
     SendMessageW(shortcuts_button, WM_SETFONT, (WPARAM)navigation_font, FALSE);
     dc = GetDC(mode_combo); previous = SelectObject(dc, navigation_font);
     GetTextMetricsW(dc, &metrics); navigation_height = metrics.tmHeight + 10;
-    GetTextExtentPoint32W(dc, L"Settings", 8, &label); settings_width = label.cx + 22;
-    GetTextExtentPoint32W(dc, L"Shortcuts", 9, &label); shortcuts_width = label.cx + 22;
-    GetTextExtentPoint32W(dc, L"Macro library", 13, &label); mode_min_width = label.cx + 30;
+    GetTextExtentPoint32W(dc, L"Settings", 8, &label); settings_width = label.cx + 12;
+    GetTextExtentPoint32W(dc, L"Shortcuts", 9, &label); shortcuts_width = label.cx + 12;
+    GetTextExtentPoint32W(dc, L"Macro library", 13, &label); mode_min_width = label.cx + 16;
     for (i = 0; i < 6; ++i) { wchar_t value[128]; SendMessageW(mode_combo, CB_GETLBTEXT, i, (LPARAM)value); GetTextExtentPoint32W(dc, value, lstrlenW(value), &label); if (label.cx > drop_width) drop_width = label.cx; }
-    if (drop_width + 30 > mode_min_width) mode_min_width = drop_width + 30;
+    if (drop_width + 16 > mode_min_width) mode_min_width = drop_width + 16;
     SelectObject(dc, previous); ReleaseDC(mode_combo, dc);
     SendMessageW(mode_combo, CB_SETITEMHEIGHT, (WPARAM)-1, metrics.tmHeight + 4);
     SendMessageW(mode_combo, CB_SETITEMHEIGHT, 0, metrics.tmHeight + 4);
