@@ -642,9 +642,11 @@ static void test_minimal_drag(void)
             "a center drop leaves a subsection under its existing parent");
         move=child_of(root_at(1));stay=TreeView_GetNextSibling(captured_tree,move);
         drag_items(move, stay, 0, DROP_BOTTOM);
-        check(!strcmp(edit_text, reordered_empty) && !strcmp(undo_text, empty_parent) && undo_groups == 4 &&
-            label_is(child_of(root_at(1)),L"Stay") && label_is(TreeView_GetNextSibling(captured_tree,child_of(root_at(1))),L"Move"),
-            "row-edge drag reorders same-level sections across a parent without changing their levels");
+        check(!strcmp(edit_text,reordered_empty),"row-edge drag reorders same-level source text without changing levels");
+        check(!strcmp(undo_text,empty_parent) && undo_groups == 4,"row-edge reorder remains one undo action");
+        check(label_is(child_of(root_at(1)),L"Stay") &&
+            label_is(TreeView_GetNextSibling(captured_tree,child_of(root_at(1))),L"Move"),
+            "row-edge reorder rebuilds the outline in the new sibling order");
     }
     SetWindowLongPtrW(captured_tree, GWLP_WNDPROC, (LONG_PTR)drag_probe_previous);
 }
