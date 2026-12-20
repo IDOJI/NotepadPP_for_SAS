@@ -631,7 +631,7 @@ static void test_minimal_drag(void)
         const char *empty_parent = "/* # Empty */\r\n/* # Filled */\r\n"
             "/* ## Move */\r\nx=1;\r\n/* ## Stay */\r\ny=2;";
         const char *reordered_empty = "/* # Empty */\r\n/* # Filled */\r\n"
-            "/* ## Stay */\r\ny=2;\r\n/* ## Move */\r\nx=1;";
+            "/* ## Stay */\r\ny=2;\r\n/* ## Move */\r\nx=1;\r\n";
         HTREEITEM move, stay;
         strcpy(edit_text, empty_parent);
         event(SCN_MODIFIED, SC_MOD_INSERTTEXT);
