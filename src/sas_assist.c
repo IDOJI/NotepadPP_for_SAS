@@ -1187,8 +1187,8 @@ static void size_navigation(void) {
     SendMessageW(shortcuts_button, WM_SETFONT, (WPARAM)navigation_font, FALSE);
     dc = GetDC(mode_combo); previous = SelectObject(dc, navigation_font);
     GetTextMetricsW(dc, &metrics); navigation_height = metrics.tmHeight + 10;
-    GetTextExtentPoint32W(dc, L"Settings", 8, &label); settings_width = label.cx + 12;
-    GetTextExtentPoint32W(dc, L"Shortcuts", 9, &label); shortcuts_width = label.cx + 12;
+    GetTextExtentPoint32W(dc, L"Settings", 8, &label); settings_width = label.cx + 8;
+    GetTextExtentPoint32W(dc, L"Shortcuts", 9, &label); shortcuts_width = label.cx + 8;
     GetTextExtentPoint32W(dc, L"Macro library", 13, &label); mode_min_width = label.cx + 16;
     for (i = 0; i < 6; ++i) { wchar_t value[128]; SendMessageW(mode_combo, CB_GETLBTEXT, i, (LPARAM)value); GetTextExtentPoint32W(dc, value, lstrlenW(value), &label); if (label.cx > drop_width) drop_width = label.cx; }
     if (drop_width + 16 > mode_min_width) mode_min_width = drop_width + 16;
@@ -1284,7 +1284,7 @@ int sa_assist_command(WPARAM wp, LPARAM lp) {
     return 0;
 }
 void sa_assist_init(NppData data, HINSTANCE module, HWND owner, HWND tree, const wchar_t *settings) {
-    int i; const wchar_t *modes[] = {L"Sections", L"DATA / PROC / Macros / Variables", L"Diagnostics", L"References / Definitions", L"Macro library", L"Current document macros"};
+    int i; const wchar_t *modes[] = {L"Sections", L"SAS objects", L"Diagnostics", L"References", L"Macro library", L"File macros"};
     if (initialized) return; host = data; module_handle = module; owner_panel = owner; outline_tree = tree; wcsncpy(ini, settings, 32767);
     sa_library_init(&library); load_options(); initialized = 1; syntax_generation = 0;
     completion_message = RegisterWindowMessageW(L"SASOutline.CompleteAfterInput.v1");
