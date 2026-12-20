@@ -2,7 +2,7 @@
 
 ## Windows
 
-The portable opens in the minimal workspace. Type a section name in the highlighted **Find a section** field on the right. **Depth**, **Expand all**, and **Collapse all** sit just below it. Use **⋯** for structure, diagnostics, references, the macro library, expanding the current section, outline font size, docking, settings, and shortcuts. Use **SAS** for editor commands. Choose a palette from **View → Theme** or the **Theme** button next to search, then select **Save & Close**. **SAS Light** and **SAS Sand** use a light editor, tabs, menu, and title bar. **SAS Dark**, **SAS Dawn**, and **SAS Forest** use a dark window. After closing the app, run `NotepadSASPortable.exe --full` to use the complete Notepad++ workspace with the same profile.
+The portable opens in the minimal workspace. The right panel has **Outline** and **Macro** tabs. In **Outline**, type a section name in the highlighted **Find a section** field; **Depth**, **Expand all**, and **Collapse all** sit below. In **Macro**, the same field searches macro definitions in source order; click a result to move the editor to its `%MACRO` line. Use **⋯** for structure, diagnostics, references, the macro library, expanding the current section, outline font size, docking, settings, and shortcuts. Use **SAS** for editor commands. Choose a palette from **View → Theme** or the **Theme** button next to search, then select **Save & Close**. **SAS Light** and **SAS Sand** use a light editor, tabs, menu, and title bar. **SAS Dark**, **SAS Dawn**, and **SAS Forest** use a dark window. After closing the app, run `NotepadSASPortable.exe --full` to use the complete Notepad++ workspace with the same profile.
 
 Press **Alt+Shift+R** or click **Read only** in the Windows outline to lock the current document. A large check mark and an orange highlight show that the current tab is locked. Windows High Contrast uses the system highlight color. You can still navigate sections, search, and copy code. Use the same shortcut or click **Read only** again to resume editing. Files marked read-only by Windows show the same highlight with the control disabled.
 
@@ -40,13 +40,13 @@ Outline headings default to 15 points. Choose **⋯ > Outline Font Size** to cha
 
 Type part of a heading in **Find a section** to see matching titles in document order, including titles inside collapsed branches. The results area is empty when there are no matches. Press **Enter** in the search field to select the next result or click a result to jump to its code. Clear the field or press **Esc** to restore the hierarchy and its fold state. Clear the search to drag sections or use the fold controls.
 
-In the minimal workspace, drag a hash subsection (`##` through `######`) onto the middle of its new parent's row. When the parent title highlights, release to append the subsection after its existing children. A collapsed parent opens after the drop. For example, dropping `## Analysis` onto `## Results` changes it to `### Analysis` and its `### Tables` child to `#### Tables`. The code moves with the headings. The whole branch must fit within six levels. Press **Ctrl+Z** to undo the move.
+In the minimal workspace, drag a hash subsection (`##` through `######`) to the top or bottom edge of a same-level row to move it before or after that section. Its descendants move with it. Press **Ctrl+Z** to undo the move.
 
 To keep a heading at the same level, drop it at the top or bottom edge of a sibling row. The insertion line indicates before or after. Hash subsections can also use the edges of same-level rows under another parent.
 
 Right-click a `#` heading and choose **# 추가 (한 단계 아래)** or **# 제거 (한 단계 위)** to change its level in place. The commands adjust descendants by default. Clear **Adjust Child Heading Levels** in the **⋯** menu to change only the selected title. A change is refused if it would push any affected title outside levels 1–6 or require changing a legacy heading's level. Each successful change can be undone in one step.
 
-The full workspace and standalone Notepad++ plugin also support dropping a `#` heading onto the center of another title to nest it below that title's existing children. In those modes, the **하위 섹션 함께 이동** checkbox controls whether descendants are included in drag and level changes.
+Dragging changes section order only; it does not change a heading's level or nest it under another section. To nest a hash heading, right-click it and choose **# 추가 (한 단계 아래)**. In the full workspace and standalone plugin, the **하위 섹션 함께 이동** checkbox controls whether descendants are included in drag and level changes.
 
 ### Outline collapse and expansion
 
@@ -57,6 +57,8 @@ These controls show or hide descendant titles in the outline list. They do not d
 | 전체 접기 (Collapse All) | Collapses every branch, leaving the top-level `#` headings visible. |
 | 전체 펼치기 (Expand All) | Expands branches according to the dropdown below the buttons. |
 | 현재 섹션 펼치기 (Expand Current Section) | Expands the section containing the code cursor and all its descendants, regardless of the dropdown limit or its Expand All exclusion. |
+
+Click the open or closed padlock beside a heading to keep its current expanded or collapsed state when you use **Expand all** or **Collapse all**. Click it again to unlock that heading. You can still use the heading's arrow to change a locked heading manually; the new state becomes the state the bulk controls preserve. Locks are kept separately for each open document during the current session.
 
 In the minimal workspace, choose **Depth: All** or a level from 1 to 6 and click **Expand all**. The full workspace shows the same setting as a dropdown. Changing the depth alone saves the setting without changing the current outline. The selected level's headings remain visible; their descendants are hidden:
 

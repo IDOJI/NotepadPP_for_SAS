@@ -21,6 +21,7 @@ void sa_assist_test_advance_time(DWORD ms);
 void sa_assist_font(HFONT font);
 void sa_assist_compact_layout(int width, int height, int top, int bottom, int margin);
 void sa_assist_show_mode(int mode);
+void sa_assist_filter_macros(const wchar_t *query);
 void sa_assist_section(const char *title);
 int sa_assist_command(WPARAM wp, LPARAM lp);
 void sa_assist_notify(NotificationPrefix *event);

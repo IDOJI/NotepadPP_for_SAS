@@ -45,6 +45,9 @@
 #define COMPACT_THEME_ID 165
 #define COMPACT_TEMPLATE_ID 166
 #define READ_ONLY_ID 167
+#define OUTLINE_TAB_ID 168
+#define MACRO_TAB_ID 169
+#define TOGGLE_LOCK_ID 170
 #define SYNC_READ_ONLY (WM_APP + 41)
 #define INCREASE_SECTION_LEVEL_ID 116
 #define DECREASE_SECTION_LEVEL_ID 117
@@ -52,10 +55,14 @@
 #define REVEAL_MESSAGE (WM_APP + 35)
 static HHOOK reveal_hook;
 static HWND search_box, collapse_button, expand_button, expand_current_button;
+static HWND outline_tab, macro_tab;
 static HWND expand_limit_combo, compact_button, depth_button, theme_button, template_button;
 static HWND read_only_check;
 static int read_only_checked;
 static int compact, current_mode, has_notice;
+static int panel_tab;
+static int syncing_panel_search;
+static wchar_t macro_filter[256];
 static int expand_limit_level;
 static WNDPROC original_search_proc;
 static wchar_t section_filter[256];
@@ -70,10 +77,23 @@ typedef struct ExpandExclusion {
     struct ExpandExclusion *next;
 } ExpandExclusion;
 static ExpandExclusion *expand_exclusions;
+typedef struct OutlineLock {
+    LRESULT buffer; char *title; int level; size_t occurrence; int expanded;
+    struct OutlineLock *next;
+} OutlineLock;
+static OutlineLock *outline_locks;
 static void clear_expand_exclusions(LRESULT buffer) {
     ExpandExclusion **link=&expand_exclusions;
     while(*link) {
         ExpandExclusion *p=*link;
+        if(!buffer || p->buffer==buffer) { *link=p->next;free(p->title);free(p); }
+        else link=&p->next;
+    }
+}
+static void clear_outline_locks(LRESULT buffer) {
+    OutlineLock **link=&outline_locks;
+    while(*link) {
+        OutlineLock *p=*link;
         if(!buffer || p->buffer==buffer) { *link=p->next;free(p->title);free(p); }
         else link=&p->next;
     }
@@ -112,9 +132,14 @@ static int tab_pending;
 static DWORD tab_activated;
 static int high_contrast;
 static HBRUSH sidebar_brush, surface_brush, search_brush;
+static HIMAGELIST lock_images;
 static COLORREF sidebar_color, surface_color, text_color, edge_color, accent_color;
 static COLORREF search_fill, search_text, search_cue_color;
 static HWND active_view(void);
+
+static void apply_outline_locks(void);
+static int heading_expanded(size_t index);
+static void toggle_outline_lock(size_t index);
 
 static int dark_background(COLORREF color) {
     return GetRValue(color) * 299 + GetGValue(color) * 587 + GetBValue(color) * 114 < 128000;
@@ -147,6 +172,64 @@ static COLORREF contrasting_color(COLORREF background, COLORREF preferred) {
     double ink = relative_luminance(preferred) + 0.05;
     if (ink >= 4.5 * bg || bg >= 4.5 * ink) return preferred;
     return 1.05 / bg >= bg / 0.05 ? RGB(255,255,255) : RGB(0,0,0);
+}
+
+static HBITMAP make_lock_bitmap(int size, COLORREF ink, int locked, HDC dc) {
+    HBITMAP bitmap=CreateCompatibleBitmap(dc,size,size);
+    HGDIOBJ old_bitmap,old_pen,old_brush;
+    HBRUSH mask_brush,body_brush;
+    HPEN pen;
+    RECT bounds={0,0,size,size};
+    int unit=1,offset=(size-16)/2;
+    if(offset<0) offset=0;
+    if(!bitmap) return NULL;
+    old_bitmap=SelectObject(dc,bitmap);
+    mask_brush=CreateSolidBrush(RGB(255,0,255));
+    body_brush=CreateSolidBrush(ink);
+    pen=CreatePen(PS_SOLID,unit,ink);
+    FillRect(dc,&bounds,mask_brush);
+    SetBkMode(dc,TRANSPARENT);
+    old_pen=SelectObject(dc,pen);
+    old_brush=SelectObject(dc,GetStockObject(NULL_BRUSH));
+    if(locked) RoundRect(dc,offset+3*unit,offset+1*unit,offset+13*unit,offset+11*unit,5*unit,5*unit);
+    else {
+        POINT shackle[]={{offset+4*unit,offset+9*unit},{offset+4*unit,offset+5*unit},{offset+5*unit,offset+3*unit},
+            {offset+7*unit,offset+2*unit},{offset+9*unit,offset+2*unit},{offset+11*unit,offset+3*unit},
+            {offset+12*unit,offset+5*unit},{offset+12*unit,offset+7*unit}};
+        Polyline(dc,shackle,sizeof(shackle)/sizeof(shackle[0]));
+    }
+    SelectObject(dc,body_brush);
+    Rectangle(dc,offset+3*unit,offset+7*unit,offset+13*unit,offset+15*unit);
+    SelectObject(dc,old_brush);
+    SelectObject(dc,old_pen);
+    SelectObject(dc,old_bitmap);
+    DeleteObject(mask_brush);DeleteObject(body_brush);DeleteObject(pen);
+    return bitmap;
+}
+
+static void update_lock_images(void) {
+    HIMAGELIST next,previous;
+    HDC dc;
+    HBITMAP unlocked,locked;
+    int size=marker_width>20 ? 20 : marker_width-2;
+    if(!tree) return;
+    if(size<16) size=16;
+    next=ImageList_Create(size,size,ILC_COLOR32|ILC_MASK,2,0);
+    if(!next) return;
+    dc=GetDC(tree);
+    if(!dc) {ImageList_Destroy(next);return;}
+    unlocked=make_lock_bitmap(size,high_contrast?GetSysColor(COLOR_BTNTEXT):text_color,0,dc);
+    locked=make_lock_bitmap(size,high_contrast?GetSysColor(COLOR_HIGHLIGHT):accent_color,1,dc);
+    ReleaseDC(tree,dc);
+    if(!unlocked || !locked || ImageList_AddMasked(next,unlocked,RGB(255,0,255))<0 ||
+        ImageList_AddMasked(next,locked,RGB(255,0,255))<0) {
+        if(unlocked) DeleteObject(unlocked);if(locked) DeleteObject(locked);
+        ImageList_Destroy(next);return;
+    }
+    DeleteObject(unlocked);DeleteObject(locked);
+    previous=lock_images;lock_images=next;
+    SendMessageW(tree,TVM_SETIMAGELIST,TVSIL_STATE,(LPARAM)lock_images);
+    if(previous) ImageList_Destroy(previous);
 }
 
 static void apply_panel_colors(HWND hwnd) {
@@ -207,6 +290,7 @@ static void apply_panel_colors(HWND hwnd) {
         high_contrast ? GetSysColor(COLOR_BTNTEXT) : mix_color(background, foreground, 45));
     SendMessageW(tree, TVM_SETINSERTMARKCOLOR, 0,
         high_contrast ? GetSysColor(COLOR_BTNTEXT) : contrasting_color(background, accent_color));
+    update_lock_images();
     RedrawWindow(hwnd, NULL, NULL, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
 }
 
@@ -215,8 +299,10 @@ static void paint_panel_button(const DRAWITEMSTRUCT *item) {
     HDC dc = item->hDC;
     wchar_t caption[128];
     int accepting_drop = item->CtlID == SA_PIN_HEADER && sas_files_drop_highlight();
-    int pressed = (item->itemState & ODS_SELECTED) != 0 || accepting_drop;
-    int focused = (item->itemState & ODS_FOCUS) != 0 || accepting_drop;
+    int tab_selected = (item->CtlID == OUTLINE_TAB_ID && panel_tab == 0) ||
+        (item->CtlID == MACRO_TAB_ID && panel_tab == 1);
+    int pressed = (item->itemState & ODS_SELECTED) != 0 || accepting_drop || tab_selected;
+    int focused = (item->itemState & ODS_FOCUS) != 0 || accepting_drop || tab_selected;
     int disabled = (item->itemState & ODS_DISABLED) != 0;
     COLORREF foreground = disabled ? mix_color(surface_color, text_color, 55) : text_color;
     HBRUSH brush;
@@ -370,8 +456,6 @@ static POINT pressed_point;
 static LPARAM drag_mouse_position;
 static DWORD drag_scroll_tick;
 static int dragging, drop_placement, drag_children;
-static HTREEITEM checked_nest_target;
-static int can_nest_at_target;
 static HTREEITEM shown_insert, shown_drop;
 static int shown_after;
 static void show_drag_target(HTREEITEM insert, int after, HTREEITEM drop) {
@@ -393,7 +477,7 @@ static int move_children_checked(void) {
 }
 
 static void cancel_tree_drag(void) {
-    pressed_item = NULL; drop_item = NULL; checked_nest_target = NULL; dragging = 0;
+    pressed_item = NULL; drop_item = NULL; dragging = 0;
     if (tree) {
         KillTimer(tree, DRAG_SCROLL_TIMER); show_drag_target(NULL, 0, NULL);
     }
@@ -586,6 +670,7 @@ static void apply_outline_font(void) {
       GetTextMetricsW(dc,&metrics);SelectObject(dc,old);ReleaseDC(tree,dc);
       marker_width=metrics.tmHeight>12 ? metrics.tmHeight : 12;
       SendMessageW(tree, TVM_SETITEMHEIGHT, (WPARAM)(metrics.tmHeight + 7), 0); }
+    update_lock_images();
     if(panel) layout_panel(panel);
     sa_assist_font(outline_font);
     if (previous) DeleteObject(previous);
@@ -610,7 +695,7 @@ static HWND number_combo(HWND owner, int id, int minimum, int maximum, int selec
 static void layout_panel(HWND hwnd) {
     RECT rect;
     HDC dc;
-    int dpi, width, height, margin, gap, row, content, top, tree_top, label_width, combo_width, half;
+    int dpi, width, height, margin, gap, row, content, top, tree_top, label_width, combo_width, half, tabs_width;
     GetClientRect(hwnd, &rect);
     dc = GetDC(hwnd); dpi = dc ? GetDeviceCaps(dc, LOGPIXELSY) : 96;
     if (dc) ReleaseDC(hwnd, dc);
@@ -623,7 +708,7 @@ static void layout_panel(HWND hwnd) {
         int template_width = MulDiv(74, dpi, 96);
         int file_top = sas_files_layout(width, height, margin, gap, row);
         int header_top = file_top;
-        int footer = has_notice ? row + gap + margin : margin;
+        int footer = panel_tab == 1 ? margin : has_notice ? row + gap + margin : margin;
         int button_width = theme_width + template_width + options_width + 2 * gap;
         int search_width = content - button_width - gap;
         if (search_width < MulDiv(72, dpi, 96)) {
@@ -644,9 +729,15 @@ static void layout_panel(HWND hwnd) {
             MoveWindow(compact_button, margin, header_top, content, row, TRUE);
         }
         top = header_top + row + margin;
+        tabs_width = content > gap ? (content - gap) / 2 : 1;
+        MoveWindow(outline_tab, margin, top, tabs_width, row, TRUE);
+        MoveWindow(macro_tab, margin + tabs_width + gap, top,
+                   content - tabs_width - gap > 0 ? content - tabs_width - gap : 1, row, TRUE);
+        top += row + gap;
+        ShowWindow(status_label, panel_tab == 1 ? SW_HIDE : has_notice ? SW_SHOW : SW_HIDE);
         if (!current_mode) {
             int fold_row = MulDiv(25, dpi, 96);
-            int fold_top = header_top + row + gap;
+            int fold_top = top;
             int depth_width, expand_width, actions_x, actions_width;
             if (content < MulDiv(230, dpi, 96)) {
                 MoveWindow(depth_button, margin, fold_top, content, fold_row, TRUE);
@@ -665,10 +756,13 @@ static void layout_panel(HWND hwnd) {
                        actions_width - expand_width > gap ? actions_width - expand_width - gap : 1, fold_row, TRUE);
             top = fold_top + fold_row + margin;
         }
-        MoveWindow(read_only_check, margin, top, content, row, TRUE);
-        top += row + gap;
+        ShowWindow(read_only_check, panel_tab == 1 ? SW_HIDE : SW_SHOW);
+        if (panel_tab != 1) {
+            MoveWindow(read_only_check, margin, top, content, row, TRUE);
+            top += row + gap;
+        }
         MoveWindow(status_label, margin, height > footer ? height - footer : 0, content, row + gap, TRUE);
-        ShowWindow(status_label, has_notice ? SW_SHOW : SW_HIDE);
+        ShowWindow(status_label, panel_tab == 1 || !has_notice ? SW_HIDE : SW_SHOW);
         sa_assist_compact_layout(width, height, top, footer, margin);
         MoveWindow(tree, margin + marker_width, top, content > marker_width ? content - marker_width : 1,
                    height > top + footer ? height - top - footer : 1, TRUE);
@@ -676,6 +770,33 @@ static void layout_panel(HWND hwnd) {
         return;
     }
     label_width = MulDiv(52, dpi, 96); combo_width = MulDiv(52, dpi, 96);
+    if (panel_tab == 1) {
+        int tab_top;
+        top = sas_files_layout(width, height, margin, gap, row);
+        ShowWindow(status_label, SW_HIDE);
+        ShowWindow(read_only_check, SW_HIDE);
+        ShowWindow(font_label, SW_HIDE);
+        ShowWindow(font_size_control, SW_HIDE);
+        ShowWindow(dock_button, SW_HIDE);
+        ShowWindow(expand_current_button, SW_HIDE);
+        ShowWindow(expand_limit_combo, SW_HIDE);
+        ShowWindow(expand_button, SW_HIDE);
+        ShowWindow(collapse_button, SW_HIDE);
+        MoveWindow(search_box, margin, top, content, row, TRUE);
+        tab_top = top + row + gap;
+        tabs_width = content > gap ? (content - gap) / 2 : 1;
+        MoveWindow(outline_tab, margin, tab_top, tabs_width, row, TRUE);
+        MoveWindow(macro_tab, margin + tabs_width + gap, tab_top,
+                   content - tabs_width - gap > 0 ? content - tabs_width - gap : 1, row, TRUE);
+        tab_top += row + gap;
+        sa_assist_layout(width, height, tab_top, margin);
+        return;
+    }
+    ShowWindow(status_label, has_notice ? SW_SHOW : SW_HIDE);
+    ShowWindow(read_only_check, SW_SHOW);
+    ShowWindow(font_label, SW_SHOW);
+    ShowWindow(font_size_control, SW_SHOW);
+    ShowWindow(dock_button, SW_SHOW);
     top = sas_files_layout(width, height, margin, gap, row);
     MoveWindow(status_label, margin, top, content, row + gap, TRUE);
     top += row + gap;
@@ -694,14 +815,32 @@ static void layout_panel(HWND hwnd) {
     tree_top = top + sa_assist_layout(width, height, top, margin);
     MoveWindow(search_box, margin, tree_top, content, row, TRUE);
     tree_top += row + gap;
+    tabs_width = content > gap ? (content - gap) / 2 : 1;
+    MoveWindow(outline_tab, margin, tree_top, tabs_width, row, TRUE);
+    MoveWindow(macro_tab, margin + tabs_width + gap, tree_top,
+               content - tabs_width - gap > 0 ? content - tabs_width - gap : 1, row, TRUE);
+    tree_top += row + gap;
     half = content > gap ? (content - gap) / 2 : 1;
-    if (content >= MulDiv(355, dpi, 96)) {
+    if (current_mode) {
+        ShowWindow(collapse_button, SW_HIDE);
+        ShowWindow(expand_button, SW_HIDE);
+        ShowWindow(expand_current_button, SW_HIDE);
+        ShowWindow(expand_limit_combo, SW_HIDE);
+    } else if (content >= MulDiv(355, dpi, 96)) {
+        ShowWindow(collapse_button, SW_SHOW);
+        ShowWindow(expand_button, SW_SHOW);
+        ShowWindow(expand_current_button, SW_SHOW);
+        ShowWindow(expand_limit_combo, SW_SHOW);
         int button_width = (content - 2 * gap) / 3;
         MoveWindow(collapse_button, margin, tree_top, button_width, row, TRUE);
         MoveWindow(expand_button, margin + button_width + gap, tree_top, button_width, row, TRUE);
         MoveWindow(expand_current_button, margin + 2 * (button_width + gap), tree_top,
             content - 2 * (button_width + gap), row, TRUE);
     } else {
+        ShowWindow(collapse_button, SW_SHOW);
+        ShowWindow(expand_button, SW_SHOW);
+        ShowWindow(expand_current_button, SW_SHOW);
+        ShowWindow(expand_limit_combo, SW_SHOW);
         MoveWindow(collapse_button, margin, tree_top, half, row, TRUE);
         MoveWindow(expand_button, margin + half + gap, tree_top, half, row, TRUE);
         tree_top += row + gap;
@@ -730,6 +869,13 @@ static LRESULT tree_action(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         memset(&hit, 0, sizeof(hit));
         hit.pt.x = (short)LOWORD(lp); hit.pt.y = (short)HIWORD(lp);
         SendMessageW(hwnd, TVM_HITTEST, 0, (LPARAM)&hit);
+        if(hit.hItem && (hit.flags&TVHT_ONITEMSTATEICON)) {
+            TVITEMW item={0};item.mask=TVIF_PARAM;item.hItem=hit.hItem;
+            if(SendMessageW(hwnd,TVM_GETITEMW,0,(LPARAM)&item) && (size_t)item.lParam<outline.count) {
+                SendMessageW(hwnd,TVM_SELECTITEM,TVGN_CARET,(LPARAM)hit.hItem);
+                SetFocus(hwnd);toggle_outline_lock((size_t)item.lParam);return 0;
+            }
+        }
         if (hit.hItem && (hit.flags & (TVHT_ONITEMLABEL | TVHT_ONITEMICON))) {
             pressed_item = hit.hItem; pressed_point = hit.pt;
             drag_view = active_view();
@@ -742,7 +888,7 @@ static LRESULT tree_action(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
     }
     if (msg == WM_MOUSEMOVE && pressed_item) {
-        TVHITTESTINFO hit = {0}; RECT row, client; int into_section = 0;
+        TVHITTESTINFO hit = {0}; RECT row, client;
         if (section_filter[0]) return 0;
         drag_mouse_position = lp;
         hit.pt.x = (short)LOWORD(lp); hit.pt.y = (short)HIWORD(lp);
@@ -776,33 +922,19 @@ static LRESULT tree_action(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                         const SASOutlineEntry *target = &outline.entries[dst.lParam];
                         int edge = (row.bottom - row.top) / 4;
                         int middle = hit.pt.y >= row.top + edge && hit.pt.y < row.bottom - edge;
-                        int nest_on_center = compact ? source->level > 1 : (hit.flags & TVHT_ONITEMLABEL) != 0;
                         drop_placement = hit.pt.y >= (row.top + row.bottom) / 2 ?
                             SAS_OUTLINE_AFTER : SAS_OUTLINE_BEFORE;
-                        if (source->hash_heading && middle && nest_on_center) {
-                            if (checked_nest_target != hit.hItem) {
-                                checked_nest_target = hit.hItem;
-                                can_nest_at_target = sas_outline_can_nest(&outline,
-                                    (size_t)src.lParam, (size_t)dst.lParam, drag_children);
-                            }
-                            if (can_nest_at_target) {
-                                drop_item = hit.hItem;
-                                drop_placement = SAS_OUTLINE_INTO;
-                                into_section = 1;
-                            }
-                        } else if (compact) {
+                        if (compact) {
                             if (!middle && source->level == target->level &&
                                 (source->hash_heading || source->parent_index == target->parent_index))
                                 drop_item = hit.hItem;
                         } else {
                             drop_item = hit.hItem;
-                            into_section = source->level > target->level;
                         }
                     }
                 }
             }
-            show_drag_target(into_section ? NULL : drop_item, drop_placement == SAS_OUTLINE_AFTER,
-                into_section ? drop_item : NULL);
+            show_drag_target(drop_item, drop_placement == SAS_OUTLINE_AFTER, NULL);
         }
         return 0;
     }
@@ -1062,6 +1194,74 @@ static size_t heading_occurrence(size_t index) {
         !strcmp(outline.entries[i].title,outline.entries[index].title)) ++n;
     return n;
 }
+static OutlineLock *outline_lock(size_t index) {
+    OutlineLock *p;
+    if(index>=outline.count) return NULL;
+    for(p=outline_locks;p;p=p->next) if(p->buffer==parsed_buffer &&
+        p->level==outline.entries[index].level && !strcmp(p->title,outline.entries[index].title) &&
+        p->occurrence==heading_occurrence(index)) return p;
+    return NULL;
+}
+static void set_outline_lock_icon(size_t index) {
+    TVITEMW item={0};
+    if(index>=outline.count || !items || !items[index]) return;
+    item.mask=TVIF_STATE;item.hItem=items[index];item.stateMask=TVIS_STATEIMAGEMASK;
+    item.state=INDEXTOSTATEIMAGEMASK(outline_lock(index)?2:1);
+    SendMessageW(tree,TVM_SETITEMW,0,(LPARAM)&item);
+}
+static void toggle_outline_lock(size_t index) {
+    OutlineLock *p=outline_lock(index),**link=&outline_locks;
+    if(index>=outline.count) return;
+    if(p) {
+        while(*link && *link!=p) link=&(*link)->next;
+        if(*link) *link=p->next;
+        free(p->title);free(p);
+        outline_notice(L"섹션 잠금을 해제했습니다.");
+    } else {
+        p=(OutlineLock *)calloc(1,sizeof(*p));if(!p) return;
+        p->title=(char *)malloc(strlen(outline.entries[index].title)+1);
+        if(!p->title) {free(p);return;}
+        strcpy(p->title,outline.entries[index].title);
+        p->buffer=parsed_buffer;p->level=outline.entries[index].level;
+        p->occurrence=heading_occurrence(index);p->expanded=heading_expanded(index);
+        p->next=outline_locks;outline_locks=p;
+        outline_notice(L"섹션의 현재 펼침 상태를 잠갔습니다.");
+    }
+    set_outline_lock_icon(index);
+    InvalidateRect(tree,NULL,FALSE);
+}
+static void apply_outline_locks(void) {
+    size_t i;
+    int was_rebuilding=rebuilding;
+    if(!tree || !items) return;
+    rebuilding=1;
+    for(i=0;i<outline.count;++i) {
+        OutlineLock *p=outline_lock(i);
+        set_outline_lock_icon(i);
+        if(p && !section_filter[0])
+            SendMessageW(tree,TVM_EXPAND,p->expanded?TVE_EXPAND:TVE_COLLAPSE,(LPARAM)items[i]);
+    }
+    rebuilding=was_rebuilding;
+}
+static void update_locked_heading_title(size_t index,const char *title) {
+    OutlineLock *p=outline_lock(index);
+    char *copy;
+    if(!p || !strcmp(p->title,title)) return;
+    copy=(char *)malloc(strlen(title)+1);
+    if(copy) {strcpy(copy,title);free(p->title);p->title=copy;}
+}
+static void prune_outline_locks(LRESULT buffer,const SASOutline *fresh) {
+    OutlineLock **link=&outline_locks;
+    while(*link) {
+        OutlineLock *p=*link;size_t i,n=0;int found=0;
+        if(p->buffer!=buffer) {link=&p->next;continue;}
+        for(i=0;i<fresh->count;++i) if(fresh->entries[i].level==p->level && !strcmp(fresh->entries[i].title,p->title)) {
+            if(n++==p->occurrence) {found=1;break;}
+        }
+        if(!found) {*link=p->next;free(p->title);free(p);}
+        else link=&p->next;
+    }
+}
 static ExpandExclusion *expand_exclusion(size_t index) {
     ExpandExclusion *p;
     if(index>=outline.count) return NULL;
@@ -1122,7 +1322,7 @@ static void remember_folds(size_t from, size_t to, int placement, int children, 
 
 static void restore_folds(void) {
     size_t i; int was_rebuilding=rebuilding;
-    if(!pending_folds) return;
+    if(!pending_folds) { apply_outline_locks(); return; }
     rebuilding=1;
     if(pending_fold_buffer==parsed_buffer && pending_fold_count==outline.count) {
         if (section_filter[0]) {
@@ -1135,6 +1335,7 @@ static void restore_folds(void) {
     }
     free(pending_folds);pending_folds=NULL;pending_fold_count=0;
     rebuilding=was_rebuilding;
+    apply_outline_locks();
 }
 
 static size_t *heading_offsets(const char *text,size_t length,const SASOutline *model) {
@@ -1238,8 +1439,9 @@ static void display_outline(void) {
         insert.item.mask = TVIF_TEXT | TVIF_PARAM | TVIF_STATE;
         insert.item.pszText = title ? title : L"(title unavailable)";
         insert.item.lParam = (LPARAM)i;
-        insert.item.stateMask = TVIS_BOLD;
-        insert.item.state = entry->kind == SAS_OUTLINE_SECTION ? TVIS_BOLD : 0;
+        insert.item.stateMask = TVIS_BOLD | TVIS_STATEIMAGEMASK;
+        insert.item.state = (entry->kind == SAS_OUTLINE_SECTION ? TVIS_BOLD : 0) |
+            INDEXTOSTATEIMAGEMASK(outline_lock(i)?2:1);
         items[i] = (HTREEITEM)SendMessageW(tree, TVM_INSERTITEMW, 0, (LPARAM)&insert);
         free(title);
         if (entry->kind == SAS_OUTLINE_SECTION) ++sections; else ++subsections;
@@ -1337,6 +1539,9 @@ static void refresh_outline(int force) {
                 }
             }
         }
+        if(!pending_folds) for(i=0;i<outline.count;++i)
+            if(strcmp(outline.entries[i].title,fresh.entries[i].title))
+                update_locked_heading_title(i,fresh.entries[i].title);
         rebuilding = 1;
         SendMessageW(tree, WM_SETREDRAW, FALSE, 0);
         for (i = 0; i < fresh.count; ++i) if (strcmp(fresh.entries[i].title, outline.entries[i].title)) {
@@ -1355,9 +1560,10 @@ static void refresh_outline(int force) {
         restore_folds(); update_current_item();
         return;
     }
-    if(parsed_buffer==buffer && parsed_view==view && last_codepage==codepage)
+    if(parsed_buffer==buffer && parsed_view==view && last_codepage==codepage) {
+        prune_outline_locks(buffer,&fresh);
         remember_editor_folds(&fresh,text,(size_t)length);
-    else collapse_new_items=0;
+    } else collapse_new_items=0;
     SendMessageW(tree, WM_SETREDRAW, FALSE, 0);
     clear_outline();
     outline = fresh;
@@ -1588,11 +1794,13 @@ static void section_context_menu(LPARAM lp) {
     AppendMenuW(menu,edit_flags,DELETE_SECTION_ID,L"섹션 삭제 (하위 섹션 포함)");
     AppendMenuW(menu,MF_SEPARATOR,0,NULL);
     AppendMenuW(menu,MF_STRING | (expand_exclusion((size_t)item.lParam)?MF_CHECKED:0),EXCLUDE_EXPAND_ID,L"전체 펼치기에서 제외");
+    AppendMenuW(menu,MF_STRING | (outline_lock((size_t)item.lParam)?MF_CHECKED:0),TOGGLE_LOCK_ID,
+        outline_lock((size_t)item.lParam)?L"섹션 잠금 해제":L"현재 펼침 상태 잠금");
     /* Freeze the model while the popup's nested message loop is running. */
     renaming=1;
     command=TrackPopupMenu(menu,TPM_RETURNCMD | TPM_RIGHTBUTTON,pt.x,pt.y,0,panel,NULL);
     renaming=0; DestroyMenu(menu);
-    if(command!=EXCLUDE_EXPAND_ID && command!=COPY_SECTION_ID && !section_editable()) return;
+    if(command!=EXCLUDE_EXPAND_ID && command!=COPY_SECTION_ID && command!=TOGGLE_LOCK_ID && !section_editable()) return;
     if(command) SendMessageW(panel,WM_COMMAND,command,0);
 }
 
@@ -1611,6 +1819,12 @@ static void search_sections(int next) {
     if (pressed_item || renaming) { SetTimer(panel, SEARCH_TIMER, 200, NULL); return; }
     KillTimer(panel, SEARCH_TIMER);
     GetWindowTextW(search_box, query, sizeof(query) / sizeof(query[0]));
+    if (panel_tab == 1) {
+        wcsncpy(macro_filter, query, sizeof(macro_filter) / sizeof(macro_filter[0]) - 1);
+        macro_filter[sizeof(macro_filter) / sizeof(macro_filter[0]) - 1] = 0;
+        sa_assist_filter_macros(macro_filter);
+        return;
+    }
     if (dirty) refresh_outline(1);
     if (!wcscmp(query, section_filter)) {
         if (next && query[0]) select_search_result(1);
@@ -1635,7 +1849,35 @@ static void search_sections(int next) {
 }
 
 static const wchar_t *search_hint(void) {
+    if (panel_tab == 1) return compact ? L"Find a macro" : L"매크로 이름 검색 · 클릭: 정의 위치로 이동";
     return compact ? L"Find a section" : L"섹션 제목 검색 · Enter: 다음 결과";
+}
+
+static void update_panel_search_hint(void) {
+    if (!search_box) return;
+    SendMessageW(search_box, 0x1501 /* EM_SETCUEBANNER */, TRUE, (LPARAM)search_hint());
+    InvalidateRect(search_box, NULL, TRUE);
+    if (outline_tab) InvalidateRect(outline_tab, NULL, TRUE);
+    if (macro_tab) InvalidateRect(macro_tab, NULL, TRUE);
+}
+
+static void switch_panel_tab(int next) {
+    if (!panel || (next != 0 && next != 1)) return;
+    KillTimer(panel, SEARCH_TIMER);
+    panel_tab = next;
+    syncing_panel_search = 1;
+    SetWindowTextW(search_box, next ? macro_filter : section_filter);
+    syncing_panel_search = 0;
+    update_panel_search_hint();
+    if (next) {
+        sa_assist_show_mode(5);
+        sa_assist_filter_macros(macro_filter);
+    } else {
+        sa_assist_show_mode(0);
+        if (dirty) refresh_outline(1);
+        else if (items) display_outline();
+    }
+    layout_panel(panel);
 }
 
 static LRESULT CALLBACK search_proc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
@@ -1704,14 +1946,14 @@ static void show_depth_menu(HWND hwnd) {
 }
 
 static void show_compact_menu(HWND hwnd) {
-    static const wchar_t *views[] = {L"Sections", L"Code Structure", L"Diagnostics", L"References", L"Macro Library"};
+    static const wchar_t *views[] = {L"Sections", L"Code Structure", L"Diagnostics", L"References", L"Macro Library", L"Current document macros"};
     HMENU menu = CreatePopupMenu(), modes, fonts;
     RECT button;
     int i, choice;
     wchar_t label[24];
     if (!menu) return;
     modes = compact_submenu(menu, L"Show");
-    for (i = 0; modes && i < 5; ++i)
+    for (i = 0; modes && i < 6; ++i)
         AppendMenuW(modes, MF_STRING | (i == current_mode ? MF_CHECKED : 0), COMPACT_MODE_FIRST + i, views[i]);
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
     AppendMenuW(menu, MF_STRING, EXPAND_CURRENT_ID, L"Expand Current Section");
@@ -1729,7 +1971,7 @@ static void show_compact_menu(HWND hwnd) {
     choice = TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTALIGN, button.right, button.bottom, hwnd, NULL);
     DestroyMenu(menu);
 
-    if (choice >= COMPACT_MODE_FIRST && choice < COMPACT_MODE_FIRST + 5) {
+    if (choice >= COMPACT_MODE_FIRST && choice < COMPACT_MODE_FIRST + 6) {
         sa_assist_show_mode(choice - COMPACT_MODE_FIRST);
     } else if (choice >= COMPACT_FONT_FIRST && choice <= COMPACT_FONT_FIRST + 20) {
         SendMessageW(font_size_control, CB_SETCURSEL, choice - COMPACT_FONT_FIRST, 0);
@@ -1749,16 +1991,28 @@ static void show_compact_menu(HWND hwnd) {
 static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
     case SA_OUTLINE_MODE_CHANGED:
+        if ((int)wp == 5 && panel_tab != 1) {
+            panel_tab = 1;
+            syncing_panel_search = 1;
+            SetWindowTextW(search_box, macro_filter);
+            syncing_panel_search = 0;
+        } else if ((int)wp != 5 && panel_tab == 1) {
+            panel_tab = 0;
+            syncing_panel_search = 1;
+            SetWindowTextW(search_box, section_filter);
+            syncing_panel_search = 0;
+        }
         current_mode = (int)wp;
-        ShowWindow(marker_column, current_mode ? SW_HIDE : SW_SHOW);
+        ShowWindow(marker_column, current_mode || panel_tab ? SW_HIDE : SW_SHOW);
+        update_panel_search_hint();
         if (compact) {
             int visible = current_mode ? SW_HIDE : SW_SHOW;
-            EnableWindow(search_box, !current_mode);
+            EnableWindow(search_box, panel_tab == 1 || !current_mode);
             ShowWindow(depth_button, visible);
             ShowWindow(expand_button, visible);
             ShowWindow(collapse_button, visible);
-            layout_panel(hwnd);
         }
+        layout_panel(hwnd);
         return TRUE;
     case SA_OUTLINE_FEEDBACK:
         if (compact) outline_notice((const wchar_t *)lp);
@@ -1824,6 +2078,14 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         SendMessageW(search_box,EM_SETMARGINS,EC_LEFTMARGIN | EC_RIGHTMARGIN,MAKELPARAM(7,7));
         SendMessageW(search_box, 0x1501 /* EM_SETCUEBANNER */, TRUE, (LPARAM)search_hint());
         SendMessageW(search_box,WM_SETFONT,(WPARAM)ui_font,TRUE);
+        outline_tab = CreateWindowExW(0, L"BUTTON", L"Outline",
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 100, 28,
+            hwnd, (HMENU)OUTLINE_TAB_ID, instance, NULL);
+        macro_tab = CreateWindowExW(0, L"BUTTON", L"Macro",
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 100, 28,
+            hwnd, (HMENU)MACRO_TAB_ID, instance, NULL);
+        SendMessageW(outline_tab, WM_SETFONT, (WPARAM)ui_font, TRUE);
+        SendMessageW(macro_tab, WM_SETFONT, (WPARAM)ui_font, TRUE);
         if (compact) {
             theme_button = CreateWindowExW(0, L"BUTTON", L"Theme…",
                 WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 57, 28,
@@ -1991,6 +2253,14 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 return TRUE;
             }
             if (header->code == TVN_ITEMEXPANDEDW || header->code == TVN_ITEMEXPANDEDA) {
+                if(!rebuilding) {
+                    NMTREEVIEWW *change=(NMTREEVIEWW *)lp;TVITEMW item={0};
+                    item.mask=TVIF_PARAM|TVIF_STATE;item.stateMask=TVIS_EXPANDED;item.hItem=change->itemNew.hItem;
+                    if(SendMessageW(tree,TVM_GETITEMW,0,(LPARAM)&item) && (size_t)item.lParam<outline.count) {
+                        OutlineLock *lock=outline_lock((size_t)item.lParam);
+                        if(lock) lock->expanded=(item.state&TVIS_EXPANDED)!=0;
+                    }
+                }
                 update_current_item(); return TRUE;
             }
             if (header->code == NM_DBLCLK) { jump_selected(); return TRUE; }
@@ -2002,6 +2272,12 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_COMMAND:
         if (sas_files_command(wp)) return TRUE;
+        if (LOWORD(wp) == OUTLINE_TAB_ID && HIWORD(wp) == BN_CLICKED) {
+            switch_panel_tab(0); return TRUE;
+        }
+        if (LOWORD(wp) == MACRO_TAB_ID && HIWORD(wp) == BN_CLICKED) {
+            switch_panel_tab(1); return TRUE;
+        }
         if (LOWORD(wp) == READ_ONLY_ID && HIWORD(wp) == BN_CLICKED) {
             toggle_read_only();
             return TRUE;
@@ -2017,13 +2293,15 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return TRUE;
         }
         if (!compact && LOWORD(wp)==200 && HIWORD(wp)==CBN_SELCHANGE) {
-            int visible=SendDlgItemMessageW(hwnd,200,CB_GETCURSEL,0,0)==0 ? SW_SHOW : SW_HIDE;
+            int mode_choice=(int)SendDlgItemMessageW(hwnd,200,CB_GETCURSEL,0,0);
+            int visible=(mode_choice==0 || mode_choice==5) ? SW_SHOW : SW_HIDE;
             ShowWindow(search_box,visible); ShowWindow(collapse_button,visible); ShowWindow(expand_button,visible);
             ShowWindow(expand_current_button,visible);
             ShowWindow(expand_limit_combo,visible);
-            ShowWindow(marker_column,visible);
+            ShowWindow(marker_column,mode_choice==0 ? SW_SHOW : SW_HIDE);
         }
         if (LOWORD(wp) == SEARCH_ID && HIWORD(wp) == EN_CHANGE) {
+            if (syncing_panel_search) return TRUE;
             if (GetWindowTextLengthW(search_box)) SetTimer(hwnd, SEARCH_TIMER, 200, NULL);
             else search_sections(0);
             return TRUE;
@@ -2047,6 +2325,13 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             item.hItem=(HTREEITEM)SendMessageW(tree,TVM_GETNEXTITEM,TVGN_CARET,0);
             if(!dirty && item.hItem && SendMessageW(tree,TVM_GETITEMW,0,(LPARAM)&item))
                 toggle_expand_exclusion((size_t)item.lParam);
+            return TRUE;
+        }
+        if(LOWORD(wp)==TOGGLE_LOCK_ID) {
+            TVITEMW item={0};item.mask=TVIF_PARAM;
+            item.hItem=(HTREEITEM)SendMessageW(tree,TVM_GETNEXTITEM,TVGN_CARET,0);
+            if(!dirty && item.hItem && SendMessageW(tree,TVM_GETITEMW,0,(LPARAM)&item))
+                toggle_outline_lock((size_t)item.lParam);
             return TRUE;
         }
         if(LOWORD(wp)==RENAME_SECTION_ID || LOWORD(wp)==DELETE_SECTION_ID ||
@@ -2086,6 +2371,7 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         SendMessageW(npp.npp, NPPM_DMMHIDE, 0, (LPARAM)hwnd); return TRUE;
     case WM_DESTROY:
         sas_files_destroy();
+        if(lock_images) { if(tree) SendMessageW(tree,TVM_SETIMAGELIST,TVSIL_STATE,0);ImageList_Destroy(lock_images);lock_images=NULL; }
         if(marker_column) {DestroyWindow(marker_column);marker_column=NULL;}
         UnregisterClassW(L"SASOutlineCurrentColumn",instance);
         KillTimer(hwnd,SEARCH_TIMER); free(pending_folds);pending_folds=NULL;
@@ -2100,6 +2386,7 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         panel = NULL; tree = NULL; status_label = NULL;
         read_only_check = NULL;
         compact_button = NULL; depth_button = NULL; theme_button = NULL; template_button = NULL;
+        outline_tab = NULL; macro_tab = NULL;
         return TRUE;
     }
     return FALSE;
@@ -2173,7 +2460,9 @@ static void __cdecl expand_all(void) {
     collapse_new_items=0;
     rebuilding=1; SendMessageW(tree,WM_SETREDRAW,FALSE,0);
     for (i = 0; i < outline.count; ++i) {
-        if(expand_limit_level && outline.entries[i].level>=expand_limit_level) {
+        if(outline_lock(i)) {
+            continue;
+        } else if(expand_limit_level && outline.entries[i].level>=expand_limit_level) {
             SendMessageW(tree,TVM_EXPAND,TVE_COLLAPSE,(LPARAM)items[i]);
         } else if(expand_exclusion(i)) {
             SendMessageW(tree,TVM_EXPAND,TVE_COLLAPSE,(LPARAM)items[i]);
@@ -2188,7 +2477,7 @@ static void __cdecl collapse_all(void) {
     collapse_new_items=1;
     rebuilding=1; SendMessageW(tree,WM_SETREDRAW,FALSE,0);
     for (i = 0; i < outline.count; ++i)
-        SendMessageW(tree, TVM_EXPAND, TVE_COLLAPSE, (LPARAM)items[i]);
+        if(!outline_lock(i)) SendMessageW(tree, TVM_EXPAND, TVE_COLLAPSE, (LPARAM)items[i]);
     rebuilding=0; SendMessageW(tree,WM_SETREDRAW,TRUE,0); InvalidateRect(tree,NULL,FALSE); update_current_item();
 }
 static void expand_current_section(void) {
@@ -2464,7 +2753,10 @@ __declspec(dllexport) LRESULT __cdecl messageProc(UINT msg, WPARAM wp, LPARAM lp
 }
 __declspec(dllexport) void __cdecl beNotified(NotificationPrefix *event) {
     if (!event || shutting_down) return;
-    if(event->header.code==NPPN_FILECLOSED) clear_expand_exclusions((LRESULT)event->header.idFrom); /* NPPN_FILECLOSED */
+    if(event->header.code==NPPN_FILECLOSED) {
+        clear_expand_exclusions((LRESULT)event->header.idFrom);
+        clear_outline_locks((LRESULT)event->header.idFrom);
+    }
     sa_assist_notify(event);
     sa_shortcuts_notify(event);
     if (panel && sas_workspace_mode() != SAS_WORKSPACE_HOST &&
@@ -2492,6 +2784,7 @@ __declspec(dllexport) void __cdecl beNotified(NotificationPrefix *event) {
     if (event->header.code == NPPN_SHUTDOWN) {
         shutting_down = 1;
         clear_expand_exclusions(0);
+        clear_outline_locks(0);
         if(reveal_hook) { UnhookWindowsHookEx(reveal_hook); reveal_hook=NULL; }
         sas_workspace_detach();
         sa_assist_shutdown();

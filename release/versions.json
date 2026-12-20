@@ -2,6 +2,15 @@
   "product": "Notepad++ for SAS Portable (Windows x64)",
   "versions": [
     {
+      "version": "3.11",
+      "date": "2026-12-20",
+      "changes": [
+        "Add an Outline and Macro tab to the sidebar. Search macro definitions in source order and click a result to jump to its definition.",
+        "Keep outline drag-and-drop reordering while removing the drop action that changed a heading into a child section.",
+        "Add per-section open and closed locks that preserve each locked section's fold state during Expand all and Collapse all."
+      ]
+    },
+    {
       "version": "3.10",
       "date": "2026-12-20",
       "changes": [

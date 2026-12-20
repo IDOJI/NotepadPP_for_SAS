@@ -60,6 +60,7 @@ static unsigned doc_generation, folds_generation, rows_generation;
 static size_t first_edit = (size_t)-1;
 static int rows_mode = -1, fold_cache_valid, fold_cache_lines;
 static int *fold_cache;
+static wchar_t macro_filter[256];
 static DWORD last_edit;
 static DWORD tab_activated;
 static int tab_pending;
@@ -159,6 +160,22 @@ static void tell(const wchar_t *message) {
     SetWindowTextW(breadcrumb, message);
     if (!mode) SendMessageW(owner_panel, SA_OUTLINE_FEEDBACK, 0, (LPARAM)message);
 }
+static int macro_matches_filter(const char *name) {
+    wchar_t candidate[130];
+    size_t i, length, query_length = wcslen(macro_filter);
+    if (!query_length) return 1;
+    candidate[0] = L'%';
+    for (i = 0; name[i] && i + 2 < sizeof(candidate) / sizeof(candidate[0]); ++i)
+        candidate[i + 1] = (wchar_t)(unsigned char)name[i];
+    candidate[i + 1] = 0;
+    length = wcslen(candidate);
+    if (query_length > length) return 0;
+    for (i = 0; i + query_length <= length; ++i)
+        if (CompareStringW(LOCALE_USER_DEFAULT, NORM_IGNORECASE, candidate + i,
+                           (int)query_length, macro_filter, (int)query_length) == CSTR_EQUAL)
+            return 1;
+    return 0;
+}
 static void copy_indent(size_t pos, char *out) { size_t a = pos, i = 0; while (a && doc.text[a - 1] != '\n' && doc.text[a - 1] != '\r') --a; while (a < pos && i < 200 && (doc.text[a] == ' ' || doc.text[a] == '\t')) out[i++] = doc.text[a++]; out[i] = 0; }
 static int analyze(void) {
     HWND v = active(); LRESULT id = buffer(), length; char *text; SaDoc next;
@@ -255,6 +272,18 @@ static void fill_results(void) {
             library_rows_generation = index->generation; library_rows_valid = 1;
             sa_library_release(index);
         }
+    } else if (mode == 5) {
+        for (i = 0; i < doc.nm; ++i) {
+            SaMacro *macro = &doc.macros[i];
+            SaToken *token = &doc.tokens[macro->token];
+            if (!macro_matches_filter(macro->name)) continue;
+            sprintf(label, "%%%s    [line %d]", macro->name, token->line + 1);
+            add_row(label, NULL, token->line, token->start);
+        }
+        if (rows_count)
+            tell(*macro_filter ? L"Matching macros in the current SAS file." : L"Macros defined in the current SAS file.");
+        else
+            tell(*macro_filter ? L"No matching macros." : L"No macro definitions found.");
     }
 }
 static void caret_display(void) {
@@ -1161,7 +1190,8 @@ static void size_navigation(void) {
     GetTextExtentPoint32W(dc, L"Settings", 8, &label); settings_width = label.cx + 22;
     GetTextExtentPoint32W(dc, L"Shortcuts", 9, &label); shortcuts_width = label.cx + 22;
     GetTextExtentPoint32W(dc, L"Macro library", 13, &label); mode_min_width = label.cx + 30;
-    for (i = 0; i < 5; ++i) { wchar_t value[128]; SendMessageW(mode_combo, CB_GETLBTEXT, i, (LPARAM)value); GetTextExtentPoint32W(dc, value, lstrlenW(value), &label); if (label.cx > drop_width) drop_width = label.cx; }
+    for (i = 0; i < 6; ++i) { wchar_t value[128]; SendMessageW(mode_combo, CB_GETLBTEXT, i, (LPARAM)value); GetTextExtentPoint32W(dc, value, lstrlenW(value), &label); if (label.cx > drop_width) drop_width = label.cx; }
+    if (drop_width + 30 > mode_min_width) mode_min_width = drop_width + 30;
     SelectObject(dc, previous); ReleaseDC(mode_combo, dc);
     SendMessageW(mode_combo, CB_SETITEMHEIGHT, (WPARAM)-1, metrics.tmHeight + 4);
     SendMessageW(mode_combo, CB_SETITEMHEIGHT, 0, metrics.tmHeight + 4);
@@ -1171,6 +1201,21 @@ int sa_assist_layout(int width, int height, int top, int margin) {
     int content = width - margin * 2, gap = margin > 4 ? margin : 4, stacked, buttons_stacked, buttons_width, rows, result_top, buttons_top;
     if (!initialized) return 56;
     if (content < 1) content = 1;
+    if (mode == 5) {
+        ShowWindow(mode_combo, SW_HIDE);
+        ShowWindow(settings_button, SW_HIDE);
+        ShowWindow(shortcuts_button, SW_HIDE);
+        ShowWindow(move_children_checkbox, SW_HIDE);
+        ShowWindow(breadcrumb, SW_SHOW);
+        MoveWindow(breadcrumb, margin, top, content, navigation_height, TRUE);
+        result_top = top + navigation_height + gap;
+        MoveWindow(results, margin, result_top, content, height > result_top + margin ? height - result_top - margin : 1, TRUE);
+        return result_top - top;
+    }
+    ShowWindow(mode_combo, SW_SHOW);
+    ShowWindow(settings_button, SW_SHOW);
+    ShowWindow(shortcuts_button, SW_SHOW);
+    ShowWindow(move_children_checkbox, SW_SHOW);
     buttons_width = settings_width + shortcuts_width + gap;
     stacked = content < mode_min_width + buttons_width + gap;
     buttons_stacked = stacked && content < buttons_width;
@@ -1203,7 +1248,7 @@ void sa_assist_compact_layout(int width, int height, int top, int bottom, int ma
 }
 
 void sa_assist_show_mode(int next) {
-    if (!initialized || next < 0 || next > 4) return;
+    if (!initialized || next < 0 || next > 5) return;
     if (next == 3 && mode != 3) {
         clear_rows();
         show_mode(next);
@@ -1212,6 +1257,17 @@ void sa_assist_show_mode(int next) {
     }
     show_mode(next);
     fill_results();
+}
+
+void sa_assist_filter_macros(const wchar_t *query) {
+    if (!initialized) return;
+    if (!query) query = L"";
+    wcsncpy(macro_filter, query, sizeof(macro_filter) / sizeof(macro_filter[0]) - 1);
+    macro_filter[sizeof(macro_filter) / sizeof(macro_filter[0]) - 1] = 0;
+    if (mode == 5) {
+        clear_rows();
+        fill_results();
+    }
 }
 
 int sa_assist_command(WPARAM wp, LPARAM lp) {
@@ -1228,13 +1284,13 @@ int sa_assist_command(WPARAM wp, LPARAM lp) {
     return 0;
 }
 void sa_assist_init(NppData data, HINSTANCE module, HWND owner, HWND tree, const wchar_t *settings) {
-    int i; const wchar_t *modes[] = {L"Sections", L"DATA / PROC / Macros / Variables", L"Diagnostics", L"References / Definitions", L"Macro library"};
+    int i; const wchar_t *modes[] = {L"Sections", L"DATA / PROC / Macros / Variables", L"Diagnostics", L"References / Definitions", L"Macro library", L"Current document macros"};
     if (initialized) return; host = data; module_handle = module; owner_panel = owner; outline_tree = tree; wcsncpy(ini, settings, 32767);
     sa_library_init(&library); load_options(); initialized = 1; syntax_generation = 0;
     completion_message = RegisterWindowMessageW(L"SASOutline.CompleteAfterInput.v1");
     memset(completion_request, 0, sizeof(completion_request)); memset(input_depth, 0, sizeof(input_depth)); retry_view = NULL;
     mode_combo = control(owner, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP, 0, 0, 180, 180, MODE_ID);
-    for (i = 0; i < 5; ++i) SendMessageW(mode_combo, CB_ADDSTRING, 0, (LPARAM)modes[i]); SendMessageW(mode_combo, CB_SETCURSEL, 0, 0);
+    for (i = 0; i < 6; ++i) SendMessageW(mode_combo, CB_ADDSTRING, 0, (LPARAM)modes[i]); SendMessageW(mode_combo, CB_SETCURSEL, 0, 0);
     settings_button = control(owner, L"BUTTON", L"Settings", BS_OWNERDRAW | WS_TABSTOP, 0, 0, 88, 24, SETTINGS_ID);
     shortcuts_button = control(owner, L"BUTTON", L"Shortcuts", BS_OWNERDRAW | WS_TABSTOP, 0, 0, 110, 24, SHORTCUTS_ID);
     move_children_checkbox = control(owner,L"BUTTON",L"하위 섹션 함께 이동",BS_AUTOCHECKBOX | WS_TABSTOP,0,0,240,28,MOVE_CHILDREN_ID);
