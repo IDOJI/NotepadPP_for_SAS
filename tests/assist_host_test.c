@@ -20,7 +20,7 @@ static int test_eol_mode = SC_EOL_LF;
 static int text_reads, indicator_clears, indicator_fills;
 static size_t indicator_cleared_bytes;
 static LRESULT id = 1; static int jump_line = -1;
-static void check(int ok, const char *name) { ++checks; if (!ok) { ++failures; printf("FAIL assist: %s\n", name); } }
+static void check(int ok, const char *name) { ++checks; if (!ok) { ++failures; printf("FAIL assist: %s\n", name); printf("::error title=Assist host assertion failed::%s\n", name); } }
 static void event(int code, int ch, size_t pos, intptr_t length, int type) {
     struct SCNotification e; memset(&e, 0, sizeof(e)); e.nmhdr.hwndFrom = view; e.nmhdr.code = code; e.ch = ch; e.position = pos; e.length = length; e.modificationType = type;
     if (ready && !(omit_modified && code == SCN_MODIFIED)) sa_assist_notify((NotificationPrefix *)&e);
