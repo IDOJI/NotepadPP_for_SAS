@@ -114,6 +114,7 @@ static void check(int condition, const char *name)
     if (!condition) {
         ++failures;
         printf("FAIL %02d: %s\n", checks, name);
+        printf("::error title=Plugin host assertion failed::%s\n", name);
     } else {
         printf("PASS %02d: %s\n", checks, name);
     }
