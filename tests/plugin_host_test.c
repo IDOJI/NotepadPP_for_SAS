@@ -1743,7 +1743,7 @@ int main(int argc, char **argv)
 
         SendMessageW(captured_tree, TVM_SELECTITEM, TVGN_CARET, (LPARAM)moved);
         SendMessageW(captured_panel, WM_COMMAND, INCREASE_SECTION_LEVEL_ID, 0);
-        check(strstr(edit_text, "/* ### Mock-up macro */\n/* #### Placeholders @ */") &&
+        check(strstr(edit_text, "/* ## Mock-up macro */\n/* ### Placeholders @ */") &&
               undo_groups == groups + 2 && !strcmp(undo_text, reordered),
               "adding a hash from the outline menu shifts descendants and creates one undo group");
         SendMessageW(captured_panel, WM_COMMAND, DECREASE_SECTION_LEVEL_ID, 0);
