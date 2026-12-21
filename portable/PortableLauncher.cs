@@ -216,7 +216,7 @@ internal static class PortableLauncher
     [DllImport("kernel32.dll")]
     static extern bool CloseHandle(IntPtr handle);
 
-    internal static Process FindEditor(string profile)
+    internal static Process FindEditor(string profile, bool primaryOnly = false)
     {
         string path = Path.Combine(profile, "notepad++.exe");
         Process match = null;
@@ -230,7 +230,9 @@ internal static class PortableLauncher
                     int length = 32768;
                     var image = new StringBuilder(length);
                     if (match == null && QueryFullProcessImageName(handle, 0, image, ref length) &&
-                        image.ToString().Equals(path, StringComparison.OrdinalIgnoreCase)) match = candidate;
+                        image.ToString().Equals(path, StringComparison.OrdinalIgnoreCase) &&
+                        (!primaryOnly || GetProp(candidate.MainWindowHandle, "SASOutline.DetachedWorkspace") == IntPtr.Zero))
+                        match = candidate;
                 }
                 finally { CloseHandle(handle); }
             }
@@ -332,7 +334,7 @@ internal static class PortableLauncher
                     string welcome = EnsureWelcome(root, Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location), out created);
                     if (extractOnly) return 0;
 
-                    using (var running = FindEditor(root))
+                    using (var running = FindEditor(root, primaryOnly: true))
                     {
                         if (running != null)
                         {

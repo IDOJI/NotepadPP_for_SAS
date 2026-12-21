@@ -42,6 +42,100 @@ Update-EditorSource $lexerHeader '#define SCE_SAS_STATEMENT 15' @'
 #define SCE_SAS_SECTION_HEADING_6 22
 '@
 $editorSource = Join-Path $upstream 'PowerEditor/src'
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'SasDetachedTab.h') -Destination $editorSource -Force
+
+# Open a dragged-out tab as a separate window without sharing writable settings.
+$editorCore = Join-Path $editorSource 'Notepad_plus.cpp'
+Update-EditorSource $editorCore '#include "ImageListSet.h"' @'
+#include "ImageListSet.h"
+#include "SasDetachedTab.h"
+'@
+Update-EditorSource $editorCore @'
+void Notepad_plus::docOpenInNewInstance(FileTransferMode mode, int x, int y)
+{
+	BufferID bufferID = _pEditView->getCurrentBufferID();
+	Buffer * buf = MainFileManager.getBufferByID(bufferID);
+	if (buf->isUntitled() || buf->isDirty())
+'@ @'
+void Notepad_plus::docOpenInNewInstance(FileTransferMode mode, int x, int y)
+{
+	BufferID bufferID = _pEditView->getCurrentBufferID();
+	Buffer * buf = MainFileManager.getBufferByID(bufferID);
+	if (SasDetachedTab::isPortable())
+	{
+		const HWND window = _pPublicInterface->getHSelf();
+		if (buf->isUntitled() || buf->isDirty())
+		{
+			if (NppDarkMode::darkMessageBoxW(window, L"Save this tab before opening it in a new window?",
+				L"Open tab in a new window", MB_OKCANCEL | MB_ICONQUESTION) != IDOK) return;
+			buf = MainFileManager.getBufferByID(bufferID);
+			if (!buf || _pEditView->getCurrentBufferID() != bufferID) return;
+			if (!(buf->isUntitled() ? fileSaveAs(bufferID) : fileSave(bufferID))) return;
+			buf = MainFileManager.getBufferByID(bufferID);
+			if (!buf || buf->isUntitled() || buf->isDirty() || _pEditView->getCurrentBufferID() != bufferID) return;
+		}
+		const auto& params = NppParameters::getInstance();
+		const LangType language = buf->getLangType();
+		if (!SasDetachedTab::launch(params.getNppPath(), params.getUserPath(), params.getUserPluginConfDir(),
+			buf->getFullPathName(), language == L_USER ? nullptr : ScintillaEditView::_langNameInfoArray[language]._langName,
+			static_cast<int>(_pEditView->getCurrentLineNumber() + 1),
+			static_cast<int>(_pEditView->getCurrentColumnNumber() + 1), x, y, buf->isReadOnly()))
+		{
+			NppDarkMode::darkMessageBoxW(window, L"The new window could not open the tab. It is still open here.",
+				L"Open tab in a new window", MB_OK | MB_ICONWARNING);
+			return;
+		}
+		if (mode == TransferMove) doClose(bufferID, currentView());
+		return;
+	}
+	if (buf->isUntitled() || buf->isDirty())
+'@
+$editorWindow = Join-Path $editorSource 'Notepad_plus_Window.cpp'
+Update-EditorSource $editorWindow '#include "Notepad_plus_Window.h"' @'
+#include "Notepad_plus_Window.h"
+#include "SasDetachedTab.h"
+'@
+Update-EditorSource $editorWindow @'
+	if (NULL == _hSelf)
+		throw std::runtime_error("Notepad_plus_Window::init : CreateWindowEx() function return null");
+'@ @'
+	if (NULL == _hSelf)
+		throw std::runtime_error("Notepad_plus_Window::init : CreateWindowEx() function return null");
+	const bool detached = SasDetachedTab::isDetached(nppParams.getNppPath(), nppParams.getUserPath());
+	if (detached)
+		::SetPropW(_hSelf, SasDetachedTab::windowProperty, reinterpret_cast<HANDLE>(SasDetachedTab::starting));
+'@
+Update-EditorSource $editorWindow @'
+	if (nppGUI._newDocDefaultSettings._addNewDocumentOnStartup && nppGUI._rememberLastSession)
+'@ @'
+	if (!detached && nppGUI._newDocDefaultSettings._addNewDocumentOnStartup && nppGUI._rememberLastSession)
+'@
+Update-EditorSource $editorWindow @'
+	scnN.nmhdr.code = NPPN_READY;
+	scnN.nmhdr.hwndFrom = _hSelf;
+	scnN.nmhdr.idFrom = 0;
+	_notepad_plus_plus_core._pluginsManager.notify(&scnN);
+'@ @'
+	scnN.nmhdr.code = NPPN_READY;
+	scnN.nmhdr.hwndFrom = _hSelf;
+	scnN.nmhdr.idFrom = 0;
+	_notepad_plus_plus_core._pluginsManager.notify(&scnN);
+	if (detached && !_notepad_plus_plus_core._pEditView->getCurrentBuffer()->isUntitled())
+		::SetPropW(_hSelf, SasDetachedTab::windowProperty, reinterpret_cast<HANDLE>(SasDetachedTab::ready));
+'@
+$settingsSource = Join-Path $editorSource 'Parameters.cpp'
+Update-EditorSource $settingsSource '#include "Parameters.h"' @'
+#include "Parameters.h"
+#include "SasDetachedTab.h"
+'@
+Update-EditorSource $settingsSource @'
+			_sessionPath = _userPath; // reset session path
+'@ @'
+			_sessionPath = _userPath; // reset session path
+			if (SasDetachedTab::isDetached(_nppPath, _userPath))
+				_userPluginConfDir = _userPath + L"\\plugins\\Config";
+'@
+
 $saveGuard = 'if (buf->isReadOnly()) //cannot save if readonly in Notepad++ or in Windows'
 # Keep the in-app editing lock set throughout saving.
 $protectedFileGuard = 'if (buf->getFileReadOnly() || buf->isMonitoringOn() || buf->isInaccessible() ||' +

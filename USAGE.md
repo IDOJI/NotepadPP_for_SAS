@@ -77,13 +77,15 @@ Levels 4–6 follow the same rule. Use a heading's arrow to expand or collapse j
 
 ### File navigation (Windows portable)
 
-The top of the outline contains **Pinned SAS files** and **Open files**. Click **+**, paste the full drive path of an existing `.sas` file, and choose **Register**. You can pin up to 10 files. Click a shortcut or press **Enter** to open the original file in the editor. Right-click a shortcut to change its path, show its full path, or unpin it; unpinning never deletes the file. Duplicate paths and invalid or non-SAS files are rejected. A missing file remains registered so its path can be corrected. Shortcuts are retained in the local SASOutline settings across sessions and portable upgrades.
+The top of the outline contains **Pinned SAS files** and **Open files**. Click **+**, paste the full drive path of an existing `.sas` file, and choose **Register**. You can pin up to 10 files. Click a shortcut or press **Enter** to open the original file in the editor. Right-click a shortcut to change its path, show its full path, or unpin it; unpinning never deletes the file. Duplicate paths and invalid or non-SAS files are rejected. If a pinned path becomes unavailable, its shortcut stays registered and the row is highlighted in red until the file is accessible again or you correct the path. Shortcuts are retained in the local SASOutline settings across sessions and portable upgrades.
 
 The **Open files** list shows the current number of tabs and highlights the active file; click a row to activate that tab. Long file names and paths are horizontally scrollable, with the file name first. If both editor views are open, L/R identifies the view. Click either section header to collapse its list and reclaim outline space. The normal horizontal tab strip remains available.
 
 To pin an open `.sas` file, drag its row from **Open files** onto the **Pinned SAS files** heading or the list below it. The heading also accepts drops when the list is empty or collapsed. A successful drop opens the pinned list and leaves the current editor tab in place. The same limit of 10 files and duplicate checks apply. Press **Esc** to cancel a drag.
 
 In the portable app, **Ctrl+Tab** selects the next tab in tab-bar order and **Ctrl+Shift+Tab** selects the previous tab. In a single editor view, the last tab wraps to the first and the first wraps to the last. In an existing Notepad++ installation, open **Settings > Preferences > MISC.** and clear **Enable** under **Document Switcher (Ctrl+TAB)** to use the same behavior.
+
+Drag a document tab outside the editor window and release it to move it into a new window. Restore the editor from maximized mode to make room for the drop on a single monitor. An unsaved tab prompts you to save before moving. The new window uses its own copy of the current settings, and the original window stays open.
 
 Press **Ctrl+Shift+O** to show or hide the SAS Outline panel. The same shortcut reopens a hidden or closed panel and keeps its docked or floating placement. Change the **Show/hide SAS Outline** entry in **Shortcuts** to assign another key. The command is also available under **Plugins > SAS Outline > Show/hide SAS Outline**.
 

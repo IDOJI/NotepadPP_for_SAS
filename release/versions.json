@@ -2,6 +2,14 @@
   "product": "Notepad++ for SAS Portable (Windows x64)",
   "versions": [
     {
+      "version": "3.14",
+      "date": "2026-12-21",
+      "changes": [
+        "Drag an editor tab outside the window to move it into a separate window with the caret position preserved. Unsaved tabs prompt you to save first.",
+        "Highlight unavailable pinned SAS files with a red row in light and dark themes. The highlight clears automatically when the path is accessible again."
+      ]
+    },
+    {
       "version": "3.13",
       "date": "2026-12-21",
       "changes": [

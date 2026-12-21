@@ -2156,6 +2156,7 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_DRAWITEM: {
         const DRAWITEMSTRUCT *item = (const DRAWITEMSTRUCT *)lp;
+        if (sas_files_draw_pin(item, text_color, surface_color, dark_background(surface_color))) return TRUE;
         if (item->CtlType != ODT_BUTTON) return FALSE;
         if (item->CtlID == READ_ONLY_ID) paint_read_only_check(item);
         else paint_panel_button(item);

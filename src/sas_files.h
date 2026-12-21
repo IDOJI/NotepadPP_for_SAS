@@ -17,5 +17,6 @@ int sas_files_layout(int width, int height, int margin, int gap, int row);
 int sas_files_command(WPARAM wp);
 int sas_files_context(HWND control, LPARAM lp);
 int sas_files_drop_highlight(void);
+int sas_files_draw_pin(const DRAWITEMSTRUCT *item, COLORREF foreground, COLORREF background, int dark);
 
 #endif

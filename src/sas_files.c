@@ -5,6 +5,7 @@
 #include <windows.h>
 #include <commctrl.h>
 #include <stdlib.h>
+#include <string.h>
 #include <wchar.h>
 #include <wctype.h>
 #include "sas_files.h"
@@ -13,18 +14,30 @@
 #define PIN_PATH_CAP 4096
 #define PIN_HEX_CAP (PIN_PATH_CAP * 4)
 #define LIST_SUBCLASS 9
+#define PIN_STATUS_TIMER (WM_APP + 49)
+#define PIN_STATUS_READY (WM_APP + 50)
+#define PIN_STATUS_INTERVAL_MS 3000
 #define PIN_EDIT 1
 #define PIN_REMOVE 2
 #define FILE_PATH 3
 #define PIN_ERROR 181
 
 typedef struct { LRESULT buffer; int view; } DocRef;
+typedef struct {
+    LONG references, ready;
+    HWND list;
+    HMODULE plugin;
+    wchar_t paths[PIN_LIMIT][PIN_PATH_CAP];
+    int unavailable[PIN_LIMIT];
+} PinCheck;
 static NppData npp;
 static HINSTANCE module;
 static HWND owner, header, add, pins, open_header, documents;
 static HFONT ui_font;
 static const wchar_t *settings_path;
 static wchar_t pin_paths[PIN_LIMIT][PIN_PATH_CAP];
+static int pin_unavailable[PIN_LIMIT];
+static PinCheck *pin_check;
 static DocRef *open_docs;
 static int open_count, pin_count, open_expanded = 1, pins_expanded = 1;
 static int edit_slot;
@@ -84,12 +97,82 @@ static int save_pin(int slot, const wchar_t *path) {
     pin_key(slot, key);
     if (!WritePrivateProfileStringW(L"PinnedFiles", key, encoded, settings_path)) return 0;
     lstrcpyW(pin_paths[slot], path);
+    pin_unavailable[slot] = 0;
     return 1;
+}
+
+static int file_available(const wchar_t *path) {
+    DWORD attr = GetFileAttributesW(path);
+    return attr != INVALID_FILE_ATTRIBUTES && !(attr & FILE_ATTRIBUTE_DIRECTORY);
+}
+
+static int update_pin_status(int slot) {
+    int unavailable = pin_paths[slot][0] && !file_available(pin_paths[slot]);
+    if (unavailable == pin_unavailable[slot]) return 0;
+    pin_unavailable[slot] = unavailable;
+    return 1;
+}
+
+static void release_pin_check(PinCheck *check) {
+    if (InterlockedDecrement(&check->references) == 0) free(check);
+}
+
+static DWORD WINAPI check_pinned_paths(void *arg) {
+    PinCheck *check = arg;
+    HMODULE plugin = check->plugin;
+    int slot;
+    for (slot = 0; slot < PIN_LIMIT; ++slot)
+        check->unavailable[slot] = check->paths[slot][0] && !file_available(check->paths[slot]);
+    InterlockedExchange(&check->ready, 1);
+    PostMessageW(check->list, PIN_STATUS_READY, 0, 0);
+    release_pin_check(check);
+    FreeLibraryAndExitThread(plugin, 0);
+    return 0;
+}
+
+static void refresh_pin_status(void) {
+    HANDLE thread;
+    PinCheck *check;
+    if (pin_check || !pin_count) return;
+    check = calloc(1, sizeof(*check));
+    if (!check) return;
+    /* A disconnected drive can block the probe past panel shutdown. */
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, (LPCWSTR)module, &check->plugin)) {
+        free(check);
+        return;
+    }
+    check->references = 2;
+    check->list = pins;
+    memcpy(check->paths, pin_paths, sizeof(check->paths));
+    thread = CreateThread(NULL, 0, check_pinned_paths, check, 0, NULL);
+    if (!thread) {
+        FreeLibrary(check->plugin);
+        free(check);
+        return;
+    }
+    pin_check = check;
+    CloseHandle(thread);
+}
+
+static void apply_pin_status(void) {
+    PinCheck *check = pin_check;
+    int slot, changed = 0;
+    if (!check || !InterlockedCompareExchange(&check->ready, 0, 0)) return;
+    for (slot = 0; slot < PIN_LIMIT; ++slot) {
+        if (pin_unavailable[slot] != check->unavailable[slot] &&
+            !wcscmp(check->paths[slot], pin_paths[slot])) {
+            pin_unavailable[slot] = check->unavailable[slot];
+            changed = 1;
+        }
+    }
+    pin_check = NULL;
+    release_pin_check(check);
+    if (changed) InvalidateRect(pins, NULL, FALSE);
 }
 
 static const wchar_t *validate_path(wchar_t *input, wchar_t *path, int slot) {
     size_t n;
-    DWORD attr, length;
+    DWORD length;
     int i;
     while (iswspace(*input)) ++input;
     n = wcslen(input);
@@ -104,8 +187,7 @@ static const wchar_t *validate_path(wchar_t *input, wchar_t *path, int slot) {
     if (!length || length >= PIN_PATH_CAP) return L"The file path is too long or invalid.";
     if (length < 5 || lstrcmpiW(path + length - 4, L".sas"))
         return L"Choose an existing .sas file.";
-    attr = GetFileAttributesW(path);
-    if (attr == INVALID_FILE_ATTRIBUTES || (attr & FILE_ATTRIBUTE_DIRECTORY))
+    if (!file_available(path))
         return L"The SAS file could not be found. Check the path.";
     for (i = 0; i < PIN_LIMIT; ++i)
         if (i != slot && pin_paths[i][0] && !lstrcmpiW(pin_paths[i], path))
@@ -125,6 +207,10 @@ static void set_extent(HWND list) {
     HGDIOBJ old;
     if (!dc) return;
     old = SelectObject(dc, ui_font ? ui_font : GetStockObject(DEFAULT_GUI_FONT));
+    if (list == pins) {
+        TEXTMETRICW metrics;
+        if (GetTextMetricsW(dc, &metrics)) SendMessageW(list, LB_SETITEMHEIGHT, 0, metrics.tmHeight);
+    }
     for (i = 0; i < count; ++i) {
         int n = (int)SendMessageW(list, LB_GETTEXTLEN, i, 0);
         wchar_t *text;
@@ -163,6 +249,7 @@ static void refresh_pins(void) {
     for (i = 0; i < PIN_LIMIT; ++i) if (pin_paths[i][0]) {
         add_path_row(pins, pin_paths[i], L"", i); ++pin_count;
     }
+    refresh_pin_status();
     set_extent(pins);
     SendMessageW(pins, WM_SETREDRAW, TRUE, 0);
     InvalidateRect(pins, NULL, TRUE);
@@ -242,8 +329,8 @@ static void activate_doc(DocRef doc) {
 static void open_item(HWND list, int row) {
     int value = list_data(list, row);
     if (list == pins && value >= 0 && value < PIN_LIMIT && pin_paths[value][0]) {
-        DWORD attr = GetFileAttributesW(pin_paths[value]);
-        if (attr == INVALID_FILE_ATTRIBUTES || (attr & FILE_ATTRIBUTE_DIRECTORY))
+        if (update_pin_status(value)) InvalidateRect(pins, NULL, FALSE);
+        if (pin_unavailable[value])
             MessageBoxW(owner, L"This pinned file is unavailable. Right-click it to change its path or unpin it.", L"Pinned SAS file", MB_OK | MB_ICONWARNING);
         else if (!SendMessageW(npp.npp, NPPM_DOOPEN, 0, (LPARAM)pin_paths[value]))
             MessageBoxW(owner, L"Notepad++ could not open the pinned file.", L"Pinned SAS file", MB_OK | MB_ICONWARNING);
@@ -313,6 +400,17 @@ static void clear_pin_drag(int refresh) {
 
 static LRESULT CALLBACK list_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR data) {
     (void)id; (void)data;
+    if (hwnd == pins && msg == PIN_STATUS_READY) {
+        apply_pin_status();
+        return 0;
+    }
+    if (hwnd == pins && msg == WM_TIMER && wp == PIN_STATUS_TIMER) {
+        if (IsWindowVisible(hwnd)) {
+            apply_pin_status();
+            refresh_pin_status();
+        }
+        return 0;
+    }
     if (hwnd == documents) {
         if (msg == WM_LBUTTONDOWN || msg == WM_LBUTTONDBLCLK) {
             int row = row_at(hwnd, lp), value = list_data(hwnd, row);
@@ -427,14 +525,60 @@ void sas_files_create(NppData host, HINSTANCE instance, HWND parent, HFONT font,
     npp = host; module = instance; owner = parent; ui_font = font; settings_path = settings;
     header = control(L"BUTTON", L"Pinned SAS files", BS_OWNERDRAW, SA_PIN_HEADER);
     add = control(L"BUTTON", L"+", BS_OWNERDRAW, SA_PIN_ADD);
-    pins = control(L"LISTBOX", L"", LBS_NOINTEGRALHEIGHT | LBS_NOTIFY | WS_VSCROLL | WS_HSCROLL | WS_BORDER, SA_PIN_LIST);
+    pins = control(L"LISTBOX", L"", LBS_OWNERDRAWFIXED | LBS_HASSTRINGS | LBS_NOINTEGRALHEIGHT |
+        LBS_NOTIFY | WS_VSCROLL | WS_HSCROLL | WS_BORDER, SA_PIN_LIST);
     open_header = control(L"BUTTON", L"Open files", BS_OWNERDRAW, SA_OPEN_HEADER);
     documents = control(L"LISTBOX", L"", LBS_NOINTEGRALHEIGHT | LBS_NOTIFY | WS_VSCROLL | WS_HSCROLL | WS_BORDER, SA_OPEN_LIST);
     SetWindowSubclass(pins, list_proc, LIST_SUBCLASS, 0);
     SetWindowSubclass(documents, list_proc, LIST_SUBCLASS, 0);
-    for (i = 0; i < PIN_LIMIT; ++i) { pin_paths[i][0] = 0; if (settings && settings[0]) load_pin(i); }
+    SetTimer(pins, PIN_STATUS_TIMER, PIN_STATUS_INTERVAL_MS, NULL);
+    for (i = 0; i < PIN_LIMIT; ++i) {
+        pin_paths[i][0] = 0;
+        pin_unavailable[i] = 0;
+        if (settings && settings[0]) load_pin(i);
+    }
     refresh_pins();
     sas_files_refresh();
+}
+
+int sas_files_draw_pin(const DRAWITEMSTRUCT *item, COLORREF foreground, COLORREF background, int dark) {
+    RECT bounds;
+    wchar_t label[2 * PIN_PATH_CAP + 8];
+    int selected, missing, saved_dc;
+    LRESULT length;
+    if (item->CtlType != ODT_LISTBOX || item->CtlID != SA_PIN_LIST) return 0;
+    bounds = item->rcItem;
+    selected = item->itemID != (UINT)-1 && (item->itemState & ODS_SELECTED);
+    missing = item->itemID != (UINT)-1 && item->itemData < PIN_LIMIT && pin_unavailable[item->itemData];
+    if (missing) {
+        if (dark) {
+            background = selected ? RGB(156,43,52) : RGB(116,34,40);
+            foreground = RGB(255,237,236);
+        } else {
+            background = selected ? RGB(247,158,161) : RGB(255,198,198);
+            foreground = RGB(111,23,30);
+        }
+    } else if (selected) {
+        background = GetSysColor(COLOR_HIGHLIGHT);
+        foreground = GetSysColor(COLOR_HIGHLIGHTTEXT);
+    }
+    saved_dc = SaveDC(item->hDC);
+    if (!saved_dc) return 1;
+    SetBkColor(item->hDC, background);
+    ExtTextOutW(item->hDC, 0, 0, ETO_OPAQUE, &bounds, NULL, 0, NULL);
+    length = item->itemID == (UINT)-1 ? LB_ERR : SendMessageW(item->hwndItem, LB_GETTEXTLEN, item->itemID, 0);
+    if (length >= 0 && (size_t)length < sizeof(label) / sizeof(label[0]) &&
+        SendMessageW(item->hwndItem, LB_GETTEXT, item->itemID, (LPARAM)label) != LB_ERR) {
+        SelectObject(item->hDC, ui_font ? ui_font : GetStockObject(DEFAULT_GUI_FONT));
+        SetTextColor(item->hDC, foreground);
+        SetBkMode(item->hDC, TRANSPARENT);
+        bounds.left += 3;
+        DrawTextW(item->hDC, label, -1, &bounds, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+    }
+    if ((item->itemState & ODS_FOCUS) && !(item->itemState & ODS_NOFOCUSRECT))
+        DrawFocusRect(item->hDC, &item->rcItem);
+    RestoreDC(item->hDC, saved_dc);
+    return 1;
 }
 
 static int layout_list(HWND list, int n, int shown, int margin, int top, int width, int gap, int row, int budget) {
@@ -531,6 +675,11 @@ int sas_files_context(HWND control_hwnd, LPARAM lp) {
 
 void sas_files_destroy(void) {
     clear_pin_drag(0);
+    if (pins) KillTimer(pins, PIN_STATUS_TIMER);
+    if (pin_check) {
+        release_pin_check(pin_check);
+        pin_check = NULL;
+    }
     free(open_docs); open_docs = NULL; open_count = 0;
     owner = header = add = pins = open_header = documents = NULL;
 }
