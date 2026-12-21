@@ -235,15 +235,31 @@ public static class WorkspaceProbe {
         mouse_event(2, 0, 0, 0, UIntPtr.Zero);
         mouse_event(4, 0, 0, 0, UIntPtr.Zero);
     }
-    public static void DragListRow(IntPtr editor, IntPtr list, int row, IntPtr target) {
+    private static Point ListRowPoint(IntPtr list, int row) {
         SendMessage(list, 0x0197, (IntPtr)row, IntPtr.Zero); // LB_SETTOPINDEX
         int top = SendMessage(list, 0x018E, IntPtr.Zero, IntPtr.Zero).ToInt32();
         int height = SendMessage(list, 0x01A1, IntPtr.Zero, IntPtr.Zero).ToInt32();
-        var start = new Point { X = 8, Y = (row - top) * height + height / 2 };
+        var point = new Point { X = 8, Y = (row - top) * height + height / 2 };
+        Rect client;
+        if (!IsWindowVisible(list) || !GetClientRect(list, out client) ||
+            point.Y < client.Top || point.Y >= client.Bottom || !ClientToScreen(list, ref point))
+            throw new Exception("The file list row is unavailable.");
+        return point;
+    }
+    public static void ClickListRow(IntPtr editor, IntPtr list, int row) {
+        Point point = ListRowPoint(list, row);
+        SetForegroundWindow(editor);
+        if (!SetCursorPos(point.X, point.Y)) throw new Exception("Could not target the file list row.");
+        System.Threading.Thread.Sleep(100);
+        mouse_event(2, 0, 0, 0, UIntPtr.Zero);
+        mouse_event(4, 0, 0, 0, UIntPtr.Zero);
+        System.Threading.Thread.Sleep(100);
+    }
+    public static void DragListRow(IntPtr editor, IntPtr list, int row, IntPtr target) {
+        Point start = ListRowPoint(list, row);
         Rect bounds;
-        if (!IsWindowVisible(list) || !IsWindowVisible(target) ||
-            !ClientToScreen(list, ref start) || !GetWindowRect(target, out bounds))
-            throw new Exception("The drag source or target is unavailable.");
+        if (!IsWindowVisible(target) || !GetWindowRect(target, out bounds))
+            throw new Exception("The drag target is unavailable.");
         SetForegroundWindow(editor);
         if (!SetCursorPos(start.X, start.Y)) throw new Exception("Could not target the open file row.");
         System.Threading.Thread.Sleep(100);
@@ -822,7 +838,7 @@ function Wait-ForDocument([string]$path) {
         if ($editor) { return $editor }
         Start-Sleep -Milliseconds 200
     } while ([DateTime]::UtcNow -lt $deadline)
-    throw "Timed out waiting for the packaged editor to show $name."
+    throw "Timed out waiting for the packaged editor to show $name (called from line $($MyInvocation.ScriptLineNumber))."
 }
 
 function Assert-MarkdownTab($editor, [string]$path) {
@@ -963,14 +979,6 @@ function Assert-FileNavigation([IntPtr]$Window) {
         } while ([DateTime]::UtcNow -lt $deadline)
         throw "Expected an Open files row for $path."
     }
-    function Click-Row([IntPtr]$list, [int]$row) {
-        [WorkspaceProbe]::SendMessage($list, 0x0197, $row, 0) | Out-Null # LB_SETTOPINDEX
-        $h = [WorkspaceProbe]::SendMessage($list, 0x01A1, 0, 0).ToInt32()
-        $topIndex = [WorkspaceProbe]::SendMessage($list, 0x018E, 0, 0).ToInt32()
-        $point = 5 -bor (([Math]::Max(1, ($row - $topIndex)*$h + [int]($h/2))) -shl 16)
-        [WorkspaceProbe]::SendMessage($list, 0x0201, 1, $point) | Out-Null
-        [WorkspaceProbe]::SendMessage($list, 0x0202, 0, $point) | Out-Null
-    }
     function Open-PinDialog {
         if (![WorkspaceProbe]::PostMessage($plus, 0x00F5, 0, 0)) { throw 'Could not click the + button.' }
         $deadline = [DateTime]::UtcNow.AddSeconds(5)
@@ -1017,7 +1025,7 @@ function Assert-FileNavigation([IntPtr]$Window) {
     [WorkspaceProbe]::SendMessage($d, 0x0111, 2, 0) | Out-Null
     Start-Process -FilePath $Launcher -ArgumentList ('"' + $second + '"')
     if ((Wait-ForDocument $second).MainWindowHandle -ne $Window) { throw 'The SAS file opened in a different window.' }
-    Click-Row $open (Wait-OpenRow $first)
+    [WorkspaceProbe]::ClickListRow($Window, $open, (Wait-OpenRow $first))
     [void](Wait-ForDocument $first)
     [WorkspaceProbe]::SendMessage($pinHeader, 0x00F5, 0, 0) | Out-Null # Drop onto the collapsed header.
     $activeBefore = [WorkspaceProbe]::SendMessage($Window, 2084, 0, 0) # NPPM_GETCURRENTBUFFERID
@@ -1045,12 +1053,12 @@ function Assert-FileNavigation([IntPtr]$Window) {
     [WorkspaceProbe]::DragListRow($Window, $open, (Wait-OpenRow $first), $pinHeader)
     Wait-Rows $pins $pinLimit
     $hash = (Get-FileHash -LiteralPath $second).Hash
-    Click-Row $pins 0
+    [WorkspaceProbe]::ClickListRow($Window, $pins, 0)
     if ((Wait-ForDocument $second).MainWindowHandle -ne $Window) { throw 'Pinned file did not open in the current editor.' }
     $firstRow = Wait-OpenRow $first
     $active = [WorkspaceProbe]::SendMessage($open, 0x0188, 0, 0).ToInt32()
     if ($active -lt 0 -or !(Row-Text $open $active).Contains($second)) { throw 'The active tab is not selected in Open files.' }
-    Click-Row $open $firstRow
+    [WorkspaceProbe]::ClickListRow($Window, $open, $firstRow)
     if ((Wait-ForDocument $first).MainWindowHandle -ne $Window -or (Get-FileHash -LiteralPath $second).Hash -ne $hash) {
         throw 'The open-file list failed to activate the original file without modifying the pinned source.'
     }
