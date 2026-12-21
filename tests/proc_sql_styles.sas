@@ -133,9 +133,9 @@ data work.let_followup; z = 987 + 4; if a & b then z = 5; run;
     %PUT %SUPERQ(_TFL_CLOSE_RC);
 %END;
 
-%LET RTF_OUTPUT_SUFFIX = %NRSTR(DLTS-05_TFLs Program(V1.0)_1.Analysis Sets & 2.Demographics);
+%LET RTF_OUTPUT_SUFFIX = %NRSTR(DLTS-05_TFLs Program(V1.0)_1.Analysis Sets & 2.Demographics_&TEMP_NAME.)&TEMP_NAME.;
 %let cfg_masked = %nrstr(
-    (masked &no_expand. %) literal); 3.Mask
+    (masked &no_expand. &&mask_suffix.. R&D %) literal); 3.Mask
 );
 %let cfg_after_mask = %eval(47+6) &after_mask.;
 
@@ -166,3 +166,9 @@ data work.let_followup; z = 987 + 4; if a & b then z = 5; run;
 /* # */
 /* # Inline note */ %PUT Finished;
 title "/* ## Quoted text */";
+
+/* ============================ */
+/* Project: PK summary */
+/* Owner: 통계 팀 */
+	/* Output: analysis tables */
+/* ============================ */

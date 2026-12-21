@@ -147,6 +147,29 @@ function Assert-HeadingLineStyle([int]$Line, [int]$Expected) {
 foreach ($line in ($headingLine - 1)..($headingLine + 1)) { Assert-HeadingLineStyle $line 17 }
 Assert-HeadingLineStyle ($headingLine + 2) 18
 Assert-HeadingLineStyle ($headingLine + 3) 19
+$project = Get-TokenPosition '/* Project: PK summary */'
+$projectLine = [SasStyleProbe]::SendMessage($view, 2166, $project, 0).ToInt32()
+$projectTop = [SasStyleProbe]::SendMessage($view, 2167, ($projectLine - 1), 0).ToInt32()
+$projectBottom = [SasStyleProbe]::SendMessage($view, 2167, ($projectLine + 3), 0).ToInt32()
+foreach ($line in ($projectLine - 1)..($projectLine + 3)) { Assert-HeadingLineStyle $line 23 }
+$projectBorderLength = '/* ============================ */'.Length
+$changed = $projectBottom + 5
+[SasStyleProbe]::SendMessage($view, 2078, 0, 0) | Out-Null # SCI_BEGINUNDOACTION
+try {
+    [SasStyleProbe]::SendMessage($view, 2645, $changed, ($projectBorderLength - $shortBorder.Length)) | Out-Null
+    [SasStyleProbe]::SendMessage($view, 4003, $changed, ($changed + 1)) | Out-Null
+    Assert-TokenStyle 3 @('/* Project: PK summary */', '/* Owner: 통계 팀 */', '/* Output: analysis tables */')
+    foreach ($position in $projectTop, $projectBottom) {
+        if ([SasStyleProbe]::SendMessage($view, 2010, $position, 0).ToInt32() -ne 3) {
+            throw 'A broken project information block must clear the highlight from both borders.'
+        }
+    }
+} finally {
+    [SasStyleProbe]::SendMessage($view, 2079, 0, 0) | Out-Null # SCI_ENDUNDOACTION
+    [SasStyleProbe]::SendMessage($view, 2176, 0, 0) | Out-Null # SCI_UNDO
+}
+[SasStyleProbe]::SendMessage($view, 4003, $changed, ($changed + 1)) | Out-Null
+foreach ($line in ($projectLine - 1)..($projectLine + 3)) { Assert-HeadingLineStyle $line 23 }
 Assert-TokenStyle 7 @('"방문 일자"')
 Assert-TokenStyle 4 @('0')
 Assert-TokenStyle 13 @('abs')
@@ -184,16 +207,17 @@ $letContinuation = Get-TokenPosition '3.Followup'
 Assert-TokenStyle 6 @('3.Followup', 'V2.0', 'Final-09')
 Assert-ContextStyle 'data work.let_followup' 4 15
 Assert-TokenStyle 14 @('%NRSTR')
-Assert-TokenStyle 6 @('DLTS-05_TFLs Program(V1.0)_1.Analysis Sets & 2.Demographics',
-    '(masked &no_expand. %) literal); 3.Mask')
-Assert-ContextStyle 'Demographics);' 2 5 'Demographics'.Length
+Assert-TokenStyle 6 @('DLTS-05_TFLs Program(V1.0)_1.Analysis Sets & 2.Demographics_&TEMP_NAME.',
+    '(masked &no_expand. &&mask_suffix.. R&D %) literal); 3.Mask')
+Assert-ContextStyle '&TEMP_NAME.)' 1 5 '&TEMP_NAME.'.Length
+Assert-ContextStyle ')&TEMP_NAME.;' '&TEMP_NAME.'.Length 16 1
 Assert-ContextStyle '47+6' 2 4
 Assert-ContextStyle '47+6' 1 5 2
 Assert-TokenStyle 16 @('&after_mask.')
 # Recolour from inside the multiline macro quote, including its escaped parenthesis.
-$maskContinuation = Get-TokenPosition 'literal); 3.Mask'
+$maskContinuation = (Get-TokenPosition '&&mask_suffix..') + 3
 [SasStyleProbe]::SendMessage($view, 4003, $maskContinuation, -1) | Out-Null
-Assert-TokenStyle 6 @('(masked &no_expand. %) literal); 3.Mask')
+Assert-TokenStyle 6 @('(masked &no_expand. &&mask_suffix.. R&D %) literal); 3.Mask')
 Assert-TokenStyle 16 @('&after_mask.')
 # Compare the SAS identifier and global default foreground colors in the active theme.
 if ([SasStyleProbe]::SendMessage($view, 2481, 6, 0) -ne [SasStyleProbe]::SendMessage($view, 2481, 32, 0)) {
@@ -236,7 +260,12 @@ foreach ($style in 17..22) {
 if ([SasStyleProbe]::SendMessage($view, 2487, 3, 0) -ne [IntPtr]::Zero) {
     throw 'Ordinary block comments must not fill the full line.'
 }
-foreach ($style in 0..22) {
+$projectFill = if ($dark) { 0xC9DC8D } else { 0xE2EEC0 } # BGR COLORREF
+if ([SasStyleProbe]::SendMessage($view, 2482, 23, 0).ToInt32() -ne $projectFill -or
+    [SasStyleProbe]::SendMessage($view, 2487, 23, 0) -eq [IntPtr]::Zero) {
+    throw 'Project information must use the mint background across the full line.'
+}
+foreach ($style in 0..23) {
     $italic = [SasStyleProbe]::SendMessage($view, 2484, $style, 0) -ne [IntPtr]::Zero # SCI_STYLEGETITALIC
     $bold = [SasStyleProbe]::SendMessage($view, 2483, $style, 0) -ne [IntPtr]::Zero # SCI_STYLEGETBOLD
     if ($bold -or $italic -ne ($style -in 1, 2, 3 -or $style -ge 17)) {

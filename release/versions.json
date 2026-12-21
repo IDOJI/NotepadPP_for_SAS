@@ -2,6 +2,14 @@
   "product": "Notepad++ for SAS Portable (Windows x64)",
   "versions": [
     {
+      "version": "3.15",
+      "date": "2026-12-21",
+      "changes": [
+        "Highlight project information blocks of two or more consecutive comment lines enclosed by equals-sign borders. The mint background fills each line, including both borders, in light and dark themes.",
+        "Smart semicolon completes a DATA header with one plain dataset name when you press Enter. The caret moves to the indented body line, and structural completion adds RUN; to an empty step."
+      ]
+    },
+    {
       "version": "3.14",
       "date": "2026-12-21",
       "changes": [

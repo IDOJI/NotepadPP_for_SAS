@@ -47,6 +47,7 @@ enum class MacroArgument { First, Other, CaptionName, CaptionValue, Group, Capti
 constexpr int NrstrContinues = 0x40;
 constexpr int MacroContextContinues = std::numeric_limits<int>::min();
 constexpr int SectionBorder = -1;
+constexpr int PlainBlockComment = -2;
 
 static bool IsCaptionText(MacroArgument argument) {
     return argument == MacroArgument::CaptionValue || argument == MacroArgument::CaptionGroup;
@@ -68,44 +69,63 @@ static Sci_Position CommentStart(Accessor &styler, Sci_Position line) {
     return start;
 }
 
-static int SectionComment(Accessor &styler, Sci_Position line) {
+static int BannerComment(Accessor &styler, Sci_Position line) {
     if (line < 0 || styler.LineStart(line) >= styler.Length()) return 0;
     const Sci_Position start = CommentStart(styler, line);
     const Sci_Position end = styler.LineEnd(line);
     if (!styler.Match(start, "/*")) return 0;
-    Sci_Position marker = start + 2;
-    while (marker < end && horizontal_space(styler.SafeGetCharAt(marker))) ++marker;
-    const char first = styler.SafeGetCharAt(marker);
-    if (marker >= end || (first != '#' && first != '=')) return 0;
 
     const std::string text = styler.GetRange(start, end);
     const char *body = text.data();
     size_t length = text.size();
     if (!sas_block_comment_body(&body, &length)) return 0;
-    if (first == '=')
-        return length >= 3 && std::string_view(body, length).find_first_not_of('=') ==
-            std::string_view::npos ? SectionBorder : 0;
+    if (length >= 3 && body[0] == '=' &&
+        std::string_view(body, length).find_first_not_of('=') == std::string_view::npos)
+        return SectionBorder;
     const size_t level = sas_hash_level(body, length);
-    return level < length ? static_cast<int>(level) : 0;
+    return level && level < length ? static_cast<int>(level) : PlainBlockComment;
 }
 
 static bool IsSectionStyle(int style) {
     return style >= SCE_SAS_SECTION_HEADING && style <= SCE_SAS_SECTION_HEADING_6;
 }
 
-static int SectionLevel(Accessor &styler, Sci_Position line) {
-    const int section = SectionComment(styler, line);
-    if (section != SectionBorder) return section;
+static int BannerStyle(Accessor &styler, Sci_Position line, Sci_Position &informationEnd) {
+    if (line <= informationEnd) return SCE_SAS_PROJECT_INFORMATION;
+    const int section = BannerComment(styler, line);
+    if (section > 0) return SCE_SAS_SECTION_HEADING + section - 1;
+    if (section != SectionBorder) return SCE_SAS_DEFAULT;
 
-    const int next = SectionComment(styler, line + 1);
-    if (next > 0 && SectionComment(styler, line + 2) == SectionBorder) return next;
+    const int next = BannerComment(styler, line + 1);
+    if (next > 0 && BannerComment(styler, line + 2) == SectionBorder)
+        return SCE_SAS_SECTION_HEADING + next - 1;
 
-    const int previous = SectionComment(styler, line - 1);
+    const int previous = BannerComment(styler, line - 1);
     // Only accept a lower border if the upper one was lexed as SAS, not as
     // text inside a multiline comment, quotation, or inline data record.
-    if (previous > 0 && SectionComment(styler, line - 2) == SectionBorder &&
-        IsSectionStyle(styler.BufferStyleAt(CommentStart(styler, line - 2)))) return previous;
-    return 0;
+    if (previous > 0 && BannerComment(styler, line - 2) == SectionBorder &&
+        IsSectionStyle(styler.BufferStyleAt(CommentStart(styler, line - 2))))
+        return SCE_SAS_SECTION_HEADING + previous - 1;
+
+    if (next == PlainBlockComment && BannerComment(styler, line + 2) == PlainBlockComment) {
+        Sci_Position bottom = line + 3;
+        int kind = BannerComment(styler, bottom);
+        while (kind == PlainBlockComment) kind = BannerComment(styler, ++bottom);
+        if (kind == SectionBorder) {
+            // A shared border belongs to the explicit section heading.
+            const bool startsHeading = BannerComment(styler, bottom + 1) > 0 &&
+                BannerComment(styler, bottom + 2) == SectionBorder;
+            informationEnd = bottom - startsHeading;
+            return SCE_SAS_PROJECT_INFORMATION;
+        }
+    }
+    return SCE_SAS_DEFAULT;
+}
+
+static bool IsBannerNeighbour(Accessor &styler, Sci_Position line) {
+    const Sci_Position start = styler.LineStart(line);
+    return start < styler.Length() && (styler.StyleAt(start) == SCE_SAS_PROJECT_INFORMATION ||
+        BannerComment(styler, line) != 0);
 }
 
 static Sci_Position SASEndWithSectionBorders(Accessor &styler, Sci_Position end) {
@@ -180,10 +200,14 @@ static void ColouriseSASDoc(Sci_PositionU startPos, Sci_Position length, int ini
     CharacterSet setWordStart(CharacterSet::setAlpha, "_", 0x80, true);
     CharacterSet setWord(CharacterSet::setAlphaNum, "._", 0x80, true);
 
-    // A heading or border edit can restyle either of the two adjacent lines
-    // in its banner. Replay multiline macro calls and headers to recover their argument context.
-    const Sci_Position end = SASEndWithSectionBorders(styler, startPos + length);
+    // Revisit the whole adjacent comment run so editing a border or an interior
+    // line removes stale fills and recognises newly completed information blocks.
+    Sci_Position endLine = styler.GetLine(startPos + length - 1) + 3;
+    while (IsBannerNeighbour(styler, endLine)) ++endLine;
+    const Sci_Position end = styler.LineStart(endLine);
     Sci_Position firstLine = std::max<Sci_Position>(0, styler.GetLine(startPos) - 2);
+    while (firstLine && IsBannerNeighbour(styler, firstLine - 1)) --firstLine;
+    // Replay multiline macro calls and headers to recover their argument context.
     while (firstLine && (styler.GetLineState(firstLine - 1) & (NrstrContinues | MacroContextContinues))) --firstLine;
     const Sci_PositionU lineStart = styler.LineStart(firstLine);
     length = end - lineStart;
@@ -205,13 +229,15 @@ static void ColouriseSASDoc(Sci_PositionU startPos, Sci_Position length, int ini
     Sci_PositionU macroHeaderDepth = 0;
     Sci_PositionU nrstrDepth = 0;
     Sci_PositionU referenceEnd = 0;
+    Sci_Position informationEnd = -1;
     StyleContext sc(startPos, length, initStyle, styler);
     bool lineHasNonCommentChar = false;
     bool identifierAtStatementStart = false;
     for (; sc.More(); sc.Forward()) {
         if (sc.atLineStart) {
             lineHasNonCommentChar = false;
-            if (IsSectionStyle(sc.state)) sc.SetState(SCE_SAS_DEFAULT);
+            if (IsSectionStyle(sc.state) || sc.state == SCE_SAS_PROJECT_INFORMATION)
+                sc.SetState(SCE_SAS_DEFAULT);
             if (dataDelimiter) {
                 if (EndsInlineData(sc, styler, dataDelimiter)) dataDelimiter = 0;
                 sc.SetState(SCE_SAS_DEFAULT);
@@ -222,8 +248,8 @@ static void ColouriseSASDoc(Sci_PositionU startPos, Sci_Position length, int ini
             }
             if (sc.state == SCE_SAS_DEFAULT && !nrstrDepth) {
                 // Keep one style through indentation, trailing whitespace and the line ending.
-                const int level = SectionLevel(styler, sc.currentLine);
-                if (level) sc.SetState(SCE_SAS_SECTION_HEADING + level - 1);
+                const int style = BannerStyle(styler, sc.currentLine, informationEnd);
+                if (style != SCE_SAS_DEFAULT) sc.SetState(style);
             }
         }
 

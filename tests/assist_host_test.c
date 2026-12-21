@@ -278,6 +278,13 @@ int main(void) {
     buffer_text("x='it''s';"); caret = anchor = 5; type("'"); check(!strcmp(text, "x='it'''s';"), "manual quote in existing string is not swallowed");
     buffer_text("/* comment "); type("("); check(!strcmp(text, "/* comment ("), "no pair inserted inside block comment");
     buffer_text("run"); type("\r"); check(!strcmp(text, "run;\n"), "Enter inserts safe semicolon");
+    buffer_text(""); type("DATA TEMPDAT.DATASET_ADSL_DM"); baseline = groups;
+    type("\r");
+    check(!strcmp(text, "DATA TEMPDAT.DATASET_ADSL_DM;\n    \nRUN;") &&
+          caret == strlen("DATA TEMPDAT.DATASET_ADSL_DM;\n    "),
+          "Enter terminates a typed DATA header and places the caret inside the step");
+    check(groups == baseline + 1 && !depth && !strcmp(undo_text, "DATA TEMPDAT.DATASET_ADSL_DM"),
+          "DATA terminator and newline are one undo action");
     buffer_text(""); type("%TFL_SECTION(TYPE=TABLE, LEVEL=1, START=1)"); baseline = groups;
     type("\r"); check(!strcmp(text, "%TFL_SECTION(TYPE=TABLE, LEVEL=1, START=1);\n") && caret == strlen(text),
         "Enter terminates a manually typed standalone macro invocation");
@@ -438,6 +445,8 @@ int main(void) {
           SendDlgItemMessageW(settings, 330, CB_SETCURSEL, 0, 0); SendMessageW(settings, WM_COMMAND, 332, 0);
           buffer_text("%CAT(x)"); type("\r"); check(!strcmp(text, "%CAT(x)\n"), "Smart semicolon Off disables macro terminators");
           buffer_text("%include fmtref / encoding='utf-8'"); type("\r"); check(!strcmp(text, "%include fmtref / encoding='utf-8'\n"), "Smart semicolon Off also disables INCLUDE terminators");
+          buffer_text("DATA TEMPDAT.DATASET_ADSL_DM"); type("\r");
+          check(!strcmp(text, "DATA TEMPDAT.DATASET_ADSL_DM\n"), "Smart semicolon Off leaves the DATA header as typed");
           SendDlgItemMessageW(settings, 330, CB_SETCURSEL, 1, 0); SendMessageW(settings, WM_COMMAND, 332, 0); }
     }
     buffer_text("%let output=abc;\n%put &output;"); caret = anchor = strlen(text) - 2; sa_assist_definition(); check(jump_line == 0, "macro variable definition navigation"); sa_assist_references(); check(SendDlgItemMessageW(panel, 203, LB_GETCOUNT, 0, 0) == 2, "definition and reference results");

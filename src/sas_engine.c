@@ -764,6 +764,34 @@ static int standalone_statement_start(const SaDoc *d, int first) {
             (d->blocks[b].close < 0 || d->blocks[b].close >= first)) return 0;
     return 1;
 }
+
+static int data_header_block(const SaDoc *d, size_t start, size_t end, size_t pos, int last) {
+    static const char *const body_statements[] = {
+        "SET", "MERGE", "UPDATE", "MODIFY", "INPUT", "INFILE", "LENGTH", "ATTRIB",
+        "FORMAT", "INFORMAT", "LABEL", "RETAIN", "ARRAY", "IF", "SELECT", "DO",
+        "WHERE", "KEEP", "DROP", "RENAME", "BY", "OUTPUT", "DATALINES", "DATALINES4",
+        "CARDS", "CARDS4", "RUN", "QUIT"
+    };
+    int first = sa_token_at(d, start), name, next, block;
+    if (!sa_token_is(d, first, "data") || d->incomplete || last <= first ||
+        d->tokens[last].end != end || !at_line_end(d, pos) || !standalone_statement_start(d, first)) return -1;
+    name = next_code(d, first);
+    if (!name_word(d, last) || (name != last && !(name + 2 == last && qualified_name(d, name)))) return -1;
+
+    next = next_code(d, last);
+    if (sa_token_is(d, next, ";") || qualified_name(d, next)) return -1;
+    /* A subsequent dataset name or option list may still belong to the header.
+       When there is existing code, require a recognisable body or step boundary. */
+    if (!empty_step(d, next, pos)) {
+        int body = name_word(d, next) && sa_token_is(d, next_code(d, next), "=");
+        for (size_t i = 0; !body && i < sizeof(body_statements) / sizeof(body_statements[0]); ++i)
+            body = sa_token_is(d, next, body_statements[i]);
+        if (!body) return -1;
+    }
+    block = sa_block_at(d, end);
+    return block >= 0 && d->blocks[block].kind == SA_STEP && d->blocks[block].open == first ? block : -1;
+}
+
 static int include_quoted_value(const SaDoc *d, int t) {
     return t >= 0 && t < d->nt && d->tokens[t].kind == SA_STRING && d->tokens[t].closed &&
         d->tokens[t].end - d->tokens[t].start > 2 &&
@@ -872,6 +900,10 @@ int sa_enter(const SaDoc *d, size_t pos, const char *eol, SaIndent settings, int
     if (semicolon && !semi && end > i) semi = include_needs_semicolon(d, end, pos);
     if (semicolon && !semi && end > i) semi = macro_call_needs_semicolon(d, end, pos);
     for (j = 0; j < d->nt; ++j) if (d->tokens[j].end <= end && d->tokens[j].start >= i && d->tokens[j].kind < SA_STRING) t = j;
+    if (semicolon && !semi) {
+        b = data_header_block(d, i, end, pos, t);
+        semi = b >= 0;
+    }
     if (structure && t > 0 && d->tokens[t].end == end && d->tokens[t].kind == SA_WORD &&
         d->tokens[t - 1].start == i && d->tokens[t - 1].statement_entry && sa_token_is(d, t - 1, "PROC") &&
         empty_step(d, next_code(d, t), pos)) {
@@ -889,7 +921,7 @@ int sa_enter(const SaDoc *d, size_t pos, const char *eol, SaIndent settings, int
             if (!depth) semi = 1;
         }
     }
-    if (t >= 0 && sa_token_is(d, t, ";")) {
+    if (b < 0 && sa_token_is(d, t, ";")) {
         for (j = 0; j < d->nb; ++j) {
             int k = d->blocks[j].kind;
             int first_semi = d->blocks[j].open;
@@ -899,16 +931,16 @@ int sa_enter(const SaDoc *d, size_t pos, const char *eol, SaIndent settings, int
             if (d->blocks[j].close >= 0 && d->blocks[j].close < t) continue;
             b = j;
         }
-        if (b >= 0) {
-            SaBlock *v = &d->blocks[b]; extra = 1;
-            if (v->kind == SA_STEP || v->kind == SA_PROC) {
-                if (copy_line_indent(d, d->tokens[v->open].start, indent, sizeof(indent)) == (size_t)-1) return 0;
-                if (structure) strcpy(close, step_closer(d, v, t, pos));
-            } else if (structure && v->close < 0) {
-                if (v->kind == SA_MACRO) sprintf(close, "%%MEND %s;", v->name);
-                else if (v->kind == SA_MDO) strcpy(close, "%END;");
-                else if (v->kind == SA_DO || v->kind == SA_SELECT) strcpy(close, "END;");
-            }
+    }
+    if (b >= 0) {
+        const SaBlock *v = &d->blocks[b]; extra = 1;
+        if (v->kind == SA_STEP || v->kind == SA_PROC) {
+            if (copy_line_indent(d, d->tokens[v->open].start, indent, sizeof(indent)) == (size_t)-1) return 0;
+            if (structure) strcpy(close, step_closer(d, v, t, pos));
+        } else if (structure && v->close < 0) {
+            if (v->kind == SA_MACRO) sprintf(close, "%%MEND %s;", v->name);
+            else if (v->kind == SA_MDO) strcpy(close, "%END;");
+            else if (v->kind == SA_DO || v->kind == SA_SELECT) strcpy(close, "END;");
         }
     }
     if (!valid_indent(settings)) return 0;

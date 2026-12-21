@@ -40,6 +40,7 @@ Update-EditorSource $lexerHeader '#define SCE_SAS_STATEMENT 15' @'
 #define SCE_SAS_SECTION_HEADING_4 20
 #define SCE_SAS_SECTION_HEADING_5 21
 #define SCE_SAS_SECTION_HEADING_6 22
+#define SCE_SAS_PROJECT_INFORMATION 23
 '@
 $editorSource = Join-Path $upstream 'PowerEditor/src'
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'SasDetachedTab.h') -Destination $editorSource -Force
@@ -134,6 +135,24 @@ Update-EditorSource $settingsSource @'
 			_sessionPath = _userPath; // reset session path
 			if (SasDetachedTab::isDetached(_nppPath, _userPath))
 				_userPluginConfDir = _userPath + L"\\plugins\\Config";
+'@
+Update-EditorSource $settingsSource @'
+					NppXml::Element p_cloneElement = NppXml::insertEndChild(mapUserLexers[modelLexerName], wordsStyleFromModel);
+
+					// if using the default colors, need to override fgColor and bgColor
+					if (useDefaultColors)
+'@ @'
+					NppXml::Element p_cloneElement = NppXml::insertEndChild(mapUserLexers[modelLexerName], wordsStyleFromModel);
+
+					if (std::strcmp(modelLexerName, "sas") == 0 && modelWordsStyleID == std::to_string(SCE_SAS_PROJECT_INFORMATION))
+					{
+						// Keep the information fill distinct when adding it to a saved theme.
+						const int bg = hexStrVal(defaultBgColor.c_str());
+						const bool dark = bg >= 0 && 299 * ((bg >> 16) & 255) +
+							587 * ((bg >> 8) & 255) + 114 * (bg & 255) < 128000;
+						NppXml::setAttribute(p_cloneElement, "bgColor", dark ? "8DDCC9" : "C0EEE2");
+					}
+					else if (useDefaultColors)
 '@
 
 $saveGuard = 'if (buf->isReadOnly()) //cannot save if readonly in Notepad++ or in Windows'
@@ -389,8 +408,12 @@ Update-EditorSource $viewSource @'
 			applySyntaxColors(id, style, dark ? darkHeadingText : lightHeadingText,
 				dark ? darkHeadings[level] : lightHeadings[level]);
 		}
+		if (!sas || !sas->findByID(SCE_SAS_PROJECT_INFORMATION))
+			applySyntaxColors(SCE_SAS_PROJECT_INFORMATION, nullptr, RGB(18, 53, 41),
+				dark ? RGB(141, 220, 201) : RGB(192, 238, 226));
+		execute(SCI_STYLESETEOLFILLED, SCE_SAS_PROJECT_INFORMATION, true);
 		// Keep italics on comments while honoring the palette and global override for bold.
-		for (int style = SCE_SAS_DEFAULT; style <= SCE_SAS_SECTION_HEADING_6; ++style)
+		for (int style = SCE_SAS_DEFAULT; style <= SCE_SAS_PROJECT_INFORMATION; ++style)
 		{
 			const bool comment = style == SCE_SAS_COMMENT || style == SCE_SAS_COMMENTLINE ||
 				style == SCE_SAS_COMMENTBLOCK || style >= SCE_SAS_SECTION_HEADING;

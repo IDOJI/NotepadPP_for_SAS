@@ -26,6 +26,7 @@ function Set-SasStyles($Document, [bool]$Dark, [string]$Background, [switch]$Dee
     }
     $addedStyles = [ordered]@{ '16' = 'MACRO REFERENCE'; '17' = 'SECTION HEADING' }
     foreach ($level in 2..6) { $addedStyles[[string](16 + $level)] = "SECTION HEADING $level" }
+    $addedStyles['23'] = 'PROJECT INFORMATION'
     foreach ($id in $addedStyles.Keys) {
         $style = $lexer.SelectSingleNode("WordsStyle[@styleID='$id']")
         if (!$style) { $style = $lexer.AppendChild($Document.CreateElement('WordsStyle')) }
@@ -33,7 +34,10 @@ function Set-SasStyles($Document, [bool]$Dark, [string]$Background, [switch]$Dee
         $style.SetAttribute('styleID', $id)
         $style.SetAttribute('fontName', '')
         $style.SetAttribute('fontSize', '')
-        if ([int]$id -ge 17) {
+        if ($id -eq '23') {
+            $style.SetAttribute('fgColor', '123529')
+            $style.SetAttribute('bgColor', $(if ($Dark) { '8DDCC9' } else { 'C0EEE2' }))
+        } elseif ([int]$id -ge 17) {
             $style.SetAttribute('fgColor', $headingText)
             $style.SetAttribute('bgColor', $headingBackgrounds[[int]$id - 17])
         } else { $style.SetAttribute('bgColor', $Background) }
@@ -42,7 +46,7 @@ function Set-SasStyles($Document, [bool]$Dark, [string]$Background, [switch]$Dee
     foreach ($style in $lexer.SelectNodes('WordsStyle')) {
         $id = [int]$style.GetAttribute('styleID')
         if ($colors.ContainsKey($id)) { $style.SetAttribute('fgColor', $colors[$id]) }
-        $style.SetAttribute('fontStyle', $(if ($id -in 1, 2, 3 -or ($id -ge 17 -and $id -le 22)) { '2' } else { '0' }))
+        $style.SetAttribute('fontStyle', $(if ($id -in 1, 2, 3 -or ($id -ge 17 -and $id -le 23)) { '2' } else { '0' }))
     }
 }
 
