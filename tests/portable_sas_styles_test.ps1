@@ -149,16 +149,16 @@ Assert-HeadingLineStyle ($headingLine + 2) 18
 Assert-HeadingLineStyle ($headingLine + 3) 19
 $project = Get-TokenPosition '/* Project: PK summary */'
 $projectLine = [SasStyleProbe]::SendMessage($view, 2166, $project, 0).ToInt32()
-$projectTop = [SasStyleProbe]::SendMessage($view, 2167, ($projectLine - 1), 0).ToInt32()
+$projectTop = [SasStyleProbe]::SendMessage($view, 2167, ($projectLine - 2), 0).ToInt32()
 $projectBottom = [SasStyleProbe]::SendMessage($view, 2167, ($projectLine + 3), 0).ToInt32()
-foreach ($line in ($projectLine - 1)..($projectLine + 3)) { Assert-HeadingLineStyle $line 23 }
+foreach ($line in ($projectLine - 2)..($projectLine + 3)) { Assert-HeadingLineStyle $line 23 }
 $projectBorderLength = '/* ============================ */'.Length
 $changed = $projectBottom + 5
 [SasStyleProbe]::SendMessage($view, 2078, 0, 0) | Out-Null # SCI_BEGINUNDOACTION
 try {
     [SasStyleProbe]::SendMessage($view, 2645, $changed, ($projectBorderLength - $shortBorder.Length)) | Out-Null
     [SasStyleProbe]::SendMessage($view, 4003, $changed, ($changed + 1)) | Out-Null
-    Assert-TokenStyle 3 @('/* Project: PK summary */', '/* Owner: 통계 팀 */', '/* Output: analysis tables */')
+    Assert-TokenStyle 3 @('/* */', '/* Project: PK summary */', '/* Owner: 통계 팀 */', '/* Output: analysis tables */')
     foreach ($position in $projectTop, $projectBottom) {
         if ([SasStyleProbe]::SendMessage($view, 2010, $position, 0).ToInt32() -ne 3) {
             throw 'A broken project information block must clear the highlight from both borders.'
@@ -169,7 +169,7 @@ try {
     [SasStyleProbe]::SendMessage($view, 2176, 0, 0) | Out-Null # SCI_UNDO
 }
 [SasStyleProbe]::SendMessage($view, 4003, $changed, ($changed + 1)) | Out-Null
-foreach ($line in ($projectLine - 1)..($projectLine + 3)) { Assert-HeadingLineStyle $line 23 }
+foreach ($line in ($projectLine - 2)..($projectLine + 3)) { Assert-HeadingLineStyle $line 23 }
 Assert-TokenStyle 7 @('"방문 일자"')
 Assert-TokenStyle 4 @('0')
 Assert-TokenStyle 13 @('abs')
