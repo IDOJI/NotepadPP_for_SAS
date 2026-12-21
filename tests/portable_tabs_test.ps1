@@ -5,6 +5,7 @@ param(
     [switch]$SectionTypingOnly
 )
 $ErrorActionPreference = 'Stop'
+$pinLimit = 10
 $editorPath = Join-Path $CacheDirectory 'notepad++.exe'
 $palettes = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../themes/SASThemes.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 $styleCheck = Join-Path $PSScriptRoot 'portable_sas_styles_test.ps1'
@@ -931,7 +932,6 @@ function Assert-TemplateTabs([IntPtr]$Window) {
 
 # The real outline controls must list open tabs and store only local paths.
 function Assert-FileNavigation([IntPtr]$Window) {
-    $pinLimit = 10
     $panel = [WorkspaceProbe]::FindOutline($Window)
     $plus = [WorkspaceProbe]::GetDlgItem($panel, 176)
     $pins = [WorkspaceProbe]::GetDlgItem($panel, 177)
@@ -1177,12 +1177,17 @@ function Assert-PinsRestored([IntPtr]$Window) {
     $pins = [WorkspaceProbe]::GetDlgItem($panel,177)
     $count = [WorkspaceProbe]::SendMessage($pins, 0x018B, 0, 0).ToInt32()
     $text = [Text.StringBuilder]::new(8192)
-    [WorkspaceProbe]::ReadText($pins, 0x0189, 0, $text) | Out-Null
-    if ($count -ne 5 -or !$text.ToString().Contains($second)) { throw 'The pinned paths did not survive restart.' }
-    $text.Clear() | Out-Null
-    [WorkspaceProbe]::ReadText($pins, 0x0189, 1, $text) | Out-Null
-    if (!$text.ToString().Contains('변경한 SAS 파일.sas')) { throw 'The changed shortcut did not survive restart.' }
-    Write-Host 'Five local SAS paths restored after a normal restart.'
+    if ($count -ne $pinLimit) { throw "Expected $pinLimit pinned paths after restart and found $count." }
+    $expectedPaths = @($second, (Join-Path $fixture.FullName '변경한 SAS 파일.sas'))
+    $expectedPaths += 3..$pinLimit | ForEach-Object { Join-Path $fixture.FullName "Pinned $_.sas" }
+    for ($row = 0; $row -lt $expectedPaths.Count; $row++) {
+        $text.Clear() | Out-Null
+        [WorkspaceProbe]::ReadText($pins, 0x0189, $row, $text) | Out-Null
+        if (!$text.ToString().Contains($expectedPaths[$row])) {
+            throw "Pinned path at row $row did not survive restart: $($expectedPaths[$row])"
+        }
+    }
+    Write-Host "$pinLimit local SAS paths restored after a normal restart."
 }
 
 Start-Process -FilePath $Launcher -ArgumentList ('"' + $first + '"')
