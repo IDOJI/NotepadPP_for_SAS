@@ -9,7 +9,7 @@
 #include <wctype.h>
 #include "sas_files.h"
 
-#define PIN_LIMIT 5
+#define PIN_LIMIT 10
 #define PIN_PATH_CAP 4096
 #define PIN_HEX_CAP (PIN_PATH_CAP * 4)
 #define LIST_SUBCLASS 9

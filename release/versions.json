@@ -2,6 +2,13 @@
   "product": "Notepad++ for SAS Portable (Windows x64)",
   "versions": [
     {
+      "version": "3.13",
+      "date": "2026-12-21",
+      "changes": [
+        "Raise the Windows sidebar's Pinned SAS files limit from five to ten for both the plus button and drag and drop. Existing pins carry over."
+      ]
+    },
+    {
       "version": "3.12",
       "date": "2026-12-20",
       "changes": [

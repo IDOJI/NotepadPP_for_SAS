@@ -931,6 +931,7 @@ function Assert-TemplateTabs([IntPtr]$Window) {
 
 # The real outline controls must list open tabs and store only local paths.
 function Assert-FileNavigation([IntPtr]$Window) {
+    $pinLimit = 10
     $panel = [WorkspaceProbe]::FindOutline($Window)
     $plus = [WorkspaceProbe]::GetDlgItem($panel, 176)
     $pins = [WorkspaceProbe]::GetDlgItem($panel, 177)
@@ -1033,16 +1034,16 @@ function Assert-FileNavigation([IntPtr]$Window) {
     if ([WorkspaceProbe]::FindDialog($Window, 'Pin a SAS file') -ne $d) { throw 'A duplicate path was accepted.' }
     [WorkspaceProbe]::SendMessage($d, 0x0111, 2, 0) | Out-Null
     Wait-Rows $pins 1
-    foreach ($number in 2..5) {
+    foreach ($number in 2..$pinLimit) {
         $path = Join-Path $fixture.FullName "Pinned $number.sas"
         [IO.File]::WriteAllText($path, "/* # Test */", [Text.UTF8Encoding]::new($false))
         $d = Open-PinDialog
         Enter-Pin $d $path
         Wait-Rows $pins $number
     }
-    if ([WorkspaceProbe]::IsWindowEnabled($plus)) { throw 'The sixth pin was not prevented.' }
+    if ([WorkspaceProbe]::IsWindowEnabled($plus)) { throw 'The + button stayed enabled after 10 pins.' }
     [WorkspaceProbe]::DragListRow($Window, $open, (Wait-OpenRow $first), $pinHeader)
-    Wait-Rows $pins 5
+    Wait-Rows $pins $pinLimit
     $hash = (Get-FileHash -LiteralPath $second).Hash
     Click-Row $pins 0
     if ((Wait-ForDocument $second).MainWindowHandle -ne $Window) { throw 'Pinned file did not open in the current editor.' }
@@ -1090,26 +1091,29 @@ function Assert-FileNavigation([IntPtr]$Window) {
     Choose-Context 1 1
     $d = Wait-Dialog 'Pin a SAS file'
     Enter-Pin $d $newPath
-    Wait-Rows $pins 5
+    Wait-Rows $pins $pinLimit
     $deadline = [DateTime]::UtcNow.AddSeconds(5)
     while (!(Row-Text $pins 1).Contains($newPath)) {
         if ([DateTime]::UtcNow -ge $deadline) { throw 'The path was not updated.' }
         Start-Sleep -Milliseconds 20
     }
     Choose-Context 1 2
-    Wait-Rows $pins 4
+    Wait-Rows $pins ($pinLimit - 1)
     if ((Get-FileHash -LiteralPath $oldPath).Hash -ne $oldHash -or
         (Get-FileHash -LiteralPath $newPath).Hash -ne $newHash -or
         ![WorkspaceProbe]::IsWindowEnabled($plus)) { throw 'Unpin changed a source file or did not free a slot.' }
     $d = Open-PinDialog
     Enter-Pin $d $newPath
-    Wait-Rows $pins 5
+    Wait-Rows $pins $pinLimit
     Write-Host 'Native context menu passed: show path, change path, cancel, unpin without deleting, and reuse the freed slot.'
     # Read the local settings independently. ASCII UTF-16 code units also protect
     # the Korean path when the Windows system code page cannot represent it.
     $ini = Get-Content -LiteralPath (Join-Path $CacheDirectory 'plugins/config/SASOutline.ini') -Raw
     $expected = -join ($second.ToCharArray() | ForEach-Object { '{0:X4}' -f [int]$_ })
     if ($ini -notmatch [regex]::Escape("File1=$expected")) { throw 'The shortcut did not persist in the local settings.' }
+    $lastPath = Join-Path $fixture.FullName "Pinned $pinLimit.sas"
+    $expected = -join ($lastPath.ToCharArray() | ForEach-Object { '{0:X4}' -f [int]$_ })
+    if ($ini -notmatch [regex]::Escape("File$pinLimit=$expected")) { throw 'The tenth shortcut did not persist in the local settings.' }
     $openHeader = [WorkspaceProbe]::GetDlgItem($panel,178)
     [WorkspaceProbe]::SendMessage($pinHeader, 0x00F5, 0, 0) | Out-Null
     [WorkspaceProbe]::SendMessage($openHeader, 0x00F5, 0, 0) | Out-Null
@@ -1120,7 +1124,7 @@ function Assert-FileNavigation([IntPtr]$Window) {
     }
     [WorkspaceProbe]::SendMessage($pinHeader, 0x00F5, 0, 0) | Out-Null
     [WorkspaceProbe]::SendMessage($openHeader, 0x00F5, 0, 0) | Out-Null
-    Write-Host 'File navigation passed: drag to pin a Unicode path, invalid/duplicate rejection, five-pin limit, one-click open, active tab switch and local persistence.'
+    Write-Host 'File navigation passed: drag to pin a Unicode path, invalid and duplicate rejection, 10-file limit, one-click open, active tab switch and local persistence.'
 }
 function Assert-NavigationTheme([IntPtr]$Window, [string]$Name) {
     $panel = [WorkspaceProbe]::FindOutline($Window)
