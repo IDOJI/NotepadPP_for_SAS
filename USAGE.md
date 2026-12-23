@@ -40,6 +40,8 @@ These headings nest below the preceding level-one section. Thin branches in the 
 
 Outline headings default to 15 points. Choose **⋯ > Outline Font Size** to change the size. Windows keeps the saved size when you update. Right-click a heading to rename/delete it, exclude it from Expand All, or copy its complete code block including descendants.
 
+Hold **Shift** while turning the mouse wheel to scroll long headings or pinned file paths horizontally. Turning the wheel up moves left, and turning it down moves right.
+
 Type part of a heading in **Find a section** to see matching titles in document order, including titles inside collapsed branches. The results area is empty when there are no matches. Press **Enter** in the search field to select the next result or click a result to jump to its code. Clear the field or press **Esc** to restore the hierarchy and its fold state. Clear the search to drag sections or use the fold controls.
 
 In the minimal workspace, drag a hash subsection (`##` through `######`) to the top or bottom edge of a same-level row to move it before or after that section. Its descendants move with it. Press **Ctrl+Z** to undo the move.
@@ -79,6 +81,8 @@ Levels 4–6 follow the same rule. Use a heading's arrow to expand or collapse j
 
 The top of the outline contains **Pinned SAS files** and **Open files**. Click **+**, paste the full drive path of an existing `.sas` file, and choose **Register**. You can pin up to 10 files. Click a shortcut or press **Enter** to open the original file in the editor. Right-click a shortcut to change its path, show its full path, or unpin it; unpinning never deletes the file. Duplicate paths and invalid or non-SAS files are rejected. If a pinned path becomes unavailable, its shortcut stays registered and the row is highlighted in red until the file is accessible again or you correct the path. Shortcuts are retained in the local SASOutline settings across sessions and portable upgrades.
 
+**Pinned SAS files** sorts automatically by file name, regardless of capitalization. Numbers sort by value, so `Report 9.sas` appears before `Report 10.sas`. For matching names, the full path determines the order.
+
 The **Open files** list shows the current number of tabs and highlights the active file; click a row to activate that tab. Long file names and paths are horizontally scrollable, with the file name first. If both editor views are open, L/R identifies the view. Click either section header to collapse its list and reclaim outline space. The normal horizontal tab strip remains available.
 
 To pin an open `.sas` file, drag its row from **Open files** onto the **Pinned SAS files** heading or the list below it. The heading also accepts drops when the list is empty or collapsed. A successful drop opens the pinned list and leaves the current editor tab in place. The same limit of 10 files and duplicate checks apply. Press **Esc** to cancel a drag.
@@ -101,13 +105,16 @@ Select adjacent `%LET name = value;` lines or named arguments inside a macro cal
 
 On Windows, the default **Smart semicolon** setting adds `;` when you press **Enter** at the end of a complete single-line `%PUT`, `%LET`, `LIBNAME libref "path"`, `FILENAME fileref "path"`, or `ODS RTF CLOSE` statement. For `FILENAME`, the optional `DISK` keyword can precede the quoted path. Select **Off** in **Settings** to disable automatic semicolons.
 
-The setting also completes a `DATA` header with one plain dataset name, such as `DATA TEMPDAT.DATASET_ADSL_DM`. Enter adds the semicolon and starts an indented body line. In an empty step, structural completion adds `RUN;` below the caret.
+The setting also completes a `DATA` header with one dataset name, including names with macro references such as `DATA TEMPDAT.&TEMP_NAME.`. Enter adds the semicolon after the name and starts an indented body line. In an empty step, structural completion adds `RUN;` below the caret.
+
+Inside a DATA step, press **Enter** after `DROP VISIT` or `DROP(VISIT)` to produce `DROP VISIT;`. This applies to a single-line DROP statement. Dataset options such as `SET RAWDAT.DM(DROP=VISIT);` retain their own syntax.
 
 The same setting completes standalone macro calls, for example `%TFL_SECTION(TYPE=TABLE, LEVEL=1, START=1)` becomes `%TFL_SECTION(TYPE=TABLE, LEVEL=1, START=1);` when you press **Enter** after the closing parenthesis. Multiline calls are completed only after the outer closing parenthesis. Existing semicolons, macro functions such as `%SYSFUNC`, calls inside expressions, and unfinished argument lists are not changed. One Undo removes the inserted semicolon and newline together.
 
 It also completes `%INCLUDE` (or `%INC`) statements with quoted paths, file references, or aggregate file lists, including supported options such as `/ ENCODING="&FORMAT_ENCODING."` and `/ SOURCE2`. A continued `%INCLUDE` can be completed at the end of its last option. A missing source, unfinished option, unclosed quote, or existing semicolon is left unchanged.
 
 In a call such as `%CHECK_SUBJID(BASE=TEMP.ADSL_CT, DATA=RAW.PM, VISIT=1)`, all three argument names use the theme’s identifier style. The dataset names and numeric value keep their own colors.
+Custom macro arguments also use the theme’s dataset color for a standalone `libref.member` value, including values followed by dataset options such as `Y=TEMPDAT.DATASET_CT(DROP=VISIT)`. Caption arguments such as `TITLE` keep their text color.
 
 In a SAS file, type `%ma` and select **%MACRO** using the arrow keys and **Tab / Enter**, or click the candidate. On an otherwise empty line this inserts:
 

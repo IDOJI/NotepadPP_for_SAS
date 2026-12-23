@@ -94,6 +94,33 @@ static int macro_parameter_list(const SaDoc *d, int caller) {
     return 1;
 }
 
+/* Infer the dataset role for a whole macro argument, optionally followed by
+   dataset options. A qualified name embedded in an expression is ambiguous. */
+static int macro_dataset_argument(const SaDoc *d, int first, int last, int prev, int parameters) {
+    if (parameters <= 0 || last != first + 2 || !name_word(d, last) ||
+        d->tokens[first].end - d->tokens[first].start > 8 ||
+        d->tokens[last].end - d->tokens[last].start > 32) return 0;
+    if (!sa_token_is(d, prev, "(") && !sa_token_is(d, prev, ",")) {
+        int name = previous_code(d, prev);
+        if (!sa_token_is(d, prev, "=") || name < 0 || d->tokens[name].parameter_list != parameters) return 0;
+    }
+
+    int next = next_code(d, last);
+    if (sa_token_is(d, next, "(")) {
+        int option = next_code(d, next), depth = 1;
+        if (!name_word(d, option) || !sa_token_is(d, next_code(d, option), "=")) return 0;
+        while ((next = next_code(d, next)) < d->nt) {
+            if (sa_token_is(d, next, ";")) return 0;
+            if (sa_token_is(d, next, "(")) ++depth;
+            else if (sa_token_is(d, next, ")") && --depth == 0) {
+                next = next_code(d, next);
+                break;
+            }
+        }
+    }
+    return next == d->nt || sa_token_is(d, next, ",") || sa_token_is(d, next, ")");
+}
+
 /* Classify two-part names by where they occur, so the same prefix can be a
    library in FROM and a table alias in SELECT. Parenthesized queries have
    their own FROM list; commas in function arguments do not introduce tables. */
@@ -165,10 +192,13 @@ static void classify_references(SaDoc *d, int proc_sql) {
         }
         if (token->kind == SA_WORD && qualified_name(d, i) && !(token->start && d->text[token->start - 1] == '.')) {
             int role = SA_STYLE_DEFAULT;
+            int last = i + 2;
+            while (qualified_name(d, last)) last += 2;
             int option = sa_token_is(d, prev, "=") ? previous_code(d, prev) : -1;
             int dataset_option = option >= 0 && (sa_token_is(d, option, "DATA") ||
                 sa_token_is(d, option, "OUT") || sa_token_is(d, option, "BASE"));
-            if (dataset_option && (!sql || d->tokens[option].parameter_list)) {
+            if ((dataset_option && (!sql || d->tokens[option].parameter_list)) ||
+                (depth < level_count && macro_dataset_argument(d, i, last, prev, levels[depth].parameter_list))) {
                 role = SA_STYLE_DATASET;
             } else if (sql) {
                 int before = previous_code(d, prev);
@@ -181,8 +211,6 @@ static void classify_references(SaDoc *d, int proc_sql) {
             } else if (data_list && !depth) {
                 role = SA_STYLE_DATASET;
             }
-            int last = i + 2;
-            while (qualified_name(d, last)) last += 2;
             if (role == SA_STYLE_COLUMN && sa_token_is(d, next_code(d, last), "(")) role = SA_STYLE_DEFAULT;
             for (int part = i; part <= last; ++part) d->tokens[part].reference_style = role;
             i = last;
@@ -765,31 +793,113 @@ static int standalone_statement_start(const SaDoc *d, int first) {
     return 1;
 }
 
-static int data_header_block(const SaDoc *d, size_t start, size_t end, size_t pos, int last) {
+static int attached_token(const SaDoc *d, int t) {
+    return t > 0 && t < d->nt && d->tokens[t - 1].end == d->tokens[t].start;
+}
+
+/* A name part may concatenate literal text and macro references. Consume one
+   delimiter dot after each variable, leaving a second dot as a qualifier. */
+static int data_name_part_end(const SaDoc *d, int first) {
+    int t = first;
+    if (first >= d->nt) return -1;
+    do {
+        if (d->tokens[t].kind == SA_WORD && (t != first || name_word(d, t))) {
+            ++t;
+        } else {
+            int variable = t;
+            while (sa_token_is(d, variable, "&") && attached_token(d, variable + 1)) ++variable;
+            if (d->tokens[variable].kind != SA_VAR ||
+                isdigit((unsigned char)d->text[d->tokens[variable].start + 1])) break;
+            t = variable + 1;
+            if (attached_token(d, t) && sa_token_is(d, t, ".")) ++t;
+        }
+    } while (attached_token(d, t));
+    return t > first ? t - 1 : -1;
+}
+
+static int data_name_has_qualifier(const SaDoc *d, int part_end) {
+    return attached_token(d, part_end + 1) && sa_token_is(d, part_end + 1, ".");
+}
+
+static int data_body_starts(const SaDoc *d, int first) {
     static const char *const body_statements[] = {
         "SET", "MERGE", "UPDATE", "MODIFY", "INPUT", "INFILE", "LENGTH", "ATTRIB",
         "FORMAT", "INFORMAT", "LABEL", "RETAIN", "ARRAY", "IF", "SELECT", "DO",
         "WHERE", "KEEP", "DROP", "RENAME", "BY", "OUTPUT", "DATALINES", "DATALINES4",
         "CARDS", "CARDS4", "RUN", "QUIT"
     };
-    int first = sa_token_at(d, start), name, next, block;
+    int arg = next_code(d, first);
+    if ((name_word(d, first) && sa_token_is(d, arg, "=")) ||
+        (sa_token_is(d, first, "call") && name_word(d, arg) && sa_token_is(d, next_code(d, arg), "("))) return 1;
+    for (size_t i = 0; i < sizeof(body_statements) / sizeof(body_statements[0]); ++i)
+        if (sa_token_is(d, first, body_statements[i])) return 1;
+    return 0;
+}
+
+static int data_header_block(const SaDoc *d, size_t start, size_t end, size_t pos, int last) {
+    int first = sa_token_at(d, start), name_end, next, block;
     if (!sa_token_is(d, first, "data") || d->incomplete || last <= first ||
         d->tokens[last].end != end || !at_line_end(d, pos) || !standalone_statement_start(d, first)) return -1;
-    name = next_code(d, first);
-    if (!name_word(d, last) || (name != last && !(name + 2 == last && qualified_name(d, name)))) return -1;
+    name_end = data_name_part_end(d, next_code(d, first));
+    if (data_name_has_qualifier(d, name_end)) {
+        if (!attached_token(d, name_end + 2)) return -1;
+        name_end = data_name_part_end(d, name_end + 2);
+    }
+    if (name_end != last) return -1;
 
     next = next_code(d, last);
-    if (sa_token_is(d, next, ";") || qualified_name(d, next)) return -1;
+    if (sa_token_is(d, next, ";")) return -1;
+    /* These macro statements do not emit a dataset name. Look past them for
+       the next SAS statement before deciding whether the header continues. */
+    while (sa_token_is(d, next, "%let") || sa_token_is(d, next, "%put") ||
+        sa_token_is(d, next, "%local") || sa_token_is(d, next, "%global")) {
+        do { next = next_code(d, next); } while (next < d->nt && !sa_token_is(d, next, ";"));
+        if (next == d->nt) return -1;
+        next = next_code(d, next);
+    }
+    if (sa_token_is(d, next, ";") || data_name_has_qualifier(d, data_name_part_end(d, next))) return -1;
     /* A subsequent dataset name or option list may still belong to the header.
        When there is existing code, require a recognisable body or step boundary. */
-    if (!empty_step(d, next, pos)) {
-        int body = name_word(d, next) && sa_token_is(d, next_code(d, next), "=");
-        for (size_t i = 0; !body && i < sizeof(body_statements) / sizeof(body_statements[0]); ++i)
-            body = sa_token_is(d, next, body_statements[i]);
-        if (!body) return -1;
-    }
+    if (!empty_step(d, next, pos) && !data_body_starts(d, next)) return -1;
     block = sa_block_at(d, end);
     return block >= 0 && d->blocks[block].kind == SA_STEP && d->blocks[block].open == first ? block : -1;
+}
+
+static int drop_needs_semicolon(const SaDoc *d, int first, int last, size_t end, size_t pos, int *open_paren) {
+    if (!sa_token_is(d, first, "drop") || d->incomplete || last <= first || d->tokens[last].end != end ||
+        !at_line_end(d, pos) || !standalone_statement_start(d, first) || sa_token_is(d, next_code(d, last), ";")) return 0;
+    int block = sa_block_at(d, d->tokens[first].start);
+    while (block >= 0 && d->blocks[block].kind != SA_STEP) {
+        if (d->blocks[block].kind == SA_PROC || d->blocks[block].kind == SA_MACRO) return 0;
+        block = d->blocks[block].parent;
+    }
+    if (block < 0) return 0;
+
+    int arg = next_code(d, first);
+    int wrapped = arg == first + 1 && sa_token_is(d, arg, "(") && sa_token_is(d, last, ")");
+    int limit = wrapped ? last : last + 1;
+    int t = wrapped ? next_code(d, arg) : arg;
+    if (t >= limit) return 0;
+    while (t < limit) {
+        int name = data_name_part_end(d, t);
+        if (name < t || name >= limit) return 0;
+        t = next_code(d, name);
+        if (t >= limit) break;
+        if (sa_token_is(d, t, ":")) {
+            t = next_code(d, t);
+        } else if (sa_token_is(d, t, "-")) {
+            t = next_code(d, t);
+            if (sa_token_is(d, t, "-")) t = next_code(d, t);
+            else if ((sa_token_is(d, t, "numeric") || sa_token_is(d, t, "character")) &&
+                sa_token_is(d, next_code(d, t), "-")) t = next_code(d, next_code(d, t));
+            name = data_name_part_end(d, t);
+            if (name < t || name >= limit) return 0;
+            t = next_code(d, name);
+        }
+    }
+    if (wrapped) *open_paren = arg;
+    else if (!empty_step(d, t, pos) && !data_body_starts(d, t)) return 0;
+    return 1;
 }
 
 static int include_quoted_value(const SaDoc *d, int t) {
@@ -889,7 +999,7 @@ static int macro_call_needs_semicolon(const SaDoc *d, size_t end, size_t pos) {
     return 0;
 }
 int sa_enter(const SaDoc *d, size_t pos, const char *eol, SaIndent settings, int structure, int semicolon, SaEdit *out) {
-    size_t end = pos, i; char indent[201], close[180] = "", *s; int t = -1, b = -1, semi = 0, extra = 0, j;
+    size_t end = pos, i; char indent[201], close[180] = "", *s; int t = -1, b = -1, semi = 0, extra = 0, j, drop_open = -1;
     memset(out, 0, sizeof(*out)); if (pos > d->length) return 0;
     i = copy_line_indent(d, pos, indent, sizeof(indent));
     if (i == (size_t)-1) return 0;
@@ -902,7 +1012,7 @@ int sa_enter(const SaDoc *d, size_t pos, const char *eol, SaIndent settings, int
     for (j = 0; j < d->nt; ++j) if (d->tokens[j].end <= end && d->tokens[j].start >= i && d->tokens[j].kind < SA_STRING) t = j;
     if (semicolon && !semi) {
         b = data_header_block(d, i, end, pos, t);
-        semi = b >= 0;
+        semi = b >= 0 || drop_needs_semicolon(d, sa_token_at(d, i), t, end, pos, &drop_open);
     }
     if (structure && t > 0 && d->tokens[t].end == end && d->tokens[t].kind == SA_WORD &&
         d->tokens[t - 1].start == i && d->tokens[t - 1].statement_entry && sa_token_is(d, t - 1, "PROC") &&
@@ -944,8 +1054,23 @@ int sa_enter(const SaDoc *d, size_t pos, const char *eol, SaIndent settings, int
         }
     }
     if (!valid_indent(settings)) return 0;
-    s = calloc(1, 2048); if (!s) return 0;
-    i = sprintf(s, "%s%s%s", semi ? ";" : "", eol, indent);
+    size_t args_start = 0, args_length = 0;
+    if (drop_open >= 0) {
+        args_start = d->tokens[drop_open].end;
+        size_t args_end = d->tokens[t].start;
+        while (args_start < args_end && white(d->text[args_start])) ++args_start;
+        while (args_end > args_start && white(d->text[args_end - 1])) --args_end;
+        args_length = args_end - args_start;
+    }
+    s = calloc(1, 2048 + args_length); if (!s) return 0;
+    i = 0;
+    if (drop_open >= 0) {
+        s[i++] = ' ';
+        memcpy(s + i, d->text + args_start, args_length);
+        i += args_length;
+        out->replace_before = pos - d->tokens[drop_open - 1].end;
+    }
+    i += sprintf(s + i, "%s%s%s", semi ? ";" : "", eol, indent);
     if (extra) i += write_indent_step(s + i, indent, settings);
     out->caret = i;
     if (*close) i += sprintf(s + i, "%s%s%s", eol, indent, close);

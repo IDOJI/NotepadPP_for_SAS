@@ -16,6 +16,7 @@
 #include "sas_shortcuts.h"
 #include "sas_workspace.h"
 #include "sas_files.h"
+#include "sas_scroll.h"
 #include "sas_templates.h"
 
 #define REFRESH_TIMER 1
@@ -112,6 +113,7 @@ static HWND dock_button;
 static HFONT ui_font, outline_font;
 static HWND marker_column;
 static int marker_width=18;
+static int tree_wheel_remainder;
 static WNDPROC original_tree_proc;
 static int font_size = DEFAULT_OUTLINE_FONT_SIZE;
 static SASOutlineOptions parse_options = {4, 4};
@@ -656,6 +658,7 @@ static LRESULT CALLBACK marker_column_proc(HWND hwnd,UINT msg,WPARAM wp,LPARAM l
     if(msg==WM_PAINT) {PAINTSTRUCT paint;HDC dc=BeginPaint(hwnd,&paint);paint_marker_column(dc);EndPaint(hwnd,&paint);return 0;}
     if(msg==WM_PRINTCLIENT) {paint_marker_column((HDC)wp);return 0;}
     if(msg==WM_ERASEBKGND) return 1;
+    if(msg==WM_MOUSEWHEEL && tree && sas_shift_wheel(tree,wp,&tree_wheel_remainder,1)) return 0;
     return DefWindowProcW(hwnd,msg,wp,lp);
 }
 
@@ -963,6 +966,7 @@ static LRESULT tree_action(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 }
 
 static LRESULT CALLBACK tree_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg == WM_MOUSEWHEEL && sas_shift_wheel(hwnd, wp, &tree_wheel_remainder, 1)) return 0;
     /* Native selection/EnsureVisible can reveal a long label horizontally,
        including a delayed mouse-selection timer. Keep the user's offset;
        direct scrollbar and horizontal-wheel messages remain native. */
@@ -2120,6 +2124,7 @@ static INT_PTR CALLBACK panel_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             4, 48, 240, 400, hwnd, (HMENU)TREE_ID, instance, NULL);
         SendMessageW(status_label, WM_SETFONT, (WPARAM)(ui_font ? ui_font : GetStockObject(DEFAULT_GUI_FONT)), TRUE);
         SendMessageW(font_label, WM_SETFONT, (WPARAM)ui_font, TRUE);
+        tree_wheel_remainder = 0;
         original_tree_proc = (WNDPROC)SetWindowLongPtrW(tree, GWLP_WNDPROC, (LONG_PTR)tree_proc);
         SendMessageW(tree,TVM_SETUNICODEFORMAT,TRUE,0);
         sa_assist_init(npp, instance, hwnd, tree, settings_path);

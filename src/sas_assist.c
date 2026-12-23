@@ -1045,6 +1045,42 @@ static int wrap_hash_heading(HWND v) {
     return 1;
 }
 
+static int paired_delimiter(HWND v, size_t pos, char delimiter) {
+    if (pair_view == v && pair_doc == buffer())
+        for (int i = pair_count - 1; i >= 0; --i)
+            if (pair_positions[i] == pos && pair_chars[i] == delimiter) return i;
+    return -1;
+}
+
+static int complete_line_break(HWND v, size_t pos, int direct) {
+    SaEdit edit;
+    if (!(opt[OPT_INDENT] || opt[OPT_STRUCTURE] || semi_mode)) return 0;
+    const char *newline = eol(v);
+    size_t end = pos;
+    int before_pair = semi_mode && pos < doc.length && doc.text[pos] == ')' && paired_delimiter(v, pos, ')') >= 0;
+    if (direct || before_pair) {
+        LRESULT line = SendMessageW(v, SCI_LINEFROMPOSITION, pos, 0);
+        LRESULT first = SendMessageW(v, SCI_GETLINEINDENTPOSITION, line, 0);
+        int token = first < 0 ? -1 : sa_token_at(&doc, (size_t)first);
+        int drop = sa_token_is(&doc, token, "DROP");
+        if (direct && (!semi_mode || (!drop && !sa_token_is(&doc, token, "DATA")))) return 0;
+        if (drop && before_pair) ++end;
+    }
+    if (!sa_enter(&doc, end, newline, indent_settings(v), opt[OPT_STRUCTURE], semi_mode, &edit)) return 0;
+    if (!edit.replace_before && (end != pos || (direct && edit.text[0] != ';'))) { sa_edit_free(&edit); return 0; }
+    if (!opt[OPT_INDENT] && !opt[OPT_STRUCTURE]) {
+        char *break_start = strpbrk(edit.text, "\r\n");
+        if (break_start) {
+            char *break_end = break_start + strlen(newline);
+            *break_end = 0;
+            edit.caret = (size_t)(break_end - edit.text);
+        }
+    }
+    insert_edit(v, end - edit.replace_before, end, &edit, 1);
+    sa_edit_free(&edit);
+    return 1;
+}
+
 static LRESULT CALLBACK editor_proc(HWND v, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR subclass_id, DWORD_PTR ref) {
     int handled = 0, vi = v == host.second_view, key_input = 0;
     UINT native_msg = msg; WPARAM native_wp = wp;
@@ -1083,6 +1119,8 @@ static LRESULT CALLBACK editor_proc(HWND v, UINT msg, WPARAM wp, LPARAM lp, UINT
         }
     }
     if (!busy && v == active() && initialized) {
+        const int line_break = msg == SCI_NEWLINE || (msg == WM_CHAR && wp == '\r' &&
+            !(GetKeyState(VK_CONTROL) & 0x8000) && !(GetKeyState(VK_MENU) & 0x8000));
         if ((msg == WM_CHAR || msg == WM_UNICHAR) && wp == ' ' && wrap_hash_heading(v)) return 0;
         if (msg == WM_LBUTTONDOWN && (wp & MK_CONTROL) && sas()) {
             LRESULT p = SendMessageW(v, SCI_POSITIONFROMPOINTCLOSE, (short)LOWORD(lp), (short)HIWORD(lp));
@@ -1090,9 +1128,7 @@ static LRESULT CALLBACK editor_proc(HWND v, UINT msg, WPARAM wp, LPARAM lp, UINT
         }
         if (msg == WM_KEYDOWN && wp == VK_ESCAPE) { stop_count = 0; completion_view = NULL; }
         if (key_input) flush_completion(v);
-        if ((msg == SCI_NEWLINE || (msg == WM_CHAR && wp == '\r' &&
-            !(GetKeyState(VK_CONTROL) & 0x8000) && !(GetKeyState(VK_MENU) & 0x8000))) &&
-            (comment_separator(v) || finish_section_comment(v))) {
+        if (line_break && (comment_separator(v) || finish_section_comment(v))) {
             if (key_input) suppressed_char[vi] = wp;
             return 0;
         }
@@ -1107,7 +1143,8 @@ static LRESULT CALLBACK editor_proc(HWND v, UINT msg, WPARAM wp, LPARAM lp, UINT
                 else SendMessageW(v, SCI_SETSEL, stop_start[stop_index], stop_end[stop_index]); suppressed_char[vi] = wp; return 0;
             }
         }
-        if (msg == WM_CHAR && editable(v) && (wp == '(' || wp == ')' || wp == '\'' || wp == '"' || key_input) && analyze()) {
+        if ((line_break || (msg == WM_CHAR && (wp == '(' || wp == ')' || wp == '\'' || wp == '"' || key_input))) &&
+            editable(v) && analyze()) {
             size_t p = (size_t)SendMessageW(v, SCI_GETCURRENTPOS, 0, 0), q = (size_t)SendMessageW(v, SCI_GETANCHOR, 0, 0), a = p < q ? p : q, b = p > q ? p : q;
             int context = sa_context(&doc, p); SaEdit edit;
             if (p <= doc.length && a <= b && b <= doc.length) {
@@ -1117,15 +1154,11 @@ static LRESULT CALLBACK editor_proc(HWND v, UINT msg, WPARAM wp, LPARAM lp, UINT
                         if (*name == '%') handled = expand_keyword(v, name, s, z);
                         else { copy_indent(s, indent); if (sa_snippet(name, eol(v), indent, indent_settings(v), &edit)) { insert_edit(v, s, z, &edit, 1); sa_edit_free(&edit); handled = 1; } }
                     }
-                } else if (wp == '\r' && a == b && (opt[OPT_INDENT] || opt[OPT_STRUCTURE] || semi_mode)) {
-                    if (sa_enter(&doc, p, eol(v), indent_settings(v), opt[OPT_STRUCTURE], semi_mode, &edit)) {
-                        if (!opt[OPT_INDENT] && !opt[OPT_STRUCTURE]) { int semi = edit.text[0] == ';'; sprintf(edit.text, "%s%s", semi ? ";" : "", eol(v)); edit.caret = strlen(edit.text); }
-                        insert_edit(v, p, p, &edit, 1); sa_edit_free(&edit); handled = 1;
-                    }
+                } else if (line_break && a == b) {
+                    handled = complete_line_break(v, p, !key_input);
                 } else if (a == b && p < doc.length && doc.text[p] == (char)wp &&
                     ((wp == ')' && opt[OPT_PAIR] && !context) || ((wp == '\'' || wp == '"') && opt[OPT_QUOTES] && context == SA_STRING))) {
-                    int n;
-                    for (n = pair_count - 1; n >= 0; --n) if (pair_view == v && pair_doc == buffer() && pair_positions[n] == p && pair_chars[n] == (char)wp) break;
+                    int n = paired_delimiter(v, p, (char)wp);
                     if (wp == ')' || n >= 0) { SendMessageW(v, SCI_SETSEL, p + 1, p + 1); handled = 1; if (n >= 0) { pair_positions[n] = pair_positions[--pair_count]; pair_chars[n] = pair_chars[pair_count]; } }
                 } else if (!context && ((wp == '(' && opt[OPT_PAIR]) || ((wp == '\'' || wp == '"') && opt[OPT_QUOTES]))) {
                     char *paired = malloc(b - a + 3); if (paired) {

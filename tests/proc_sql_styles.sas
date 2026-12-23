@@ -95,6 +95,18 @@ data TEMP.flags;
 run;
 
 %CHECK_SUBJID(BASE=TEMP.ADSL_CT, DATA=RAW.PM, VISIT=1);
+/* ## Left Join */
+%LEFT_JOIN(
+    X   = TEMPDAT.DATASET_DM,
+    Y   = TEMPDAT.DATASET_EN,
+    BY  = SUBJID,
+    OUT = TEMPDAT.DATASET_DM_EN
+);
+%JOIN_WITH_OPTIONS(
+    X /* left input */ = TMPDATA.LEFT_IN(DROP=VISIT),
+    BY %* join keys;
+        = SUBJECT_ID
+);
 %check_nested(label="a,b", value=%inner(where=2),
               DaTa /* input */ = work.followup);
 %TABLE_SETUP(

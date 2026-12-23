@@ -28,7 +28,12 @@ typedef struct {
     SaDiagnostic *diagnostics; int nd, cd;
     int incomplete, lines;
 } SaDoc;
-typedef struct { char *text; size_t starts[SA_MAX_PARAMS], ends[SA_MAX_PARAMS]; int count; size_t caret; } SaEdit;
+typedef struct {
+    char *text;
+    size_t starts[SA_MAX_PARAMS], ends[SA_MAX_PARAMS];
+    int count;
+    size_t caret, replace_before; /* Bytes before the insertion position that the edit replaces. */
+} SaEdit;
 int sa_parse(const char *text, size_t length, SaDoc *doc);
 /* Lex a statement-aligned slice without building outlines, symbols or diagnostics for blocks. */
 int sa_lex_references(const char *text, size_t length, int proc_sql, SaDoc *doc);

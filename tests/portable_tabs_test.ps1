@@ -12,6 +12,7 @@ $styleCheck = Join-Path $PSScriptRoot 'portable_sas_styles_test.ps1'
 $fixture = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid()))
 $first = Join-Path $fixture.FullName 'first document.sas'
 $second = Join-Path $fixture.FullName '두 번째 문서.sas'
+$replacementPin = Join-Path $fixture.FullName 'Zulu 변경한 SAS 파일.sas'
 $sqlAfterMacro = Join-Path $fixture.FullName 'SQL after macro.sas'
 [IO.File]::WriteAllText($sqlAfterMacro, '%CHECK_SUBJID(BASE=TEMP.ADSL_CT, DATA=RAW.PM, VISIT=1)', [Text.UTF8Encoding]::new($false))
 $markdown = Join-Path $fixture.FullName '한글 편집 노트.md'
@@ -979,6 +980,16 @@ function Assert-FileNavigation([IntPtr]$Window) {
         } while ([DateTime]::UtcNow -lt $deadline)
         throw "Expected an Open files row for $path."
     }
+    function Wait-PinRow([string]$path) {
+        $deadline = [DateTime]::UtcNow.AddSeconds(5)
+        do {
+            for ($row = 0; $row -lt (Count-Rows $pins); $row++) {
+                if ((Row-Text $pins $row).Contains($path)) { return $row }
+            }
+            Start-Sleep -Milliseconds 20
+        } while ([DateTime]::UtcNow -lt $deadline)
+        throw "Expected a Pinned SAS files row for $path."
+    }
     function Open-PinDialog {
         if (![WorkspaceProbe]::PostMessage($plus, 0x00F5, 0, 0)) { throw 'Could not click the + button.' }
         $deadline = [DateTime]::UtcNow.AddSeconds(5)
@@ -1042,18 +1053,27 @@ function Assert-FileNavigation([IntPtr]$Window) {
     if ([WorkspaceProbe]::FindDialog($Window, 'Pin a SAS file') -ne $d) { throw 'A duplicate path was accepted.' }
     [WorkspaceProbe]::SendMessage($d, 0x0111, 2, 0) | Out-Null
     Wait-Rows $pins 1
-    foreach ($number in 2..$pinLimit) {
+    $expectedCount = 1
+    $pinNumbers = @(($pinLimit - 1)..2) + @($pinLimit)
+    foreach ($number in $pinNumbers) {
         $path = Join-Path $fixture.FullName "Pinned $number.sas"
         [IO.File]::WriteAllText($path, "/* # Test */", [Text.UTF8Encoding]::new($false))
         $d = Open-PinDialog
         Enter-Pin $d $path
-        Wait-Rows $pins $number
+        $expectedCount++
+        Wait-Rows $pins $expectedCount
+    }
+    $previousRow = -1
+    foreach ($number in 2..$pinLimit) {
+        $row = Wait-PinRow (Join-Path $fixture.FullName "Pinned $number.sas")
+        if ($row -le $previousRow) { throw 'Pinned files were not sorted by filename with natural number order.' }
+        $previousRow = $row
     }
     if ([WorkspaceProbe]::IsWindowEnabled($plus)) { throw 'The + button stayed enabled after 10 pins.' }
     [WorkspaceProbe]::DragListRow($Window, $open, (Wait-OpenRow $first), $pinHeader)
     Wait-Rows $pins $pinLimit
     $hash = (Get-FileHash -LiteralPath $second).Hash
-    [WorkspaceProbe]::ClickListRow($Window, $pins, 0)
+    [WorkspaceProbe]::ClickListRow($Window, $pins, (Wait-PinRow $second))
     if ((Wait-ForDocument $second).MainWindowHandle -ne $Window) { throw 'Pinned file did not open in the current editor.' }
     $firstRow = Wait-OpenRow $first
     $active = [WorkspaceProbe]::SendMessage($open, 0x0188, 0, 0).ToInt32()
@@ -1065,10 +1085,11 @@ function Assert-FileNavigation([IntPtr]$Window) {
     # Exercise the native context menu itself, not only the storage helpers.
     $oldPath = Join-Path $fixture.FullName 'Pinned 2.sas'
     $oldHash = (Get-FileHash -LiteralPath $oldPath).Hash
-    $newPath = Join-Path $fixture.FullName '변경한 SAS 파일.sas'
+    $newPath = $replacementPin
     [IO.File]::WriteAllText($newPath, '/* # Changed shortcut */', [Text.UTF8Encoding]::new($false))
     $newHash = (Get-FileHash -LiteralPath $newPath).Hash
-    Choose-Context 1 0
+    $oldRow = Wait-PinRow $oldPath
+    Choose-Context $oldRow 0
     $d = Wait-Dialog 'Pinned SAS file'
     $deadline = [DateTime]::UtcNow.AddSeconds(5)
     do {
@@ -1087,7 +1108,7 @@ function Assert-FileNavigation([IntPtr]$Window) {
         if ([DateTime]::UtcNow -ge $deadline) { throw "Show full path did not dismiss: $([WorkspaceProbe]::VisibleWindows($Window))" }
         Start-Sleep -Milliseconds 20
     }
-    Choose-Context 1 1
+    Choose-Context $oldRow 1
     $d = Wait-Dialog 'Pin a SAS file'
     $field = [WorkspaceProbe]::GetDlgItem($d, 180)
     $pathText = [Text.StringBuilder]::new(8192)
@@ -1095,17 +1116,16 @@ function Assert-FileNavigation([IntPtr]$Window) {
     if ($pathText.ToString() -cne $oldPath) { throw 'Change path did not prefill the existing shortcut.' }
     [WorkspaceProbe]::SendText($field, 0x000C, 0, $newPath) | Out-Null
     [WorkspaceProbe]::SendMessage($d, 0x0111, 2, 0) | Out-Null
-    if (!(Row-Text $pins 1).Contains($oldPath)) { throw 'Cancel changed the registered path.' }
-    Choose-Context 1 1
+    if (!(Row-Text $pins $oldRow).Contains($oldPath)) { throw 'Cancel changed the registered path.' }
+    Choose-Context $oldRow 1
     $d = Wait-Dialog 'Pin a SAS file'
     Enter-Pin $d $newPath
     Wait-Rows $pins $pinLimit
-    $deadline = [DateTime]::UtcNow.AddSeconds(5)
-    while (!(Row-Text $pins 1).Contains($newPath)) {
-        if ([DateTime]::UtcNow -ge $deadline) { throw 'The path was not updated.' }
-        Start-Sleep -Milliseconds 20
+    $newRow = Wait-PinRow $newPath
+    if ($newRow -le (Wait-PinRow (Join-Path $fixture.FullName "Pinned $pinLimit.sas"))) {
+        throw 'Changing a pin path did not move it into the new alphabetical position.'
     }
-    Choose-Context 1 2
+    Choose-Context $newRow 2
     Wait-Rows $pins ($pinLimit - 1)
     if ((Get-FileHash -LiteralPath $oldPath).Hash -ne $oldHash -or
         (Get-FileHash -LiteralPath $newPath).Hash -ne $newHash -or
@@ -1186,16 +1206,19 @@ function Assert-PinsRestored([IntPtr]$Window) {
     $count = [WorkspaceProbe]::SendMessage($pins, 0x018B, 0, 0).ToInt32()
     $text = [Text.StringBuilder]::new(8192)
     if ($count -ne $pinLimit) { throw "Expected $pinLimit pinned paths after restart and found $count." }
-    $expectedPaths = @($second, (Join-Path $fixture.FullName '변경한 SAS 파일.sas'))
-    $expectedPaths += 3..$pinLimit | ForEach-Object { Join-Path $fixture.FullName "Pinned $_.sas" }
-    for ($row = 0; $row -lt $expectedPaths.Count; $row++) {
+    $expectedPaths = @(3..$pinLimit | ForEach-Object { Join-Path $fixture.FullName "Pinned $_.sas" }) + @($replacementPin)
+    $restored = 0
+    for ($row = 0; $row -lt $count; $row++) {
         $text.Clear() | Out-Null
         [WorkspaceProbe]::ReadText($pins, 0x0189, $row, $text) | Out-Null
-        if (!$text.ToString().Contains($expectedPaths[$row])) {
-            throw "Pinned path at row $row did not survive restart: $($expectedPaths[$row])"
+        if ($text.ToString().Contains($second)) { continue } # The Korean filename's position depends on the Windows locale.
+        if ($restored -ge $expectedPaths.Count -or !$text.ToString().Contains($expectedPaths[$restored])) {
+            throw "Unexpected pinned row after restart: $text"
         }
+        $restored++
     }
-    Write-Host "$pinLimit local SAS paths restored after a normal restart."
+    if ($restored -ne $expectedPaths.Count) { throw 'A sorted pinned filename was missing after restart.' }
+    Write-Host "$pinLimit local SAS paths restored in filename order after a normal restart."
 }
 
 Start-Process -FilePath $Launcher -ArgumentList ('"' + $first + '"')

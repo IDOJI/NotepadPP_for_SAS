@@ -285,6 +285,41 @@ int main(void) {
           "Enter terminates a typed DATA header and places the caret inside the step");
     check(groups == baseline + 1 && !depth && !strcmp(undo_text, "DATA TEMPDAT.DATASET_ADSL_DM"),
           "DATA terminator and newline are one undo action");
+    buffer_text(""); type("DATA TEMPDAT.&TEMP_NAME."); baseline = groups;
+    type("\r");
+    check(!strcmp(text, "DATA TEMPDAT.&TEMP_NAME.;\n    \nRUN;") &&
+          caret == strlen("DATA TEMPDAT.&TEMP_NAME.;\n    "),
+          "Enter keeps the macro variable delimiter and completes the DATA step");
+    check(groups == baseline + 1 && !depth && !strcmp(undo_text, "DATA TEMPDAT.&TEMP_NAME."),
+          "the macro-based DATA header is restored by one undo");
+    buffer_text("DATA TEMPDAT.DATASET_ADSL_ENZ"); baseline = groups;
+    SendMessageW(view, SCI_NEWLINE, 0, 0);
+    check(!strcmp(text, "DATA TEMPDAT.DATASET_ADSL_ENZ;\n    \nRUN;") &&
+          caret == strlen("DATA TEMPDAT.DATASET_ADSL_ENZ;\n    "),
+          "the native newline command completes a DATA header and places the caret in its body");
+    check(groups == baseline + 1 && !depth, "native DATA completion is one undo action");
+    {
+        const char *prefix = "DATA TEMPDAT.DATASET_DM;\n    SET RAWDAT.DM;\n"
+            "    %RENAME_SUFFIX(DATA=RAWDAT.DM, EXCLUDE=VISIT, SUFFIX=_V1);\n    ";
+        char source[220], expected[220], before[220];
+        snprintf(source, sizeof(source), "%s\nRUN;", prefix);
+        snprintf(expected, sizeof(expected), "%sDROP VISIT;\n    \nRUN;", prefix);
+        snprintf(before, sizeof(before), "%sDROP(VISIT)\nRUN;", prefix);
+        buffer_text(source); caret = anchor = strlen(prefix); type("DROP(VISIT)"); baseline = groups;
+        type("\r");
+        check(!strcmp(text, expected) && caret == strlen(prefix) + strlen("DROP VISIT;\n    "),
+            "Enter completes the typed DROP statement before an existing RUN");
+        check(groups == baseline + 1 && !depth && !strcmp(undo_text, before),
+            "normalizing DROP, adding the semicolon and adding the newline are one undo action");
+        buffer_text(source); caret = anchor = strlen(prefix); type("DROP(VISIT");
+        check(!strcmp(text, before) && text[caret] == ')', "DROP's generated closing parenthesis is still at the caret");
+        type("\r"); check(!strcmp(text, expected), "Enter also completes DROP before its generated closing parenthesis");
+        buffer_text(before); caret = anchor = strlen(prefix) + strlen("DROP(VISIT)");
+        SendMessageW(view, SCI_NEWLINE, 0, 0);
+        check(!strcmp(text, expected), "the native newline command also completes DROP");
+        buffer_text("data x;\n    set raw.dm(drop=visit)"); type("\r");
+        check(!strcmp(text, "data x;\n    set raw.dm(drop=visit)\n    "), "data set options keep their original parentheses");
+    }
     buffer_text(""); type("%TFL_SECTION(TYPE=TABLE, LEVEL=1, START=1)"); baseline = groups;
     type("\r"); check(!strcmp(text, "%TFL_SECTION(TYPE=TABLE, LEVEL=1, START=1);\n") && caret == strlen(text),
         "Enter terminates a manually typed standalone macro invocation");
@@ -447,6 +482,8 @@ int main(void) {
           buffer_text("%include fmtref / encoding='utf-8'"); type("\r"); check(!strcmp(text, "%include fmtref / encoding='utf-8'\n"), "Smart semicolon Off also disables INCLUDE terminators");
           buffer_text("DATA TEMPDAT.DATASET_ADSL_DM"); type("\r");
           check(!strcmp(text, "DATA TEMPDAT.DATASET_ADSL_DM\n"), "Smart semicolon Off leaves the DATA header as typed");
+          buffer_text("data x;\n    drop(visit)"); type("\r");
+          check(!strcmp(text, "data x;\n    drop(visit)\n    "), "Smart semicolon Off leaves DROP as typed");
           SendDlgItemMessageW(settings, 330, CB_SETCURSEL, 1, 0); SendMessageW(settings, WM_COMMAND, 332, 0); }
     }
     buffer_text("%let output=abc;\n%put &output;"); caret = anchor = strlen(text) - 2; sa_assist_definition(); check(jump_line == 0, "macro variable definition navigation"); sa_assist_references(); check(SendDlgItemMessageW(panel, 203, LB_GETCOUNT, 0, 0) == 2, "definition and reference results");

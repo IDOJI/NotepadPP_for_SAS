@@ -47,6 +47,41 @@ static void macro_argument_styles(void) {
     }
     sa_free(&d);
 }
+static void macro_dataset_argument_styles(void) {
+    SaDoc d = parse("%LEFT_JOIN(\n"
+        "    X = TEMPDAT.DATASET_DM_EN,\n"
+        "    Y = TEMPDAT.DATASET_CT(DROP=VISIT),\n"
+        "    BY = SUBJID,\n"
+        "    OUT = TEMPDAT.DATASET_DM_EN_CT\n"
+        ");\n"
+        "%custom(other.input, arbitrary=foo.bar /* options */ (where=(a in (1,2)) keep=id),\n"
+        "    title=Plain.caption, note='Quoted.caption', raw=%NRSTR(Literal.caption),\n"
+        "    predicate=cond.column>0, calc=math.func(1), ver=V1.0, file=folder/file.sas,\n"
+        "    chain=one.two.three, extra=pre.fragment(drop=nom) suffix);\n"
+        "%macro custom(arg=demo.text); %mend;\n"
+        "proc sql; select %custom(source=raw.lookup), x.id from work.sql_table x; quit;\n"
+        "%unfinished(input=work.live");
+    const struct { const char *text; int role; } cases[] = {
+        {"TEMPDAT.DATASET_DM_EN", SA_STYLE_DATASET}, {"TEMPDAT.DATASET_CT", SA_STYLE_DATASET},
+        {"TEMPDAT.DATASET_DM_EN_CT", SA_STYLE_DATASET}, {"DROP=VISIT", SA_STYLE_DEFAULT},
+        {"SUBJID", SA_STYLE_DEFAULT}, {"other.input", SA_STYLE_DATASET}, {"foo.bar", SA_STYLE_DATASET},
+        {"Plain.caption", SA_STYLE_DEFAULT}, {"Quoted.caption", SA_STYLE_DEFAULT}, {"Literal.caption", SA_STYLE_DEFAULT},
+        {"cond.column", SA_STYLE_DEFAULT}, {"math.func", SA_STYLE_DEFAULT}, {"V1.0", SA_STYLE_DEFAULT},
+        {"file.sas", SA_STYLE_DEFAULT}, {"one.two.three", SA_STYLE_DEFAULT}, {"pre.fragment", SA_STYLE_DEFAULT},
+        {"demo.text", SA_STYLE_DEFAULT}, {"raw.lookup", SA_STYLE_DATASET}, {"x.id", SA_STYLE_COLUMN},
+        {"work.sql_table", SA_STYLE_DATASET}, {"work.live", SA_STYLE_DATASET}
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        const char *match = strstr(d.text, cases[i].text);
+        int covered = match != NULL;
+        for (size_t j = 0; covered && j < strlen(cases[i].text); ++j) {
+            int t = sa_token_at(&d, (size_t)(match - d.text) + j);
+            covered = t >= 0 && d.tokens[t].reference_style == cases[i].role;
+        }
+        check(covered, cases[i].text);
+    }
+    sa_free(&d);
+}
 static void macro_templates(void) {
     SaDoc d; SaEdit e; int i;
     const char *names[] = {"NAME", "DAT_TOTAL", "OX", "DAT", "DAT_AE", "DAT_OUTPUT", "GRP", "GRP_CONDITION", "VAR", "VAR_FORMAT", "VST", "VST_FORMAT", "VST_CONDITION", "PCT_CONDITION"};
@@ -156,6 +191,18 @@ static void statement_enter(void) {
         {"DATA TEMPDAT.DATASET_ADSL_DM", "\r\n    SET.SECOND;", "\r\n", 1},
         {"DATA TEMPDAT.DATASET_ADSL_DM", "\r\n    / view=WORK.RESULT;", "\r\n", 1},
         {"DATA TEMPDAT.DATASET_ADSL_DM (keep=", "", "\r\n", 1},
+        {"DATA TEMPDAT.&TEMP_NAME.", "", "\r\n", 0},
+        {"DATA TEMPDAT.&TEMP_NAME.", "\r\n;", "\r\n", 1},
+        {"DATA TEMPDAT.&TEMP_NAME.", "\r\n    (keep=subject);", "\r\n", 1},
+        {"DATA TEMPDAT.&TEMP_NAME.", "\r\n    SET.&SECOND.;", "\r\n", 1},
+        {"DATA TEMPDAT.&TEMP_NAME.", "\r\n    &SECOND.;", "\r\n", 1},
+        {"DATA TEMPDAT.&", "", "\r\n", 1},
+        {"DATA TEMPDAT.&1.", "", "\r\n", 1},
+        {"DATA &TARGET_LIB..", "", "\r\n", 1},
+        {"DATA &TARGET_LIB.. &TEMP_NAME.", "", "\r\n", 1},
+        {"DATA TEMPDAT.DATASET_ADSL_ENZ", "\r\n%LET GROUP=1;\r\n    SET work.source;\r\nRUN;", ";\r\n    ", 1},
+        {"DATA TEMPDAT.DATASET_ADSL_ENZ", "\r\n%LET OTHER=next;\r\n    WORK.SECOND;", "\r\n", 1},
+        {"DATA TEMPDAT.DATASET_ADSL_ENZ", "\r\n    CALL;", "\r\n", 1},
         {"PROC SORT\r\n    DATA=WORK.SOURCE", "", "\r\n    ", 1},
         {"x=(1;\r\n    DATA TEMPDAT.DATASET_ADSL_DM", "", "\r\n    ", 1},
         {"%INCLUDE FMTREF / ENCODING=\"&FORMAT_ENCODING.\"", "", ";\r\n", 1},
@@ -188,6 +235,11 @@ static void statement_enter(void) {
         {"/* %include fmtref", "", NULL, 1},
         {"x='%include fmtref", "", NULL, 1},
         {"data x; datalines;\r\n%include fmtref", "", NULL, 1},
+        {"DATA work.result;\r\n    DROP VISIT", "\r\nRUN;", ";\r\n    ", 1},
+        {"DATA work.result;\r\n    DROP visit1-visit3 old: &unused.", "", ";\r\n    ", 1},
+        {"DATA work.result;\r\n    DROP visit", "\r\n        extra;\r\nRUN;", "\r\n    ", 1},
+        {"DATA work.result;\r\n    DROP visit", "\r\n;\r\nRUN;", "\r\n    ", 1},
+        {"DATA work.result;\r\n    DROP visit", "", "\r\n    ", 0},
         {"%TFL_SECTION(TYPE=TABLE, LEVEL=1, START=1)", "", ";\r\n", 1},
         {"\t%tfl_section(TYPE=TABLE, LEVEL=1, START=1)", "", ";\r\n\t", 1},
         {"%DO_MOCK_UP()", "", ";\r\n", 1},
@@ -230,6 +282,46 @@ static void statement_enter(void) {
         int result = sa_enter(&d, strlen(cases[i].source), "\r\n", spaces4, 1, cases[i].mode, &edit);
         check(cases[i].edit ? result && !strcmp(edit.text, cases[i].edit) && edit.caret == strlen(edit.text) : !result,
             cases[i].source);
+        sa_edit_free(&edit);
+        sa_free(&d);
+    }
+}
+static void parenthesized_drop_enter(void) {
+    static const struct { const char *prefix, *suffix, *replacement; int mode; } cases[] = {
+        {"DATA TEMPDAT.DATASET_DM;\n    SET RAWDAT.DM;\n    %RENAME_SUFFIX(DATA=RAWDAT.DM);\n    DROP(VISIT)",
+            "\nRUN;", " VISIT;\n    ", 1},
+        {"data work.result;\n    do;\n        dRoP ( /* notes */ a b ) \t", "\n    end;\nrun;",
+            " /* notes */ a b;\n        ", 1},
+        {"data work.result;\n    drop(a1-a4 a--c &more.)", "", " a1-a4 a--c &more.;\n    ", 2},
+        {"data work.result;\n    drop(a)", "", NULL, 0},
+        {"data work.result;\n    drop(a)", "\n;", NULL, 1},
+        {"data work.result;\n    drop(a);", "", NULL, 1},
+        {"data work.result;\n    drop(a", ")", NULL, 1},
+        {"data work.result;\n    drop()", "", NULL, 1},
+        {"data work.result;\n    drop(a,b)", "", NULL, 1},
+        {"data work.result;\n    drop(a=1)", "", NULL, 1},
+        {"data work.result;\n    set raw.dm(drop=visit)", "", NULL, 1},
+        {"data work.result;\n    x=\n        drop(a)", "", NULL, 1},
+        {"data work.result;\n    %call(\n        drop(a)", "\n    );", NULL, 1},
+        {"proc sql;\n    drop(a)", "", NULL, 1},
+        {"proc datasets lib=work;\n    drop(a)", "", NULL, 1},
+        {"data work.result; run;\n    drop(a)", "", NULL, 1}
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        char source[256];
+        SaEdit edit;
+        snprintf(source, sizeof(source), "%s%s", cases[i].prefix, cases[i].suffix);
+        SaDoc d = parse(source);
+        size_t pos = strlen(cases[i].prefix);
+        int result = sa_enter(&d, pos, "\n", spaces4, 1, cases[i].mode, &edit);
+        if (cases[i].replacement) {
+            const char *args = strrchr(cases[i].prefix, '(');
+            while (args > cases[i].prefix && args[-1] == ' ') --args;
+            check(result && !strcmp(edit.text, cases[i].replacement) && edit.caret == strlen(edit.text) &&
+                edit.replace_before == pos - (size_t)(args - cases[i].prefix), cases[i].prefix);
+        } else {
+            check(!edit.replace_before && (!result || edit.text[0] != ';'), cases[i].prefix);
+        }
         sa_edit_free(&edit);
         sa_free(&d);
     }
@@ -489,6 +581,15 @@ static void enter_templates(void) {
         {"DATA TEMPDAT.DATASET_ADSL_DM|", ";\r\n    ", 0},
         {"  dAtA _NULL_|", ";\r\n    \r\n  RUN;", 1},
         {"DATA TEMPDAT.DATASET_ADSL_DM|\r\n    SET work.source;\r\nRUN;", ";\r\n    ", 1},
+        {"DATA TEMPDAT.DATASET_ADSL_ENZ|", ";\r\n    \r\nRUN;", 1},
+        {"DATA TEMPDAT.DATASET_ADSL_ENZ|\r\n    CALL MISSING(flag);\r\nRUN;", ";\r\n    ", 1},
+        {"DATA TEMPDAT.DATASET_ADSL_ENZ|\r\n%LET OTHER=next;\r\nPROC PRINT;", ";\r\n    ", 1},
+        {"DATA TEMPDAT.&TEMP_NAME.|", ";\r\n    \r\nRUN;", 1},
+        {"DATA TEMPDAT.&TEMP_NAME|", ";\r\n    ", 0},
+        {"DATA &TARGET_LIB..&TEMP_NAME.|\r\n    SET work.source;\r\nRUN;", ";\r\n    ", 1},
+        {"DATA WORK.ADSL_&POP._SUMMARY|", ";\r\n    ", 0},
+        {"DATA WORK.&&OUTPUT&i.|", ";\r\n    ", 0},
+        {"DATA &TEMP_NAME.|", ";\r\n    ", 0},
         {"DATA WORK.SAMPLE|\r\n    x=1;\r\nRUN;", ";\r\n    ", 1},
         {"proc means data=sample;|", "\r\n    \r\nRUN;", 1},
         {"proc datasets lib=work;|", "\r\n    \r\nQUIT;", 1},
@@ -519,6 +620,7 @@ int main(void) {
     const char *nested = "%macro CAT(a, b=mean(1,2), label='a,b', blank=);\r\n%let out=abc;\r\ndata result;\r\nif x then do;\r\nx=(1+2);\r\nend;\r\nrun;\r\nproc sql;\r\nselect * from result;\r\nquit;\r\n%do i=1 %to 3;\r\n%put &out;\r\n%end;\r\n%mend cat;";
     reference_slices();
     macro_argument_styles();
+    macro_dataset_argument_styles();
     {
         const char *program = "proc sql; %let label=LEFT(Text) DATA=work.literal; "
             "%let value=\n  V1.0 & 2.Demographics; "
@@ -547,6 +649,7 @@ int main(void) {
     macro_templates();
     comment_enter();
     statement_enter();
+    parenthesized_drop_enter();
     d = parse("proc sql; select LEFT /* gap */ (name), RIGHT(name), DM.id from t as DM LEFT JOIN q on t.id=q.id; "
         "quit; DM 'log; clear'; DM output \"clear\"; title 'LEFT(name)'; data x; x = obj.left(1); run;");
     {

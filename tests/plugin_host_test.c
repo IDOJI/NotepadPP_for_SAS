@@ -17,6 +17,7 @@
 #include "statement_banner_fixture.h"
 #include "two_line_banner_fixture.h"
 #include "../src/sas_assist.h"
+#include "../src/sas_files.h"
 
 #define FONT_SIZE_ID 101
 #define SECTION_MIN_ID 102
@@ -572,6 +573,46 @@ static void activate_selection(int keyboard)
     }
 }
 
+static void test_shift_wheel(void)
+{
+    static char document[4096];
+    static const wchar_t pin_title[] = L"A long pinned SAS program name and local file path that requires horizontal scrolling.sas";
+    HWND pins = GetDlgItem(captured_panel, SA_PIN_LIST);
+    size_t length = 0;
+    check(pins != NULL, "minimal workspace creates the pinned list");
+    if (!pins) return;
+    for (int i = 0; i < 20; ++i) {
+        length += (size_t)sprintf(document + length,
+            "/* # A long SAS section title that requires horizontal scrolling and remains visible while navigating row %d */\n", i);
+        if (i < 10) SendMessageW(pins, LB_ADDSTRING, 0, (LPARAM)pin_title);
+    }
+    source = document;
+    event(SCN_MODIFIED, SC_MOD_INSERTTEXT);
+    commands[0].function();
+    SendMessageW(pins, LB_SETHORIZONTALEXTENT, 650, 0);
+    for (int i = 0; i < 2; ++i) {
+        HWND list = i ? pins : captured_tree;
+        SetWindowPos(list, NULL, 0, 0, 225, 108, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        SendMessageW(list, WM_HSCROLL, SB_LEFT, 0);
+        SendMessageW(list, WM_VSCROLL, SB_TOP, 0);
+        int first = GetScrollPos(list, SB_VERT);
+        SendMessageW(list, WM_MOUSEWHEEL, MAKEWPARAM(MK_SHIFT, -60), 0);
+        check(GetScrollPos(list, SB_HORZ) == 0 && GetScrollPos(list, SB_VERT) == first,
+            i ? "pinned list accumulates a partial shifted wheel step" : "outline accumulates a partial shifted wheel step");
+        SendMessageW(list, WM_MOUSEWHEEL, MAKEWPARAM(MK_SHIFT, -60), 0);
+        int offset = GetScrollPos(list, SB_HORZ);
+        check(offset > 0 && GetScrollPos(list, SB_VERT) == first,
+            i ? "Shift-wheel moves the pinned list to the right without moving down" : "Shift-wheel moves outline headings to the right without moving down");
+        SendMessageW(list, WM_MOUSEWHEEL, MAKEWPARAM(0, -120), 0);
+        int scrolled = GetScrollPos(list, SB_VERT);
+        check(scrolled > first && GetScrollPos(list, SB_HORZ) == offset,
+            i ? "plain wheel scrolls the pinned list vertically" : "plain wheel scrolls the outline vertically");
+        SendMessageW(list, WM_MOUSEWHEEL, MAKEWPARAM(MK_SHIFT, 120), 0);
+        check(GetScrollPos(list, SB_HORZ) == 0 && GetScrollPos(list, SB_VERT) == scrolled,
+            i ? "reversing the shifted wheel moves the pinned list to the left" : "reversing the shifted wheel moves outline headings to the left");
+    }
+}
+
 static void test_minimal_drag(void)
 {
     const char *original = "/* # First */\n/* ### Skipped level */\n"
@@ -879,6 +920,7 @@ int main(int argc, char **argv)
         test_minimal_drag();
         test_minimal_nesting_disabled();
         test_subsection_depths();
+        test_shift_wheel();
         event(NPPN_SHUTDOWN, 0);
         goto unload_plugin;
     }

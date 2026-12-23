@@ -9,6 +9,7 @@
 #include <wchar.h>
 #include <wctype.h>
 #include "sas_files.h"
+#include "sas_scroll.h"
 
 #define PIN_LIMIT 10
 #define PIN_PATH_CAP 4096
@@ -21,8 +22,12 @@
 #define PIN_REMOVE 2
 #define FILE_PATH 3
 #define PIN_ERROR 181
+#ifndef SORT_DIGITSASNUMBERS
+#define SORT_DIGITSASNUMBERS 0x00000008
+#endif
 
 typedef struct { LRESULT buffer; int view; } DocRef;
+typedef int (WINAPI *CompareLocaleStrings)(LPCWSTR, DWORD, LPCWSTR, int, LPCWSTR, int, LPNLSVERSIONINFO, LPVOID, LPARAM);
 typedef struct {
     LONG references, ready;
     HWND list;
@@ -40,6 +45,8 @@ static int pin_unavailable[PIN_LIMIT];
 static PinCheck *pin_check;
 static DocRef *open_docs;
 static int open_count, pin_count, open_expanded = 1, pins_expanded = 1;
+static UINT pin_scroll_units = 1;
+static CompareLocaleStrings compare_locale_strings;
 static int edit_slot;
 static struct {
     DocRef doc;
@@ -209,7 +216,11 @@ static void set_extent(HWND list) {
     old = SelectObject(dc, ui_font ? ui_font : GetStockObject(DEFAULT_GUI_FONT));
     if (list == pins) {
         TEXTMETRICW metrics;
-        if (GetTextMetricsW(dc, &metrics)) SendMessageW(list, LB_SETITEMHEIGHT, 0, metrics.tmHeight);
+        if (GetTextMetricsW(dc, &metrics)) {
+            SendMessageW(list, LB_SETITEMHEIGHT, 0, metrics.tmHeight);
+            /* A single-column list box scrolls one pixel per line command. */
+            if (metrics.tmAveCharWidth > 0) pin_scroll_units = (UINT)metrics.tmAveCharWidth;
+        }
     }
     for (i = 0; i < count; ++i) {
         int n = (int)SendMessageW(list, LB_GETTEXTLEN, i, 0);
@@ -240,17 +251,43 @@ static int add_path_row(HWND list, const wchar_t *path, const wchar_t *prefix, L
     return index;
 }
 
+static int list_data(HWND list, int row) {
+    if (row < 0 || row >= SendMessageW(list, LB_GETCOUNT, 0, 0)) return -1;
+    return (int)SendMessageW(list, LB_GETITEMDATA, row, 0);
+}
+
+static int compare_pin_names(const void *left, const void *right) {
+    const wchar_t *a = pin_paths[*(const int *)left], *b = pin_paths[*(const int *)right];
+    int order = compare_locale_strings ? compare_locale_strings(NULL, NORM_IGNORECASE | SORT_DIGITSASNUMBERS,
+        base_name(a), -1, base_name(b), -1, NULL, NULL, 0) : 0;
+    if (order && order != CSTR_EQUAL) return order - CSTR_EQUAL;
+    if (!order) {
+        order = lstrcmpiW(base_name(a), base_name(b));
+        if (order) return order;
+    }
+    order = lstrcmpiW(a, b);
+    return order ? order : wcscmp(a, b);
+}
+
 static void refresh_pins(void) {
-    int i;
+    int slots[PIN_LIMIT], selected_row = -1;
+    int selected_slot = list_data(pins, (int)SendMessageW(pins, LB_GETCURSEL, 0, 0));
     wchar_t label[64];
     pin_count = 0;
+    /* Sort visible rows without changing the saved slots used by actions and status checks. */
+    for (int slot = 0; slot < PIN_LIMIT; ++slot)
+        if (pin_paths[slot][0]) slots[pin_count++] = slot;
+    qsort(slots, pin_count, sizeof(slots[0]), compare_pin_names);
     SendMessageW(pins, WM_SETREDRAW, FALSE, 0);
     SendMessageW(pins, LB_RESETCONTENT, 0, 0);
-    for (i = 0; i < PIN_LIMIT; ++i) if (pin_paths[i][0]) {
-        add_path_row(pins, pin_paths[i], L"", i); ++pin_count;
+    for (int i = 0; i < pin_count; ++i) {
+        int slot = slots[i];
+        int row = add_path_row(pins, pin_paths[slot], L"", slot);
+        if (slot == selected_slot) selected_row = row;
     }
     refresh_pin_status();
     set_extent(pins);
+    if (selected_row >= 0) SendMessageW(pins, LB_SETCURSEL, selected_row, 0);
     SendMessageW(pins, WM_SETREDRAW, TRUE, 0);
     InvalidateRect(pins, NULL, TRUE);
     wsprintfW(label, L"Pinned SAS files (%d/%d) %s", pin_count, PIN_LIMIT, pins_expanded ? L"▾" : L"▸");
@@ -309,11 +346,6 @@ void sas_files_refresh(void) {
     InvalidateRect(documents, NULL, TRUE);
     wsprintfW(title, L"Open files (%d) %s", open_count, open_expanded ? L"▾" : L"▸");
     SetWindowTextW(open_header, title);
-}
-
-static int list_data(HWND list, int row) {
-    if (row < 0 || row >= SendMessageW(list, LB_GETCOUNT, 0, 0)) return -1;
-    return (int)SendMessageW(list, LB_GETITEMDATA, row, 0);
 }
 
 static void activate_doc(DocRef doc) {
@@ -399,7 +431,8 @@ static void clear_pin_drag(int refresh) {
 }
 
 static LRESULT CALLBACK list_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR data) {
-    (void)id; (void)data;
+    (void)id;
+    if (msg == WM_MOUSEWHEEL && data && sas_shift_wheel(hwnd, wp, (int *)data, pin_scroll_units)) return 0;
     if (hwnd == pins && msg == PIN_STATUS_READY) {
         apply_pin_status();
         return 0;
@@ -521,15 +554,18 @@ static HWND control(const wchar_t *cls, const wchar_t *text, DWORD flags, int id
 }
 
 void sas_files_create(NppData host, HINSTANCE instance, HWND parent, HFONT font, const wchar_t *settings) {
+    static int pin_wheel_remainder;
     int i;
     npp = host; module = instance; owner = parent; ui_font = font; settings_path = settings;
+    compare_locale_strings = (CompareLocaleStrings)GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "CompareStringEx");
     header = control(L"BUTTON", L"Pinned SAS files", BS_OWNERDRAW, SA_PIN_HEADER);
     add = control(L"BUTTON", L"+", BS_OWNERDRAW, SA_PIN_ADD);
     pins = control(L"LISTBOX", L"", LBS_OWNERDRAWFIXED | LBS_HASSTRINGS | LBS_NOINTEGRALHEIGHT |
         LBS_NOTIFY | WS_VSCROLL | WS_HSCROLL | WS_BORDER, SA_PIN_LIST);
     open_header = control(L"BUTTON", L"Open files", BS_OWNERDRAW, SA_OPEN_HEADER);
     documents = control(L"LISTBOX", L"", LBS_NOINTEGRALHEIGHT | LBS_NOTIFY | WS_VSCROLL | WS_HSCROLL | WS_BORDER, SA_OPEN_LIST);
-    SetWindowSubclass(pins, list_proc, LIST_SUBCLASS, 0);
+    pin_wheel_remainder = 0;
+    SetWindowSubclass(pins, list_proc, LIST_SUBCLASS, (DWORD_PTR)&pin_wheel_remainder);
     SetWindowSubclass(documents, list_proc, LIST_SUBCLASS, 0);
     SetTimer(pins, PIN_STATUS_TIMER, PIN_STATUS_INTERVAL_MS, NULL);
     for (i = 0; i < PIN_LIMIT; ++i) {

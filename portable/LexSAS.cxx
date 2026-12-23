@@ -148,8 +148,7 @@ static bool LetTextBoundary(StyleContext &sc) {
         sc.ch == '\'' || sc.ch == '"' || sc.Match('/', '*');
 }
 
-// SAS permits variable names such as DIM and STRIP. A function call needs '('.
-static bool FunctionCallFollows(Accessor &styler, Sci_Position pos) {
+static bool CodeFollows(Accessor &styler, Sci_Position pos, char expected) {
     const Sci_Position end = styler.Length();
     while (pos < end) {
         if (IsASpace(styler.SafeGetCharAt(pos))) {
@@ -158,8 +157,12 @@ static bool FunctionCallFollows(Accessor &styler, Sci_Position pos) {
             pos += 2;
             while (pos < end && !styler.Match(pos, "*/")) ++pos;
             pos += 2;
+        } else if (styler.Match(pos, "%*")) {
+            pos += 2;
+            while (pos < end && styler.SafeGetCharAt(pos) != ';') ++pos;
+            ++pos;
         } else {
-            return styler.SafeGetCharAt(pos) == '(';
+            return styler.SafeGetCharAt(pos) == expected;
         }
     }
     return false;
@@ -295,7 +298,7 @@ static void ColouriseSASDoc(Sci_PositionU startPos, Sci_Position length, int ini
                 if (letContext == LetContext::Other && word == "%let") {
                     letContext = LetContext::Name;
                 } else if (letContext == LetContext::Value && !letCallDepth) {
-                    letCallPending = FunctionCallFollows(styler, sc.currentPos);
+                    letCallPending = CodeFollows(styler, sc.currentPos, '(');
                 }
                 const bool command = keywords.InList(s) || statements.InList(s) || word == "%inc";
                 const bool function = functionKeywords.InList(s);
@@ -333,9 +336,11 @@ static void ColouriseSASDoc(Sci_PositionU startPos, Sci_Position length, int ini
                     sc.GetCurrentLowered(s, sizeof(s));
                     const std::string_view word(s);
                     if (!macroArguments.empty() && macroArguments.back() == MacroArgument::First) {
-                        const bool caption = word == "name" || word == "title" || word == "label";
+                        // Keyword arguments use the identifier style, including names such as BY and X.
+                        const bool named = CodeFollows(styler, sc.currentPos, '=');
+                        const bool caption = named && (word == "name" || word == "title" || word == "label");
                         macroArguments.back() = caption ? MacroArgument::CaptionName : MacroArgument::Other;
-                        if (caption) {
+                        if (named) {
                             sc.SetState(SCE_SAS_DEFAULT);
                             break;
                         }
@@ -358,7 +363,7 @@ static void ColouriseSASDoc(Sci_PositionU startPos, Sci_Position length, int ini
                     else if (formatStatement || statements.InList(s)) {
                       sc.ChangeState(SCE_SAS_STATEMENT);
                     }
-                    else if (blockKeywords.InList(s) && FunctionCallFollows(styler, sc.currentPos)) {
+                    else if (blockKeywords.InList(s) && CodeFollows(styler, sc.currentPos, '(')) {
                       sc.ChangeState(SCE_SAS_BLOCK_KEYWORD);
                     }
                     sc.SetState(SCE_SAS_DEFAULT);

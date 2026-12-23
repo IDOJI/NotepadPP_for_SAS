@@ -322,6 +322,16 @@ Assert-ContextStyle 'VISIT=1' 5 6
 Assert-ContextStyle 'VISIT=1' 1 4 6
 Assert-ContextStyle 'where=2' 5 6
 Assert-ContextStyle 'DaTa /* input */' 4 6
+Assert-TokenStyle 11 @('%LEFT_JOIN')
+$joinArgs = Get-TokenPosition 'BY  = SUBJID'
+[SasStyleProbe]::SendMessage($view, 4003, $joinArgs, -1) | Out-Null
+Assert-ContextStyle 'X   = TEMPDAT.DATASET_DM' 1 6
+Assert-ContextStyle 'Y   = TEMPDAT.DATASET_EN' 1 6
+Assert-ContextStyle 'BY  = SUBJID' 2 6
+Assert-ContextStyle 'OUT = TEMPDAT.DATASET_DM_EN' 3 6
+Assert-ContextStyle 'X /* left input */' 1 6
+Assert-ContextStyle 'BY %* join keys;' 2 6
+Assert-ContextStyle 'DROP=VISIT' 4 15
 Assert-ContextStyle 'PP_CONT(VAR, TITLE)' 3 6 8
 Assert-ContextStyle 'PP_CONT(VAR, TITLE)' 5 6 13
 Assert-ContextStyle 'NAME="&TITLE."' 7 16 6
@@ -392,9 +402,10 @@ function Assert-ReferenceColor([string]$context, [int]$expectedValue) {
         if ($actual -ne $expectedValue) { throw "Unexpected reference color in '$context' at byte $pos." }
     }
 }
-foreach ($ref in 'TEMP.ADSL_EN', 'TEMP.ADSL_DM', 'RAW.EN', 'work.TABLE', 'TEMP.ADSL_CT', 'RAW.PM') { Assert-ReferenceColor $ref $dataset }
+foreach ($ref in 'TEMP.ADSL_EN', 'TEMP.ADSL_DM', 'RAW.EN', 'work.TABLE', 'TEMP.ADSL_CT', 'RAW.PM',
+    'TEMPDAT.DATASET_DM', 'TEMPDAT.DATASET_EN', 'TEMPDAT.DATASET_DM_EN', 'TMPDATA.LEFT_IN') { Assert-ReferenceColor $ref $dataset }
 foreach ($ref in 'BASE.*', 'EN.ICDTC', 'BASE.SUBJID', 'EN.SUBJID', 'EN.VISIT') { Assert-ReferenceColor $ref $column }
-foreach ($literal in 'LIBNAME TABLE', 'create table', 'as BASE', '"EN.ICDTC"', '/* BASE.SUBJID */', '1.25') {
+foreach ($literal in 'LIBNAME TABLE', 'create table', 'as BASE', '"EN.ICDTC"', '/* BASE.SUBJID */', '1.25', 'BY  = SUBJID', 'DROP=VISIT') {
     Assert-ReferenceColor $literal 0
 }
 
