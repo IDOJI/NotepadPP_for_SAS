@@ -95,14 +95,14 @@ data TEMP.flags;
 run;
 
 %CHECK_SUBJID(BASE=TEMP.ADSL_CT, DATA=RAW.PM, VISIT=1);
-/* ## Left Join */
+/* Left Join */
 %LEFT_JOIN(
     X   = TEMPDAT.DATASET_DM,
     Y   = TEMPDAT.DATASET_EN,
     BY  = SUBJID,
     OUT = TEMPDAT.DATASET_DM_EN
 );
-/* ## Full Join */
+/* Full Join */
 %FULL_JOIN(
     X   = TEMPDAT.ADCTH_CTHY,
     Y   = RAWDAT.CTH,
