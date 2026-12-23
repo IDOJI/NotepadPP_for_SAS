@@ -102,6 +102,13 @@ run;
     BY  = SUBJID,
     OUT = TEMPDAT.DATASET_DM_EN
 );
+/* ## Full Join */
+%FULL_JOIN(
+    X   = TEMPDAT.ADCTH_CTHY,
+    Y   = RAWDAT.CTH,
+    BY  = SUBJID,
+    OUT = TEMPDAT.AD
+);
 %JOIN_WITH_OPTIONS(
     X /* left input */ = TMPDATA.LEFT_IN(DROP=VISIT),
     BY %* join keys;

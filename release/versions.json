@@ -2,6 +2,16 @@
   "product": "Notepad++ for SAS Portable (Windows x64)",
   "versions": [
     {
+      "version": "3.16",
+      "date": "2026-12-23",
+      "changes": [
+        "Apply the theme's dataset color to both inputs and outputs in custom macro calls such as `%FULL_JOIN` and `%LEFT_JOIN`. Named arguments such as `X` and `BY` use the regular identifier color.",
+        "Complete `DATA` headers containing macro variables and single-line `DROP` statements on Enter. A parenthesized entry such as `DROP(VISIT)` becomes `DROP VISIT;`.",
+        "Scroll horizontally with Shift and the mouse wheel in the outline and Pinned SAS files list.",
+        "Sort pinned files by filename regardless of capitalization, with numbers in natural order."
+      ]
+    },
+    {
       "version": "3.15",
       "date": "2026-12-21",
       "changes": [

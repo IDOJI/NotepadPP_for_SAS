@@ -322,13 +322,15 @@ Assert-ContextStyle 'VISIT=1' 5 6
 Assert-ContextStyle 'VISIT=1' 1 4 6
 Assert-ContextStyle 'where=2' 5 6
 Assert-ContextStyle 'DaTa /* input */' 4 6
-Assert-TokenStyle 11 @('%LEFT_JOIN')
+Assert-TokenStyle 11 @('%LEFT_JOIN', '%FULL_JOIN')
 $joinArgs = Get-TokenPosition 'BY  = SUBJID'
 [SasStyleProbe]::SendMessage($view, 4003, $joinArgs, -1) | Out-Null
 Assert-ContextStyle 'X   = TEMPDAT.DATASET_DM' 1 6
 Assert-ContextStyle 'Y   = TEMPDAT.DATASET_EN' 1 6
 Assert-ContextStyle 'BY  = SUBJID' 2 6
 Assert-ContextStyle 'OUT = TEMPDAT.DATASET_DM_EN' 3 6
+Assert-ContextStyle 'X   = TEMPDAT.ADCTH_CTHY' 1 6
+Assert-ContextStyle 'Y   = RAWDAT.CTH' 1 6
 Assert-ContextStyle 'X /* left input */' 1 6
 Assert-ContextStyle 'BY %* join keys;' 2 6
 Assert-ContextStyle 'DROP=VISIT' 4 15
@@ -395,15 +397,17 @@ $indicator = 0..43 | Where-Object {
 } | Select-Object -First 1
 if ($null -eq $indicator) { throw 'Missing dataset foreground on TEMP.ADSL_EN.' }
 
-function Assert-ReferenceColor([string]$context, [int]$expectedValue) {
+function Assert-ReferenceColor([string]$context, [int]$expectedValue, [int]$offset = 0) {
     $start = Get-TokenPosition $context
-    for ($pos = $start; $pos -lt $start + $context.Length; $pos++) {
+    for ($pos = $start + $offset; $pos -lt $start + $context.Length; $pos++) {
         $actual = [SasStyleProbe]::SendMessage($view, 2507, $indicator, $pos).ToInt32()
         if ($actual -ne $expectedValue) { throw "Unexpected reference color in '$context' at byte $pos." }
     }
 }
 foreach ($ref in 'TEMP.ADSL_EN', 'TEMP.ADSL_DM', 'RAW.EN', 'work.TABLE', 'TEMP.ADSL_CT', 'RAW.PM',
-    'TEMPDAT.DATASET_DM', 'TEMPDAT.DATASET_EN', 'TEMPDAT.DATASET_DM_EN', 'TMPDATA.LEFT_IN') { Assert-ReferenceColor $ref $dataset }
+    'TEMPDAT.DATASET_DM', 'TEMPDAT.DATASET_EN', 'TEMPDAT.DATASET_DM_EN', 'TMPDATA.LEFT_IN',
+    'TEMPDAT.ADCTH_CTHY', 'RAWDAT.CTH') { Assert-ReferenceColor $ref $dataset }
+Assert-ReferenceColor 'OUT = TEMPDAT.AD' $dataset 6
 foreach ($ref in 'BASE.*', 'EN.ICDTC', 'BASE.SUBJID', 'EN.SUBJID', 'EN.VISIT') { Assert-ReferenceColor $ref $column }
 foreach ($literal in 'LIBNAME TABLE', 'create table', 'as BASE', '"EN.ICDTC"', '/* BASE.SUBJID */', '1.25', 'BY  = SUBJID', 'DROP=VISIT') {
     Assert-ReferenceColor $literal 0
