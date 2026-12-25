@@ -2,7 +2,6 @@ $ErrorActionPreference = 'Stop'
 $taskRoot = $PSScriptRoot
 $buildRoot = Join-Path $taskRoot '_local\build\windows'
 function Stop-Build([string]$message) {
-    Write-Host "::error title=Windows build stage failed::$message"
     throw $message
 }
 New-Item -ItemType Directory -Path $buildRoot -Force | Out-Null

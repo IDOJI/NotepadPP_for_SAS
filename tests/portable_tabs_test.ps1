@@ -1,4 +1,4 @@
-# Run on the clean Windows release runner with the packaged editor.
+# Run on an isolated Windows desktop with the packaged editor.
 param(
     [Parameter(Mandatory)][string]$Launcher,
     [Parameter(Mandatory)][string]$CacheDirectory,
@@ -1263,12 +1263,12 @@ try {
     Assert-SqlIndentation $window $reference.View
     [WorkspaceProbe]::SendMessage($window, 2072, 0, 41001) | Out-Null # File > New
     try { Assert-SqlEnter $reference.View }
-    catch { Write-Host "::error::$($_.Exception.Message) (new SAS tab)"; throw }
+    catch { Write-Host "$($_.Exception.Message) (new SAS tab)"; throw }
     finally { [WorkspaceProbe]::SendMessage($window, 2072, 0, 41003) | Out-Null } # File > Close
     Start-Process -FilePath $Launcher -ArgumentList ('"' + $sqlAfterMacro + '"')
     if ((Wait-ForDocument $sqlAfterMacro).Id -ne $original.Id) { throw 'SQL test opened a second editor.' }
     try { Assert-SqlEnter $reference.View }
-    catch { Write-Host "::error::$($_.Exception.Message) (after a macro call)"; throw }
+    catch { Write-Host "$($_.Exception.Message) (after a macro call)"; throw }
     finally { [WorkspaceProbe]::SendMessage($window, 2072, 0, 41003) | Out-Null }
     Assert-SectionTyping $reference.View
     Assert-LargeSectionTyping $window $reference.View
@@ -1277,7 +1277,7 @@ try {
     Assert-OutlineGuides $window
     Assert-OutlineFolding $window $reference.View
     Assert-OutlineThemeButton $window
-    try { Assert-TemplateTabs $window } catch { Write-Host "::error::$($_.Exception.Message)"; throw }
+    Assert-TemplateTabs $window
     $conflicting = Start-Process -FilePath $Launcher -ArgumentList '--full' -PassThru
     $deadline = [DateTime]::UtcNow.AddSeconds(10)
     do {
@@ -1297,12 +1297,12 @@ try {
     $opened = [SasStyleProbe]::WaitForColor($reference.View, $reference.Indicator, $secondProgram.IndexOf('A.id'), $reference.Column)
     if ($opened -ge 500) { throw "Reference colors lagged after opening a new file (${opened}ms)." }
     $message = "Visible column after the new document became active in the existing window: ${opened}ms."
-    if ($env:GITHUB_ACTIONS) { Write-Host "::notice::$message" } else { Write-Host $message }
+    Write-Host $message
     $tail = $secondProgram.LastIndexOf('A.id')
     $removed, $typed = [SasStyleProbe]::MeasureDotEdit($reference.View, $reference.Indicator, $tail, ($tail + 1), $reference.Column)
     if ($removed -ge 500 -or $typed -ge 500) { throw "Large-file reference edit lagged (remove ${removed}ms, type ${typed}ms)." }
     $message = "Column in the last of 4,000 SELECT statements, dot removed in ${removed}ms and retyped in ${typed}ms."
-    if ($env:GITHUB_ACTIONS) { Write-Host "::notice::$message" } else { Write-Host $message }
+    Write-Host $message
     $active = Wait-ForDocument $second
     if ($active.Id -ne $original.Id -or $active.MainWindowHandle -ne $window) {
         throw 'The second document opened in a different editor window.'
@@ -1321,7 +1321,7 @@ try {
         Assert-NavigationTheme $window 'Deep Black'
     }
 } catch {
-    Write-Host "::error::Original editor test failure: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)"
+    Write-Host "Original editor test failure: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)"
     throw
 } finally {
     if (!$original.HasExited) { Close-NavigationEditor $original $window }

@@ -418,7 +418,7 @@ $pos = Get-TokenPosition 'EN.visit'
 $removed, $typed = [SasStyleProbe]::MeasureDotEdit($view, $indicator, $pos, ($pos + 2), $column)
 if ($removed -ge 500 -or $typed -ge 500) { throw "Reference colors lagged after an edit (remove ${removed}ms, type ${typed}ms)." }
 $message = "Visible column on $EditorBackground, dot removed in ${removed}ms and retyped in ${typed}ms."
-if ($env:GITHUB_ACTIONS) { Write-Host "::notice::$message" } else { Write-Host $message }
+Write-Host $message
 if ($ReferenceProbe) { $ReferenceProbe.Value = @{ View = $view; Indicator = $indicator; Column = $column } }
 
 # Remove the keyword on the preceding line, then undo. TABLE's role must follow each edit.

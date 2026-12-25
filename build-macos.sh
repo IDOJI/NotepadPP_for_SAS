@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 root="$PWD"
 build="$root/_local/build/macos"
-app="$root/release/SAS Editor.app"
+app="${SAS_MAC_OUTPUT:-$root/release}/SAS Editor.app"
 contents="$app/Contents"
 mkdir -p "$build" "$contents/MacOS" "$contents/Resources"
 export CLANG_MODULE_CACHE_PATH="$build/module-cache"

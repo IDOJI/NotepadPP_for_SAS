@@ -1,4 +1,4 @@
-# Run in an isolated Windows CI desktop. This starts the editor once per requested palette.
+# Run on an isolated Windows desktop. This starts the editor once per requested palette.
 param(
     [Parameter(Mandatory)][string]$Launcher,
     [Parameter(Mandatory)][string]$OutputDirectory,
