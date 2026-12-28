@@ -946,6 +946,7 @@ static int finish_section_comment(HWND v) {
     while (right < length && (text[right] == ' ' || text[right] == '\t')) ++right;
     if ((right < length && text[right] != '\r' && text[right] != '\n') ||
         !sa_section_position(text, first, !macro)) return 0;
+    if (!macro && sas_statement_banner_border(text + first, p - first, SAS_MIN_BANNER_EQUALS, 0)) return 0;
     indent = 0;
     if (opt[OPT_INDENT] || opt[OPT_STRUCTURE]) {
         indent = first;

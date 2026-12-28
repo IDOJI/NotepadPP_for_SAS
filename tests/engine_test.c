@@ -111,6 +111,7 @@ static void comment_enter(void) {
         {"** Demographics", "\r\n", ";\r\n", 1},
         {"    ******** \xEC\x9D\xB8\xEA\xB5\xAC\xED\x86\xB5\xEA\xB3\x84", "\r\n", ";\r\n    ", 1},
         {"\t*=================================", "\r", ";\r\t", 1},
+        {"\t*=================================*", "\r", NULL, 1},
         {"*---------------------", "\n", ";\n", 1},
         {"\xEF\xBB\xBF  **** Demographics", "\n", ";\n  ", 1},
         {"* ordinary one-line comment", "\n", ";\n", 1},

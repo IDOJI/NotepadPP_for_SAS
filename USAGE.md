@@ -26,6 +26,8 @@ The following single SAS statement comment also creates a level-one (`#`) sectio
 *===========================================================================================================================*;
 ```
 
+All three lines use the same full-line highlight as a `/* # Title */` section. The opening `*===*` border stays open when you press **Enter** so you can type the title and finish the comment on the lower border.
+
 Both two-line formats below create level-two (`##`) sections. The equals border uses the section minimum equals count; the stars-only border uses the subsection minimum stars count. A space after the title's initial `*` is optional. End the title with a semicolon; the equals border has no semicolon, while the stars-only border does:
 
 ```sas

@@ -450,7 +450,7 @@ function Assert-SqlEnter([IntPtr]$View) {
     if ((Sci 2006) -ne $length -or (Sci 2159)) { throw 'SQL Enter probe did not restore the fixture.' }
 }
 
-function Assert-SectionTyping([IntPtr]$View, [switch]$FirstLine) {
+function Assert-SectionTyping([IntPtr]$View, [switch]$FirstLine, [switch]$VerifyBannerStyle) {
     function Sci([int]$Message, [int]$W = 0, [int]$L = 0) {
         [WorkspaceProbe]::SendMessage($View, $Message, $W, $L).ToInt32()
     }
@@ -508,6 +508,21 @@ function Assert-SectionTyping([IntPtr]$View, [switch]$FirstLine) {
                 Sci 2101 | Out-Null
                 Press-Key 13 0x1c
                 $expectedLines += if ($statement.EndsWith(';')) { $statement } else { $statement + ';' }
+            }
+            $bannerStart = Sci 2008
+            $bannerBorder = '*' + ('=' * 123) + '*'
+            foreach ($line in @($bannerBorder, '* 2. DATA IMPORTING', ($bannerBorder + ';'))) {
+                foreach ($ch in $line.ToCharArray()) { Sci 0x0102 ([int]$ch) | Out-Null }
+                Sci 2101 | Out-Null
+                Press-Key 13 0x1c
+                $expectedLines += $line
+            }
+            if ($VerifyBannerStyle) {
+                $bannerEnd = Sci 2008
+                Sci 4003 $bannerStart $bannerEnd | Out-Null # SCI_COLOURISE
+                for ($byte = $bannerStart; $byte -lt $bannerEnd; $byte++) {
+                    if ((Sci 2010 $byte) -ne 17) { throw "Expected the level-one banner style at byte $byte." }
+                }
             }
         }
         foreach ($level in 2..6) {
@@ -1270,7 +1285,7 @@ try {
     try { Assert-SqlEnter $reference.View }
     catch { Write-Host "$($_.Exception.Message) (after a macro call)"; throw }
     finally { [WorkspaceProbe]::SendMessage($window, 2072, 0, 41003) | Out-Null }
-    Assert-SectionTyping $reference.View
+    Assert-SectionTyping $reference.View -VerifyBannerStyle
     Assert-LargeSectionTyping $window $reference.View
     Assert-OutlineReadOnly $window $reference.View $first
     Assert-ProtectedFile $original

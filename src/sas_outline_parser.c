@@ -118,23 +118,9 @@ static int separator(Line line, int minimum_equals)
     return n == 1 && *p == ';';
 }
 
-/* One statement comment spans *===*, a title line, and *===*;. */
 static int statement_banner_border(Line line, int minimum_equals, int terminated)
 {
-    const char *p = line.text;
-    size_t n = line.length, i;
-    trim_horizontal(&p, &n);
-    if (terminated) {
-        if (!n || p[n - 1] != ';') return 0;
-        --n;
-        trim_horizontal(&p, &n);
-    }
-    if (n < 2 || p[0] != '*' || p[n - 1] != '*') return 0;
-    ++p; n -= 2;
-    trim_horizontal(&p, &n);
-    if (n < (size_t)minimum_equals) return 0;
-    for (i = 0; i < n; ++i) if (p[i] != '=') return 0;
-    return 1;
+    return sas_statement_banner_border(line.text, line.length, (size_t)minimum_equals, terminated);
 }
 
 static int star_statement_border(Line line, int minimum_stars)
@@ -152,36 +138,9 @@ static int star_statement_border(Line line, int minimum_stars)
 static int extract_title(Line line, int subsection, int minimum_stars,
                          const char **title, size_t *length)
 {
-    const char *p = line.text;
-    size_t n = line.length;
-    size_t stars = 0;
-    size_t i;
-    int meaningful = 0;
-    trim_horizontal(&p, &n);
-    while (stars < n && p[stars] == '*')
-        ++stars;
-    if ((subsection && stars < (size_t)minimum_stars) ||
-        (!subsection && stars != 1))
-        return 0;
-    p += stars;
-    n -= stars;
-    trim_horizontal(&p, &n);
-    if (n && p[n - 1] == ';') {
-        --n;
-        trim_horizontal(&p, &n);
-    }
-    for (i = 0; i < n; ++i) {
-        /* An interior semicolon ends the SAS comment before the line ends. */
-        if (p[i] == ';')
-            return 0;
-        if (!horizontal_space(p[i]) && p[i] != '*' &&
-            p[i] != '=' && p[i] != '-')
-            meaningful = 1;
-    }
-    if (!meaningful)
-        return 0;
-    *title = p;
-    *length = n;
+    if (!sas_statement_comment_title(&line.text, &line.length, !subsection, (size_t)minimum_stars, 1)) return 0;
+    *title = line.text;
+    *length = line.length;
     return 1;
 }
 
@@ -523,7 +482,7 @@ int sas_outline_parse_with_options(const char *text, size_t length,
     int line_number = 0;
     int section_index = -1;
     int minimum_equals = options ?
-        clamp_minimum(options->section_min_equals, 3) : 3;
+        clamp_minimum(options->section_min_equals, SAS_MIN_BANNER_EQUALS) : SAS_MIN_BANNER_EQUALS;
     int minimum_stars = options ?
         clamp_minimum(options->subsection_min_stars, 2) : 2;
     LexState state;
@@ -553,8 +512,9 @@ int sas_outline_parse_with_options(const char *text, size_t length,
             int block_style = block_separator(current, minimum_equals);
             if (state.statement_start && statement_banner_border(current, minimum_equals, 0) && current.next < length) {
                 Line middle = read_line(text, length, current.next);
-                if (middle.next < length && !memchr(middle.text, ';', middle.length) &&
-                    extract_title(middle, 0, minimum_stars, &title, &title_length)) {
+                title = middle.text;
+                title_length = middle.length;
+                if (middle.next < length && sas_statement_comment_title(&title, &title_length, 1, 1, 0)) {
                     Line bottom = read_line(text, length, middle.next);
                     if (statement_banner_border(bottom, minimum_equals, 1)) {
                         if (line_number > INT_MAX - 3 ||

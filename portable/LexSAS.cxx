@@ -90,6 +90,21 @@ static bool IsSectionStyle(int style) {
     return style >= SCE_SAS_SECTION_HEADING && style <= SCE_SAS_SECTION_HEADING_6;
 }
 
+static bool IsStatementBanner(Accessor &styler, Sci_Position line) {
+    const Sci_Position start = CommentStart(styler, line);
+    if (styler.SafeGetCharAt(start) != '*' || styler.LineStart(line + 2) >= styler.Length()) return false;
+    const std::string upper = styler.GetRange(start, styler.LineEnd(line));
+    if (!sas_statement_banner_border(upper.data(), upper.size(), SAS_MIN_BANNER_EQUALS, 0)) return false;
+
+    const std::string middle = styler.GetRange(CommentStart(styler, line + 1), styler.LineEnd(line + 1));
+    const char *title = middle.data();
+    size_t titleLength = middle.size();
+    if (!sas_statement_comment_title(&title, &titleLength, 1, 1, 0)) return false;
+
+    const std::string lower = styler.GetRange(CommentStart(styler, line + 2), styler.LineEnd(line + 2));
+    return sas_statement_banner_border(lower.data(), lower.size(), SAS_MIN_BANNER_EQUALS, 1);
+}
+
 static int BannerStyle(Accessor &styler, Sci_Position line, Sci_Position &informationEnd) {
     if (line <= informationEnd) return SCE_SAS_PROJECT_INFORMATION;
     const int section = BannerComment(styler, line);
@@ -124,8 +139,9 @@ static int BannerStyle(Accessor &styler, Sci_Position line, Sci_Position &inform
 
 static bool IsBannerNeighbour(Accessor &styler, Sci_Position line) {
     const Sci_Position start = styler.LineStart(line);
-    return start < styler.Length() && (styler.StyleAt(start) == SCE_SAS_PROJECT_INFORMATION ||
-        BannerComment(styler, line) != 0);
+    if (start >= styler.Length()) return false;
+    const int style = styler.StyleAt(start);
+    return IsSectionStyle(style) || style == SCE_SAS_PROJECT_INFORMATION || BannerComment(styler, line) != 0;
 }
 
 static Sci_Position SASEndWithSectionBorders(Accessor &styler, Sci_Position end) {
@@ -233,6 +249,7 @@ static void ColouriseSASDoc(Sci_PositionU startPos, Sci_Position length, int ini
     Sci_PositionU nrstrDepth = 0;
     Sci_PositionU referenceEnd = 0;
     Sci_Position informationEnd = -1;
+    Sci_Position statementBannerEnd = -1;
     StyleContext sc(startPos, length, initStyle, styler);
     bool lineHasNonCommentChar = false;
     bool identifierAtStatementStart = false;
@@ -251,7 +268,11 @@ static void ColouriseSASDoc(Sci_PositionU startPos, Sci_Position length, int ini
             }
             if (sc.state == SCE_SAS_DEFAULT && !nrstrDepth) {
                 // Keep one style through indentation, trailing whitespace and the line ending.
-                const int style = BannerStyle(styler, sc.currentLine, informationEnd);
+                if (sc.currentLine > statementBannerEnd && statementStart && !inMacroHeader &&
+                    macroArguments.empty() && IsStatementBanner(styler, sc.currentLine))
+                    statementBannerEnd = sc.currentLine + 2;
+                const int style = sc.currentLine <= statementBannerEnd ? SCE_SAS_SECTION_HEADING :
+                    BannerStyle(styler, sc.currentLine, informationEnd);
                 if (style != SCE_SAS_DEFAULT) sc.SetState(style);
             }
         }

@@ -1,4 +1,5 @@
 #include "sas_engine.h"
+#include "sas_heading.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -710,6 +711,7 @@ static int comment_needs_semicolon(const SaDoc *d, size_t first, size_t pos) {
     if (marker >= pos || d->text[marker] != '*') return 0;
     if (d->tokens[t].closed && d->tokens[t].end <= pos) return 0;
     if (!at_line_end(d, pos)) return 0;
+    if (first == marker && sas_statement_banner_border(d->text + first, pos - first, SAS_MIN_BANNER_EQUALS, 0)) return 0;
     stars = marker; while (stars < pos && d->text[stars] == '*') ++stars;
     decorated = stars - marker >= 2 || (stars < pos && (d->text[stars] == '=' || d->text[stars] == '-'));
     /* A decorated section heading must close before any SAS code below it.
